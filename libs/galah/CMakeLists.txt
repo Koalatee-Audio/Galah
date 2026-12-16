@@ -1,0 +1,14 @@
+add_library(galah STATIC
+  src/Version.cpp)
+
+add_library(Galah::galah ALIAS galah)
+
+target_include_directories(galah PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+
+target_compile_features(galah PUBLIC cxx_std_20)
+
+set_target_properties(galah PROPERTIES
+  CXX_EXTENSIONS OFF
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON)
