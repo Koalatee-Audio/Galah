@@ -1,0 +1,65 @@
+#pragma once
+
+#include <string_view>
+
+#include "galah/AudioBlock.h"
+#include "galah/Port.h"
+
+namespace galah
+{
+/** Static audio configuration, fixed until the next Prepare(). */
+struct ProcessSetup
+{
+  double sampleRate = 48000.0;
+  int maxBlockSize = 0;
+};
+
+/** Per-block information for Process(). */
+struct ProcessContext
+{
+  int numFrames = 0;
+};
+
+/**
+ * A sound transformation: N audio input ports and M audio output ports (each
+ * mono or stereo), optional latency and its own parameters.
+ *
+ * Lifecycle:
+ * - Construction, Prepare() and Reset() run off the audio thread. They may
+ *   allocate and are never concurrent with Process().
+ * - Process() runs on the audio thread: no allocation, locks, file I/O or
+ *   logging. The graph owns the buffers; a processor only reads its inputs and
+ *   writes its outputs.
+ *
+ * A processor must be deterministic for a given input and parameter state.
+ */
+class Processor
+{
+public:
+  virtual ~Processor() = default;
+
+  /** Stable id written into graph state. Append-only; never reuse an id. */
+  virtual std::string_view TypeId() const = 0;
+
+  virtual int NumInputPorts() const = 0;
+  virtual int NumOutputPorts() const = 0;
+  virtual ChannelLayout InputLayout(int port) const = 0;
+  virtual ChannelLayout OutputLayout(int port) const = 0;
+
+  /** Allocate and size everything for the setup. Off the audio thread. */
+  virtual void Prepare(const ProcessSetup& setup) = 0;
+
+  /** Clear tails and detector state without reallocating. */
+  virtual void Reset() = 0;
+
+  /** Latency added by this processor, in samples, after Prepare(). */
+  virtual int LatencySamples() const { return 0; }
+
+  /**
+   * Audio thread. inputs and outputs hold NumInputPorts() and NumOutputPorts()
+   * blocks in port order, each with context.numFrames frames.
+   */
+  virtual void Process(const ProcessContext& context, AudioBlock* const* inputs,
+                       AudioBlock* const* outputs) = 0;
+};
+} // namespace galah

@@ -6,6 +6,8 @@
 
 #include "test_harness.h"
 
+void RunProcessorChecks();
+
 int main()
 {
   CHECK(!galah::VersionString().empty());
@@ -13,6 +15,8 @@ int main()
 #ifdef GALAH_TESTS_HAVE_UI
   CHECK(!galah::ui::VersionString().empty());
 #endif
+
+  RunProcessorChecks();
 
   return test::Summary();
 }

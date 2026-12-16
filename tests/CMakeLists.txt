@@ -1,5 +1,6 @@
 add_executable(galah_tests
-  test_main.cpp)
+  test_main.cpp
+  test_processor.cpp)
 
 target_link_libraries(galah_tests PRIVATE Galah::galah)
 target_compile_features(galah_tests PRIVATE cxx_std_20)

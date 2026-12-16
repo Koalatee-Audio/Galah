@@ -73,6 +73,10 @@ headless; `galahui` is the only place that may include iPlug2/IGraphics.
 
 - [ ] **G0 - Contracts and skeleton.** Define the processor/port/graph
   interfaces, keep a green build, and review the contract before writing DSP.
+  - **2026-12-16:** first draft in `docs/design/processor-contract.md`:
+    `AudioBlock.h`, `Port.h` and `Processor.h` are implemented, with a trivial
+    gain processor in the tests. Parameters, state and graph compilation are
+    proposed in the note and await review.
 - [ ] **G1 - Graph runner.** DAG evaluation, buffer allocation, PDC and tests
   with trivial processors (gain, delay, mixer, splitter).
 - [ ] **G2 - Wrap existing DSP.** Adapt `IEffect`, the band splitter and the
