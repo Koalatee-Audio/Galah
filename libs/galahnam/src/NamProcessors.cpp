@@ -31,6 +31,7 @@
 #endif
 #include "dsp.h"
 #include "get_dsp.h"
+#include "slimmable.h"
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
@@ -112,6 +113,19 @@ public:
     return GetNamSampleRate(mEncapsulated, GetExpectedSampleRate());
   }
 
+  /** True if the wrapped model supports NAM's lite/full size control. */
+  bool IsSlimmable() const
+  {
+    return dynamic_cast<nam::SlimmableModel*>(mEncapsulated.get()) != nullptr;
+  }
+
+  /** Selects the lite (0.0) or full (1.0) variant of a slimmable model. */
+  void SetSlimmableSize(double size)
+  {
+    if (auto* slimmable = dynamic_cast<nam::SlimmableModel*>(mEncapsulated.get()))
+      slimmable->SetSlimmableSize(size);
+  }
+
 private:
   bool NeedToResample() const
   {
@@ -163,6 +177,10 @@ public:
 
       auto resampling = std::make_unique<ResamplingNam>(std::move(dsp), mSampleRate);
       resampling->Reset(mSampleRate, mMaxBlockSize);
+
+      if (resampling->IsSlimmable())
+        resampling->SetSlimmableSize(mSlimSize);
+
       mDsp = std::move(resampling);
       return true;
     }
@@ -195,6 +213,16 @@ public:
 
   int Latency() const { return mDsp ? mDsp->GetLatency() : 0; }
 
+  bool IsSlimmable() const { return mDsp && mDsp->IsSlimmable(); }
+
+  void SetSlimmableSize(double size)
+  {
+    mSlimSize = size;
+
+    if (mDsp)
+      mDsp->SetSlimmableSize(size);
+  }
+
   void Process(Sample* buffer, int numFrames)
   {
     if (!mDsp || mMaxBlockSize <= 0)
@@ -226,6 +254,8 @@ private:
   std::unique_ptr<ResamplingNam> mDsp;
   double mSampleRate = 0.0;
   int mMaxBlockSize = 0;
+  // Remembered so a model loaded later starts at the selected size.
+  double mSlimSize = 1.0;
   std::vector<Sample> mScratch;
 };
 
@@ -311,6 +341,16 @@ void NamModelProcessor::ClearModel()
 bool NamModelProcessor::HasModel() const
 {
   return mImpl->dsp.HasDsp();
+}
+
+bool NamModelProcessor::IsSlimmable() const
+{
+  return mImpl->dsp.IsSlimmable();
+}
+
+void NamModelProcessor::SetSlimmableSize(double size)
+{
+  mImpl->dsp.SetSlimmableSize(size);
 }
 
 // ---- IrProcessor ----

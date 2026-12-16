@@ -149,6 +149,7 @@ void RunNamChecks()
       std::fprintf(stderr, "  model error: %s\n", error.c_str());
 
     CHECK(processor.HasModel());
+    CHECK(!processor.IsSlimmable());
     CHECK(processor.LatencySamples() >= 0);
 
     const std::vector<double> input = TestSignal(256);
@@ -165,7 +166,9 @@ void RunNamChecks()
       CHECK_EQ(output[index], raw[index]);
   }
 
-  // A WAV impulse response loads and runs as its own node.
+  // A WAV impulse response loads and runs as its own node. At a matching rate
+  // it must not alter the DSP that defines the convolution - same justification
+  // as the model check, not a product-render oracle.
   {
     const std::filesystem::path wavPath =
       std::filesystem::temp_directory_path() / "galah_nam_test_ir.wav";
@@ -182,13 +185,68 @@ void RunNamChecks()
 
     CHECK(processor.HasIR());
 
+    const std::vector<double> input = TestSignal(128);
     std::vector<double> output;
-    ProcessMono(processor, TestSignal(128), output);
+    ProcessMono(processor, input, output);
 
     CHECK(AllFinite(output));
     CHECK(AnyNonZero(output));
 
+    std::unique_ptr<nam::DSP> reference =
+      nam::get_dsp(std::filesystem::u8path(wavPath.string()), nam::DspLoadOptions{false});
+    CHECK(reference != nullptr);
+
+    if (reference)
+    {
+      reference->Reset(48000.0, 512);
+
+      std::vector<double> raw(input.size(), 0.0);
+      std::vector<double> inputCopy = input;
+      NAM_SAMPLE* inPtrs[1] = {inputCopy.data()};
+      NAM_SAMPLE* outPtrs[1] = {raw.data()};
+      reference->process(inPtrs, outPtrs, static_cast<int>(input.size()));
+
+      for (std::size_t index = 0; index < output.size(); ++index)
+        CHECK_EQ(output[index], raw[index]);
+    }
+
     std::filesystem::remove(wavPath);
+  }
+
+  // Slimmable models expose NAM's lite/full control; the size change is audible.
+  {
+    galah::NamModelProcessor processor;
+    processor.Prepare(setup);
+
+    std::string error;
+    CHECK(processor.LoadModel(ModelPath("slimmable_wavenet.nam"), error));
+
+    if (!error.empty())
+      std::fprintf(stderr, "  model error: %s\n", error.c_str());
+
+    CHECK(processor.HasModel());
+    CHECK(processor.IsSlimmable());
+
+    processor.Reset();
+    std::vector<double> full;
+    ProcessMono(processor, TestSignal(128), full);
+
+    processor.SetSlimmableSize(0.0);
+    processor.Reset();
+    std::vector<double> lite;
+    ProcessMono(processor, TestSignal(128), lite);
+
+    CHECK(AllFinite(lite));
+
+    bool differs = false;
+
+    for (std::size_t index = 0; index < full.size(); ++index)
+    {
+      if (full[index] != lite[index])
+        differs = true;
+    }
+
+    CHECK(differs);
   }
 
   // Loading a missing file reports an error and keeps the node empty.

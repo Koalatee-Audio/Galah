@@ -41,6 +41,11 @@ public:
   void ClearModel();
   bool HasModel() const;
 
+  /** True when the loaded model has lite/full variants. */
+  bool IsSlimmable() const;
+  /** Off the audio thread, not concurrent with Process(): 0 = lite, 1 = full. */
+  void SetSlimmableSize(double size);
+
 private:
   class Impl;
   std::unique_ptr<Impl> mImpl;

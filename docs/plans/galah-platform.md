@@ -137,9 +137,12 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `NamModelProcessor` and `IrProcessor` as separate nodes, with the
     iPlug-derived header shims kept there so `galah` never references NAM or
     iPlug names. Product-derived parameter defaults and clamps were removed
-    from the library; callers supply their own policy.
-  - **Still open:** `IEffect` adaptation, stereo IR, slimmable models, and
-    justified golden renders for the NAM/IR path.
+    from the library; callers supply their own policy. `galahui` was renamed to
+    `galahiplug` (iPlug integration, not only UI controls). Slimmable models
+    and IR parity against the NAM core are covered by tests.
+  - **Still open:** stereo IR (needs a port-count decision: fixed ports versus
+    a separate stereo IR node), and `IEffect` adaptation, which is product-side
+    glue - `IEffect` is Dropbear code and `galah` stays headless.
 - [ ] **G3 - Adopt in Dropbear Loader's FX chain.** Port `EffectChain` first
   because it is already a graph.
 - [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto
@@ -192,4 +195,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-16 | Repository initialized | Done | Skeleton, `galah`/`galahiplug` targets and this plan |
 | 2026-12-16 | G0 | Done | Contract reviewed and all questions resolved; `AudioBlock.h`, `Port.h`, `Processor.h`, `Graph.h` + gain/validation tests |
 | 2026-12-16 | G1 | Done | `ProcessorRegistry`, `RuntimeGraph` + `Compile`; external graph endpoints, PDC and liveness buffer reuse; runner tests pass in Release and Debug |
-| 2026-12-16 | G2 (partial) | In progress | `Svf`, `BandSplitter` + processors with golden renders (max difference 0); `NamProcessor` over vendored NAM core, bit-identical to the raw model; Release and Debug pass |
+| 2026-12-16 | G2 (partial) | In progress | `Svf`, band splitter composites with regression renders (max difference 0); `galahnam` library (`NamModelProcessor`, `IrProcessor`) bit-identical to the NAM core, slimmable supported; `galahiplug` rename; no product defaults in the library |
