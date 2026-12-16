@@ -30,14 +30,31 @@ struct Wire
 };
 
 /**
+ * One port of a node used as the graph's external boundary: an entry in
+ * GraphDesc::inputs feeds a node input port from outside, an entry in
+ * GraphDesc::outputs reads a node output port from outside. The external port
+ * takes the layout of the referenced node port.
+ */
+struct GraphEndpoint
+{
+  NodeId node = kInvalidNode;
+  int port = 0;
+};
+
+/**
  * Editable graph model, owned by the UI thread. An input port takes at most
  * one wire; combining signals is an explicit mixer node, never implicit
- * summing. Unconnected inputs read as silence.
+ * summing. Unconnected inputs read as silence. An external input is the
+ * second explicit source for a node input port; outputs may fan out.
  */
 struct GraphDesc
 {
   std::vector<NodeDesc> nodes;
   std::vector<Wire> wires;
+  /** External inputs in port order; each feeds one node input port. */
+  std::vector<GraphEndpoint> inputs;
+  /** External outputs in port order; each reads one node output port. */
+  std::vector<GraphEndpoint> outputs;
 };
 
 /** Why a graph description is invalid. */
@@ -47,6 +64,8 @@ enum class GraphErrorCode
   InvalidPort,
   DuplicateInput,
   Cycle,
+  UnknownType,
+  LayoutMismatch,
 };
 
 /** One diagnostic with enough context to point at the offending element. */
@@ -62,9 +81,9 @@ struct GraphError
 
 /**
  * Checks the structure that can be validated without processor instances:
- * wire endpoints, port indices, duplicate connections into one input port and
- * cycles. Type and channel-layout checks happen when the graph is compiled
- * against a processor registry (G1).
+ * wire and external endpoint references, port indices, duplicate connections
+ * into one input port and cycles. Type and channel-layout checks happen when
+ * the graph is compiled against a processor registry (G1).
  */
 std::vector<GraphError> ValidateGraph(const GraphDesc& graph);
 } // namespace galah

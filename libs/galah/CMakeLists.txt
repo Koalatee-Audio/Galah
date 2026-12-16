@@ -1,5 +1,6 @@
 add_library(galah STATIC
   src/Graph.cpp
+  src/RuntimeGraph.cpp
   src/Version.cpp)
 
 add_library(Galah::galah ALIAS galah)

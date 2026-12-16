@@ -80,4 +80,52 @@ void RunGraphChecks()
     graph.wires.push_back({0, 0, 0, 0});
     CHECK(HasError(galah::ValidateGraph(graph), galah::GraphErrorCode::Cycle));
   }
+
+  // External endpoints must reference existing nodes and valid ports.
+  {
+    galah::GraphDesc graph = TwoNodeGraph();
+    graph.inputs.push_back({5, 0});
+    CHECK(HasError(galah::ValidateGraph(graph), galah::GraphErrorCode::UnknownNode));
+  }
+
+  {
+    galah::GraphDesc graph = TwoNodeGraph();
+    graph.inputs.push_back({0, -1});
+    CHECK(HasError(galah::ValidateGraph(graph), galah::GraphErrorCode::InvalidPort));
+  }
+
+  {
+    galah::GraphDesc graph = TwoNodeGraph();
+    graph.outputs.push_back({5, 0});
+    CHECK(HasError(galah::ValidateGraph(graph), galah::GraphErrorCode::UnknownNode));
+  }
+
+  {
+    galah::GraphDesc graph = TwoNodeGraph();
+    graph.outputs.push_back({1, 0});
+    CHECK(galah::ValidateGraph(graph).empty());
+  }
+
+  // An external input is the only source of its port.
+  {
+    galah::GraphDesc graph = TwoNodeGraph();
+    graph.wires.push_back({0, 0, 1, 0});
+    graph.inputs.push_back({1, 0});
+    CHECK(HasError(galah::ValidateGraph(graph), galah::GraphErrorCode::DuplicateInput));
+  }
+
+  {
+    galah::GraphDesc graph = TwoNodeGraph();
+    graph.inputs.push_back({0, 0});
+    graph.inputs.push_back({0, 0});
+    CHECK(HasError(galah::ValidateGraph(graph), galah::GraphErrorCode::DuplicateInput));
+  }
+
+  // External outputs may fan out from one port.
+  {
+    galah::GraphDesc graph = TwoNodeGraph();
+    graph.outputs.push_back({0, 0});
+    graph.outputs.push_back({0, 0});
+    CHECK(galah::ValidateGraph(graph).empty());
+  }
 }

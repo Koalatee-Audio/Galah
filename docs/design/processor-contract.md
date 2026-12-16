@@ -1,24 +1,31 @@
-# Processor contract (G0 draft)
+# Processor contract
 
-**Status:** draft for review, 2026-12-16. No DSP yet.
+**Status:** G1 update, 2026-12-16. The graph runner is implemented; DSP wrapping
+starts in G2.
 **Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
 
 ## Scope
 
-This is the first pass at the core contracts: ports, block processing, latency,
-lifecycle and invalid input. Parameters, graph state and graph compilation are
-proposed here but not implemented yet.
+This is the core contract: ports, block processing, latency, lifecycle, graph
+compilation and invalid input. Parameters, state encoding and the lock-free
+handoff are proposed here but not implemented yet.
 
-## Implemented in this draft
+## Implemented
 
 - `galah/AudioBlock.h` - `Sample` alias and a planar, non-owning audio view.
 - `galah/Port.h` - `ChannelLayout` (mono/stereo; the value is the channel count).
 - `galah/Processor.h` - port declarations, `Prepare`/`Reset`, latency and the
   audio-thread `Process`.
-- `galah/Graph.h` - `NodeId`, `NodeDesc`, `Wire`, `GraphDesc`, `GraphError` and
-  `ValidateGraph` (endpoints, port indices, duplicate inputs, cycles).
-- `tests/test_processor.cpp` and `tests/test_graph.cpp` - a trivial gain
-  processor and the validation cases run against the contracts.
+- `galah/Graph.h` - `NodeId`, `NodeDesc`, `Wire`, `GraphEndpoint`, `GraphDesc`,
+  `GraphError` and `ValidateGraph` (endpoints, port indices, duplicate inputs,
+  cycles).
+- `galah/ProcessorRegistry.h` - type id to factory mapping used by `Compile`.
+- `galah/RuntimeGraph.h` - `Compile` diagnostics and `RuntimeGraph`, which is
+  itself a `Processor`: DAG evaluation in topological order, liveness-based
+  buffer reuse, PDC delay lines and graph-level inputs/outputs.
+- `tests/test_processor.cpp`, `tests/test_graph.cpp` and
+  `tests/test_graph_runner.cpp` - a trivial gain processor, the validation
+  cases and the runner tests with gain, delay, mixer and splitter processors.
 
 ## Decisions in this draft
 
@@ -54,43 +61,55 @@ proposed here but not implemented yet.
   and layout. Composite graphs nest their children's chunks.
 - Never reinterpret an old chunk; bump the version and migrate.
 
-### Graph description and runtime
+## Graph description and runtime
 
-The description types are implemented in `galah/Graph.h`: `NodeId` (an index
-into `GraphDesc::nodes`), `NodeDesc` (type id plus parameter values), `Wire`
-(output port to input port) and `GraphDesc`. `ValidateGraph` rejects unknown
-endpoints, negative port indices, a second wire into one input port, and
-cycles (Kahn's algorithm reports one node on a cycle).
+The description types live in `galah/Graph.h`: `NodeId` (an index into
+`GraphDesc::nodes`), `NodeDesc` (type id plus parameter values), `Wire` (output
+port to input port), `GraphEndpoint` (one node port used as the graph's
+external boundary) and `GraphDesc` (nodes, wires, external inputs and external
+outputs). An external input is the only source of its node input port; external
+outputs may fan out. `ValidateGraph` rejects unknown endpoints, negative port
+indices, a second source for one input port, and cycles (Kahn's algorithm
+reports one node on a cycle).
 
-Still proposed for G1:
+Implemented in G1:
 
 - `Compile(const GraphDesc&, const ProcessorRegistry&)` returns either a
   `RuntimeGraph` or diagnostics: unknown types, out-of-range ports and
   channel-layout mismatches on top of the structural checks.
 - `RuntimeGraph` is immutable: topological order, per-node buffer assignment by
-  liveness analysis, PDC delays and the processor instances. Edits build a new
-  one and swap it atomically behind a lock-free handoff.
+  liveness analysis, PDC delay lines and the processor instances. `Prepare`
+  prepares every node, reads latencies and allocates; `Process` runs the nodes
+  in order on preallocated buffers and never allocates.
 - A graph itself implements `Processor`, so a pedal or a product is a
-  composite node.
+  composite node. Its input ports are the graph's external inputs and its
+  output ports its external outputs, whose layouts come from the referenced
+  node ports.
 
-### Latency compensation
+Still proposed: edits build a new `RuntimeGraph` and swap it atomically behind
+a lock-free handoff.
 
-- Each node reports its latency; each wire accumulates the latency of its
-  source path.
-- At every mixer input, delay shorter paths so all contributions to a node
-  input share the same latency.
-- The graph reports the maximum path latency to the host.
-- A processor whose latency can change must require a new `Prepare` and a graph
-  rebuild.
+## Latency compensation
 
-### Invalid input
+Implemented by `RuntimeGraph::Prepare`:
+
+- Each node reports its latency; the longest path into every node output is
+  tracked.
+- At every node input (mixers included), shorter paths are delayed with
+  per-input delay lines so all contributions are sample-aligned. External
+  inputs are delayed too when they feed a node that also sees a longer path.
+- Graph outputs are aligned to the longest output path, which is the latency
+  the graph reports to its host.
+- A processor whose latency can change needs a new `Prepare`; the compiled
+  topology stays valid and the delay lines are rebuilt.
+
+## Invalid input
 
 - Rejected at compile time: cycles, unknown processor types, port or channel
-  mismatches, wires into a node that does not exist.
+  mismatches, wires or external endpoints into a node that does not exist.
 - Unconnected inputs are allowed and read as silence (documented and tested).
-- Implemented today by `ValidateGraph`: unknown endpoints, negative port
-  indices, duplicate wires into one input port, and cycles. Type and layout
-  checks arrive with the registry in G1.
+- `ValidateGraph` covers structure; `Compile` adds type, port-range and
+  channel-layout checks against the processor instances.
 
 ## Resolved questions (2026-12-16)
 
@@ -121,5 +140,5 @@ to a UI framework. The project stays on iPlug2 for now:
 
 ## Next
 
-After review: G1, the graph runner with trivial processors (gain, delay,
-mixer, splitter), buffer assignment and PDC tests.
+G2: wrap the existing DSP (`IEffect`, the band splitter, the NAM/IR chain)
+behind the contract and add golden tests against current renders.

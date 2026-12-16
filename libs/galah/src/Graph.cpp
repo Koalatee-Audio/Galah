@@ -74,6 +74,66 @@ std::vector<GraphError> ValidateGraph(const GraphDesc& graph)
     }
   }
 
+  // External inputs: endpoints must exist and be the only source of their port.
+  for (int index = 0; index < static_cast<int>(graph.inputs.size()); ++index)
+  {
+    const GraphEndpoint& endpoint = graph.inputs[static_cast<std::size_t>(index)];
+
+    if (!IsValidNode(graph, endpoint.node))
+      errors.push_back(MakeError(GraphErrorCode::UnknownNode, endpoint.node, endpoint.port, -1,
+                                 "graph input " + std::to_string(index) + ": node " +
+                                   std::to_string(endpoint.node) + " does not exist"));
+
+    if (endpoint.port < 0)
+      errors.push_back(MakeError(GraphErrorCode::InvalidPort, endpoint.node, endpoint.port, -1,
+                                 "graph input " + std::to_string(index) + ": port is negative"));
+
+    for (int previous = 0; previous < index; ++previous)
+    {
+      const GraphEndpoint& other = graph.inputs[static_cast<std::size_t>(previous)];
+
+      if (endpoint.node == other.node && endpoint.port == other.port)
+      {
+        errors.push_back(MakeError(GraphErrorCode::DuplicateInput, endpoint.node, endpoint.port, -1,
+                                   "graph input " + std::to_string(index) + ": input port " +
+                                     std::to_string(endpoint.port) + " of node " +
+                                     std::to_string(endpoint.node) + " is already fed by graph input " +
+                                     std::to_string(previous)));
+        break;
+      }
+    }
+
+    for (int wire = 0; wire < static_cast<int>(graph.wires.size()); ++wire)
+    {
+      const Wire& connection = graph.wires[static_cast<std::size_t>(wire)];
+
+      if (connection.toNode == endpoint.node && connection.toPort == endpoint.port)
+      {
+        errors.push_back(MakeError(GraphErrorCode::DuplicateInput, endpoint.node, endpoint.port, wire,
+                                   "graph input " + std::to_string(index) + ": input port " +
+                                     std::to_string(endpoint.port) + " of node " +
+                                     std::to_string(endpoint.node) + " is already connected by wire " +
+                                     std::to_string(wire)));
+        break;
+      }
+    }
+  }
+
+  // External outputs may fan out, but must reference real ports.
+  for (int index = 0; index < static_cast<int>(graph.outputs.size()); ++index)
+  {
+    const GraphEndpoint& endpoint = graph.outputs[static_cast<std::size_t>(index)];
+
+    if (!IsValidNode(graph, endpoint.node))
+      errors.push_back(MakeError(GraphErrorCode::UnknownNode, endpoint.node, endpoint.port, -1,
+                                 "graph output " + std::to_string(index) + ": node " +
+                                   std::to_string(endpoint.node) + " does not exist"));
+
+    if (endpoint.port < 0)
+      errors.push_back(MakeError(GraphErrorCode::InvalidPort, endpoint.node, endpoint.port, -1,
+                                 "graph output " + std::to_string(index) + ": port is negative"));
+  }
+
   // Cycles via Kahn's algorithm on the valid edges.
   const std::size_t nodeCount = graph.nodes.size();
   std::vector<int> inDegree(nodeCount, 0);

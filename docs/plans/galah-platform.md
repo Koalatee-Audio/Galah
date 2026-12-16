@@ -1,6 +1,6 @@
 # Galah platform plan
 
-**Status:** in progress (G0 draft written; contract awaiting review).
+**Status:** in progress (G0 and G1 done; G2 next).
 **Created:** 2026-12-16.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
 before G1. Each later phase depends on the previous one; G3+ also depends on
@@ -94,8 +94,19 @@ headless; `galahui` is the only place that may include iPlug2/IGraphics.
     `docs/design/processor-contract.md`. Implemented `AudioBlock.h`, `Port.h`,
     `Processor.h`, `Graph.h` (description types plus `ValidateGraph`) and the
     gain/validation tests. `Compile()`/`RuntimeGraph` are G1.
-- [ ] **G1 - Graph runner.** DAG evaluation, buffer allocation, PDC and tests
+- [x] **G1 - Graph runner.** DAG evaluation, buffer allocation, PDC and tests
   with trivial processors (gain, delay, mixer, splitter).
+  - **2026-12-16:** `ProcessorRegistry` (type id to factory) and
+    `RuntimeGraph`/`Compile` implemented. `GraphDesc` gained external
+    `inputs`/`outputs` (`GraphEndpoint`) so a compiled graph is itself a
+    `Processor`; `ValidateGraph` checks endpoint references and one source per
+    input port. `Prepare` computes longest-path latencies, inserts PDC delay
+    lines at node inputs and graph outputs, and allocates liveness-reused
+    buffers; `Process` is allocation-free and chunks blocks larger than
+    `maxBlockSize`. Runner tests cover gain/delay/mixer/splitter, parallel
+    paths with different latencies (bit-identical to the hand-written chain),
+    external-input and output alignment, buffer reuse, nested graphs, stereo,
+    downmix, reset and compile diagnostics. Release and Debug builds pass.
 - [ ] **G2 - Wrap existing DSP.** Adapt `IEffect`, the band splitter and the
   NAM/IR chain behind the contract; add golden tests against current renders.
 - [ ] **G3 - Adopt in Dropbear Loader's FX chain.** Port `EffectChain` first
@@ -149,3 +160,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 |---|---|---|---|
 | 2026-12-16 | Repository initialized | Done | Skeleton, `galah`/`galahui` targets and this plan |
 | 2026-12-16 | G0 | Done | Contract reviewed and all questions resolved; `AudioBlock.h`, `Port.h`, `Processor.h`, `Graph.h` + gain/validation tests |
+| 2026-12-16 | G1 | Done | `ProcessorRegistry`, `RuntimeGraph` + `Compile`; external graph endpoints, PDC and liveness buffer reuse; runner tests pass in Release and Debug |

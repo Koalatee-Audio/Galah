@@ -1,6 +1,7 @@
 add_executable(galah_tests
   test_main.cpp
   test_graph.cpp
+  test_graph_runner.cpp
   test_processor.cpp)
 
 target_link_libraries(galah_tests PRIVATE Galah::galah)

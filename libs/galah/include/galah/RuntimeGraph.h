@@ -1,0 +1,82 @@
+#pragma once
+
+#include <memory>
+#include <string_view>
+#include <vector>
+
+#include "galah/Graph.h"
+#include "galah/Processor.h"
+#include "galah/ProcessorRegistry.h"
+
+namespace galah
+{
+struct CompileResult;
+
+/**
+ * Immutable compiled graph. It is itself a Processor: its input ports are the
+ * graph's external inputs and its output ports its external outputs, so a
+ * pedal or a product can be a node in a bigger graph.
+ *
+ * Compile() builds one from a description. Prepare() then prepares every node,
+ * computes latency compensation and allocates the graph-owned buffers.
+ * Process() runs the nodes in topological order; it never allocates.
+ */
+class RuntimeGraph final : public Processor
+{
+public:
+  ~RuntimeGraph() override;
+  RuntimeGraph(const RuntimeGraph&) = delete;
+  RuntimeGraph& operator=(const RuntimeGraph&) = delete;
+
+  std::string_view TypeId() const override;
+  int NumInputPorts() const override;
+  int NumOutputPorts() const override;
+  ChannelLayout InputLayout(int port) const override;
+  ChannelLayout OutputLayout(int port) const override;
+
+  void Prepare(const ProcessSetup& setup) override;
+  void Reset() override;
+  int LatencySamples() const override;
+  void Process(const ProcessContext& context, AudioBlock* const* inputs,
+               AudioBlock* const* outputs) override;
+
+  /** What compilation and preparation produced, for diagnostics and tests. */
+  struct Stats
+  {
+    int nodeCount = 0;
+    /** Node output buffers left after liveness reuse. */
+    int bufferCount = 0;
+    int delayLineCount = 0;
+    /** Sum of the PDC delays inserted, in samples per channel. */
+    int delaySamples = 0;
+    /** Latency reported to the host; valid after Prepare(). */
+    int latencySamples = 0;
+  };
+
+  const Stats& GetStats() const;
+
+private:
+  friend CompileResult Compile(const GraphDesc& graph, const ProcessorRegistry& registry);
+
+  class Impl;
+  explicit RuntimeGraph(std::unique_ptr<Impl> impl);
+
+  std::unique_ptr<Impl> mImpl;
+};
+
+/** Diagnostics for one Compile(); graph is null when compilation failed. */
+struct CompileResult
+{
+  std::unique_ptr<RuntimeGraph> graph;
+  std::vector<GraphError> errors;
+
+  bool Succeeded() const { return graph != nullptr; }
+};
+
+/**
+ * Validates the description, instantiates every node through the registry,
+ * checks port ranges and channel layouts, and orders the nodes topologically.
+ * The returned graph is not prepared yet.
+ */
+CompileResult Compile(const GraphDesc& graph, const ProcessorRegistry& registry);
+} // namespace galah

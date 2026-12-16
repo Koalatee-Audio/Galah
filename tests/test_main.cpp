@@ -7,6 +7,7 @@
 #include "test_harness.h"
 
 void RunGraphChecks();
+void RunGraphRunnerChecks();
 void RunProcessorChecks();
 
 int main()
@@ -18,6 +19,7 @@ int main()
 #endif
 
   RunGraphChecks();
+  RunGraphRunnerChecks();
   RunProcessorChecks();
 
   return test::Summary();
