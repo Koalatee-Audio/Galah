@@ -40,6 +40,10 @@ handoff are proposed here but not implemented yet.
    allocate; `Process` runs on it and must not allocate, lock, log or touch
    files. `LatencySamples()` is meaningful after `Prepare`.
 5. **A processor is deterministic** for a given input and parameter state.
+6. **The embedding project supplies the setup.** `ProcessSetup` has no
+   defaults: sample rate, block size and format come from the project, and
+   processors assert when used unconfigured instead of falling back to a
+   built-in rate.
 
 ## Proposed, not implemented
 

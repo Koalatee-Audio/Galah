@@ -445,9 +445,11 @@ public:
     latencySamples = 0;
     prepared = false;
 
-    if (setup.maxBlockSize <= 0)
+    assert(setup.sampleRate > 0.0 && "ProcessSetup::sampleRate must be provided by the project");
+    assert(setup.maxBlockSize > 0 && "ProcessSetup::maxBlockSize must be positive");
+
+    if (setup.sampleRate <= 0.0 || setup.maxBlockSize <= 0)
     {
-      assert(false && "ProcessSetup::maxBlockSize must be positive");
       stats.delayLineCount = 0;
       stats.delaySamples = 0;
       stats.latencySamples = 0;

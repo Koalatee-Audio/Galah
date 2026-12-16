@@ -34,6 +34,24 @@ Dropbear Loader keeps shipping while its internals are replaced piece by piece.
 - **Description / runtime** - the editable graph model on the UI thread versus
   the compiled graph used by the audio thread.
 
+## Design principles
+
+- **Galah leads; Dropbear follows.** The product is not the blueprint. Galah
+  follows its own guidelines and the product's internals are replaced later.
+- **Compose small processors.** Every DSP capability is a small `Processor`
+  with a narrow port surface; bigger components (band splitter, pedal, product)
+  are graphs built from them. Filter stages are one `SvfProcessor` with the
+  mode as data; a band-pass is an HP -> LP composite, not a dedicated node.
+- **No environment defaults.** Galah provides processors; the embedding
+  project always supplies the sample rate, format and block size. Processors
+  are configured explicitly before use and assert when unconfigured instead of
+  falling back to 44.1/48 kHz style defaults.
+- **Product renders are evidence, not an oracle.** A Dropbear render can seed
+  a test or demonstrate required functionality, but it is not automatically
+  the golden render; golden tests must be justified on their own terms.
+- **No product chain classes.** Galah exposes a NAM model processor and an IR
+  processor; the product chains them to recreate its old `NamChain`.
+
 ## Repository split
 
 | Project | Contents | Depends on |
@@ -109,6 +127,16 @@ headless; `galahui` is the only place that may include iPlug2/IGraphics.
     downmix, reset and compile diagnostics. Release and Debug builds pass.
 - [ ] **G2 - Wrap existing DSP.** Adapt `IEffect`, the band splitter and the
   NAM/IR chain behind the contract; add golden tests against current renders.
+  - **2026-12-16 (partial):** Vendored `NeuralAmpModelerCore` (MIT, pinned to
+    the product's commit) as `external/NeuralAmpModelerCore` and added
+    `Svf` (headless port of the iPlug2 filter math), `SvfProcessor` and
+    `GainProcessor` as the filter/utility vocabulary. The band splitter is
+    rebuilt as a composite graph of those nodes (see the design principles),
+    with regression renders from the product as an initial reference, not an
+    authoritative golden. NAM work: `NamModelProcessor` and `IrProcessor`
+    instead of a product-shaped chain class.
+  - **Still open:** `IEffect` adaptation, stereo IR, slimmable models, and
+    justified golden renders for the NAM/IR path.
 - [ ] **G3 - Adopt in Dropbear Loader's FX chain.** Port `EffectChain` first
   because it is already a graph.
 - [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto
@@ -161,3 +189,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-16 | Repository initialized | Done | Skeleton, `galah`/`galahui` targets and this plan |
 | 2026-12-16 | G0 | Done | Contract reviewed and all questions resolved; `AudioBlock.h`, `Port.h`, `Processor.h`, `Graph.h` + gain/validation tests |
 | 2026-12-16 | G1 | Done | `ProcessorRegistry`, `RuntimeGraph` + `Compile`; external graph endpoints, PDC and liveness buffer reuse; runner tests pass in Release and Debug |
+| 2026-12-16 | G2 (partial) | In progress | `Svf`, `BandSplitter` + processors with golden renders (max difference 0); `NamProcessor` over vendored NAM core, bit-identical to the raw model; Release and Debug pass |

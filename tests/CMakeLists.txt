@@ -1,15 +1,34 @@
-add_executable(galah_tests
+set(GALAH_TEST_SOURCES
   test_main.cpp
+  test_band_splitter.cpp
   test_graph.cpp
   test_graph_runner.cpp
   test_processor.cpp)
 
+if(TARGET Galah::nam)
+  list(APPEND GALAH_TEST_SOURCES test_nam.cpp)
+endif()
+
+add_executable(galah_tests ${GALAH_TEST_SOURCES})
+
 target_link_libraries(galah_tests PRIVATE Galah::galah)
 target_compile_features(galah_tests PRIVATE cxx_std_20)
+target_compile_definitions(galah_tests PRIVATE
+  GALAH_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
 if(TARGET GalahUI::galahui)
   target_link_libraries(galah_tests PRIVATE GalahUI::galahui)
   target_compile_definitions(galah_tests PRIVATE GALAH_TESTS_HAVE_UI=1)
+endif()
+
+if(TARGET Galah::nam)
+  target_link_libraries(galah_tests PRIVATE Galah::nam)
+  # Object library: add the objects so the NAM parsers' static registration
+  # is not dropped by the linker.
+  target_sources(galah_tests PRIVATE $<TARGET_OBJECTS:galah_nam>)
+  target_compile_definitions(galah_tests PRIVATE
+    GALAH_TESTS_HAVE_NAM=1
+    GALAH_NAM_MODELS_DIR="${CMAKE_SOURCE_DIR}/external/NeuralAmpModelerCore/example_models")
 endif()
 
 add_test(NAME galah_tests COMMAND galah_tests)

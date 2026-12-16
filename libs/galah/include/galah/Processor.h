@@ -7,10 +7,13 @@
 
 namespace galah
 {
-/** Static audio configuration, fixed until the next Prepare(). */
+/**
+ * Static audio configuration, fixed until the next Prepare(). The embedding
+ * project always supplies it; there are no defaults.
+ */
 struct ProcessSetup
 {
-  double sampleRate = 48000.0;
+  double sampleRate = 0.0;
   int maxBlockSize = 0;
 };
 

@@ -1,0 +1,83 @@
+#pragma once
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "galah/Processor.h"
+
+#ifdef GALAH_HAVE_NAM
+namespace galah
+{
+/**
+ * A Neural Amp Modeler model as a graph node: mono in, mono out.
+ *
+ * LoadModel() is an off-audio-thread operation and must not run concurrently
+ * with Process(). A loaded model that changes the latency needs a new
+ * Prepare() before the graph can compensate for it.
+ */
+class NamModelProcessor final : public Processor
+{
+public:
+  NamModelProcessor();
+  ~NamModelProcessor() override;
+  NamModelProcessor(const NamModelProcessor&) = delete;
+  NamModelProcessor& operator=(const NamModelProcessor&) = delete;
+
+  std::string_view TypeId() const override;
+  int NumInputPorts() const override;
+  int NumOutputPorts() const override;
+  ChannelLayout InputLayout(int port) const override;
+  ChannelLayout OutputLayout(int port) const override;
+
+  void Prepare(const ProcessSetup& setup) override;
+  void Reset() override;
+  int LatencySamples() const override;
+  void Process(const ProcessContext& context, AudioBlock* const* inputs,
+               AudioBlock* const* outputs) override;
+
+  /** Off the audio thread; requires a prior Prepare() for the setup. */
+  bool LoadModel(const std::string& path, std::string& error);
+  void ClearModel();
+  bool HasModel() const;
+
+private:
+  class Impl;
+  std::unique_ptr<Impl> mImpl;
+};
+
+/**
+ * An impulse-response convolution as a graph node: mono in, mono out.
+ * Same lifecycle rules as NamModelProcessor.
+ */
+class IrProcessor final : public Processor
+{
+public:
+  IrProcessor();
+  ~IrProcessor() override;
+  IrProcessor(const IrProcessor&) = delete;
+  IrProcessor& operator=(const IrProcessor&) = delete;
+
+  std::string_view TypeId() const override;
+  int NumInputPorts() const override;
+  int NumOutputPorts() const override;
+  ChannelLayout InputLayout(int port) const override;
+  ChannelLayout OutputLayout(int port) const override;
+
+  void Prepare(const ProcessSetup& setup) override;
+  void Reset() override;
+  int LatencySamples() const override;
+  void Process(const ProcessContext& context, AudioBlock* const* inputs,
+               AudioBlock* const* outputs) override;
+
+  /** Off the audio thread; requires a prior Prepare() for the setup. */
+  bool LoadIR(const std::string& path, std::string& error);
+  void ClearIR();
+  bool HasIR() const;
+
+private:
+  class Impl;
+  std::unique_ptr<Impl> mImpl;
+};
+} // namespace galah
+#endif // GALAH_HAVE_NAM
