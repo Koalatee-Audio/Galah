@@ -20,9 +20,10 @@ proposed here but not implemented yet.
 
 ## Decisions in this draft
 
-1. **Sample type is `double`.** It matches the product's `iplug::sample` and the
-   NAM inference core. `using Sample = double;` is the only place to change it,
-   so a float build can become an option later.
+1. **Sample type is `double` for now** (provisional, see the framework question
+   below). It matches the product's `iplug::sample` and the NAM inference core.
+   `using Sample = double;` is the only place to change it, so a float build
+   can become an option later.
 2. **The graph owns buffers; processors get views.** `AudioBlock` carries
    channel pointers and a frame count. A processor never allocates in `Process`.
 3. **Ports are explicit.** N inputs and M outputs, each with a declared channel
@@ -97,28 +98,36 @@ struct Wire
   mismatches, wires into a node that does not exist.
 - Unconnected inputs are allowed and read as silence (documented and tested).
 
-## Open questions for review
+## Resolved questions (2026-12-16)
 
-1. **Name of the core type.** `Processor` (recommended), `Transformation`, or
-   `Transform`? One word should win so docs and code agree.
-2. **Sample type.** `double` now (recommended) or `float`, or template the
-   graph on the sample type?
-3. **In-place or not.** Out-of-place buffers owned by the graph are recommended
-   for v1; in-place becomes an optimization once the runner is proven.
-4. **Aliasing.** Forbid input/output overlap in v1 (recommended) and assert it
-   in debug builds.
-5. **Parameter storage.** Graph-owned atomic store (recommended) or values
-   owned by each processor instance?
-6. **Error handling.** `Compile` returns diagnostics; `Process` never throws
-   (recommended). Assertions only in debug builds.
-7. **Port kinds.** Audio ports only for v1 (recommended); add control/CV ports
-   later without changing the audio path.
-8. **Mixer downmix policy.** Stereo to mono by averaging the two channels
-   (recommended, documented), configurable per mixer later.
-9. **State encoding.** A versioned binary chunk in the product's style
-   (recommended) with a JSON debug dump, or JSON as the primary format?
-10. **Where parameter-to-UI mapping lives.** `galahui` (recommended), so
-    `galah` never includes a UI header.
+| # | Question | Decision |
+|---|---|---|
+| 1 | Core type name | **`Processor`**; "transformation" stays the prose concept |
+| 2 | Sample type | **Open** - `double` for now, to be finalised with the framework discussion below |
+| 3 | In-place processing | **Out-of-place** graph-owned buffers for v1 |
+| 4 | Aliasing | **Forbidden**; assert in debug builds |
+| 5 | Parameter storage | **Graph-owned atomics**, read once per block by the processor |
+| 6 | Error handling | **Diagnostics from `Compile`**, `Process` never throws |
+| 7 | Port kinds | **Audio only** in v1; control/CV later |
+| 8 | Downmix | **Average** stereo to mono by default, documented and tested |
+| 9 | State encoding | **Versioned binary chunk**, JSON only as a debug dump |
+| 10 | Parameter-to-UI mapping | **`galahui`**; `galah` never includes a UI header |
+
+## Open question: framework and sample type
+
+`galah` does not depend on iPlug2, so this only decides the sample type in the
+DSP library and whether `galahui`/products stay on iPlug2.
+
+- iPlug2 here is permissive (zlib-style) and therefore MIT-compatible; its
+  `iplug::sample` is `double` in this build (`SAMPLE_TYPE_DOUBLE` default).
+- JUCE is GPLv3 or commercial, which conflicts with the MIT goal unless a
+  licence is bought.
+- Keep `galah` framework-agnostic either way; only `galahui` and the product
+  wrapper bind to a UI framework.
+
+Current recommendation: stay on iPlug2 for the UI/product layer for now, and
+keep `Sample = double` for v1 because the NAM core and matching code are
+double. Revisit after profiling the graph runner.
 
 ## Next
 
