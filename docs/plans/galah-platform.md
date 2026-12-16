@@ -1,7 +1,10 @@
 # Galah platform plan
 
-**Status:** planned, not started (skeleton only).
+**Status:** in progress (G0 draft written; contract awaiting review).
 **Created:** 2026-12-16.
+**Dependencies:** G0 review must settle `docs/design/processor-contract.md`
+before G1. Each later phase depends on the previous one; G3+ also depends on
+the Dropbear Loader checkout.
 **Basis:** architecture discussion on 2026-12-16 about splitting Dropbear
 Loader's DSP and UI into reusable libraries.
 **Rules:** root `AGENTS.md` in this repository.
@@ -69,6 +72,20 @@ headless; `galahui` is the only place that may include iPlug2/IGraphics.
 - No plugin-host integration in `galah` (that is `galahost`).
 - No UI, drawing or geometry in `galah`.
 
+## How to pick this up
+
+1. Read `AGENTS.md` and `docs/design/processor-contract.md`.
+2. Build the baseline:
+   ```powershell
+   cmake --preset windows-x64
+   cmake --build --preset release
+   ctest --preset release
+   ```
+3. Take the first unchecked phase in order. Do not start a later phase while an
+   earlier one is open.
+4. Keep each change set reviewable, tick the checkbox only when the phase's
+   acceptance is verified, and record deviations and decisions here.
+
 ## Migration phases
 
 - [ ] **G0 - Contracts and skeleton.** Define the processor/port/graph
@@ -117,3 +134,18 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
   chain, including a parallel path with different latencies.
 - Dropbear Loader can switch one FX chain to the library without a state or
   behaviour change, and can switch back by reverting one dependency version.
+
+## Verification
+
+- Build and tests: `cmake --preset windows-x64`,
+  `cmake --build --preset release`, `ctest --preset release`.
+- DSP changes: add golden-buffer tests; run the ASan preset once it exists.
+- Adoption phases (G3+): Dropbear Loader builds app, VST3 and tests, and a
+  saved preset plus a host chunk round-trip unchanged.
+
+## Progress log
+
+| Date | Task | Result | Notes |
+|---|---|---|---|
+| 2026-12-16 | Repository initialized | Done | Skeleton, `galah`/`galahui` targets and this plan |
+| 2026-12-16 | G0 | Draft | `AudioBlock.h`, `Port.h`, `Processor.h` and a gain test; contract note awaiting review |
