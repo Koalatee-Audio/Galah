@@ -6,6 +6,7 @@
 
 #include "test_harness.h"
 
+void RunGraphChecks();
 void RunProcessorChecks();
 
 int main()
@@ -16,6 +17,7 @@ int main()
   CHECK(!galah::ui::VersionString().empty());
 #endif
 
+  RunGraphChecks();
   RunProcessorChecks();
 
   return test::Summary();

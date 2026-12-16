@@ -15,8 +15,10 @@ proposed here but not implemented yet.
 - `galah/Port.h` - `ChannelLayout` (mono/stereo; the value is the channel count).
 - `galah/Processor.h` - port declarations, `Prepare`/`Reset`, latency and the
   audio-thread `Process`.
-- `tests/test_processor.cpp` - a trivial gain processor compiled and run against
-  the contract.
+- `galah/Graph.h` - `NodeId`, `NodeDesc`, `Wire`, `GraphDesc`, `GraphError` and
+  `ValidateGraph` (endpoints, port indices, duplicate inputs, cycles).
+- `tests/test_processor.cpp` and `tests/test_graph.cpp` - a trivial gain
+  processor and the validation cases run against the contracts.
 
 ## Decisions in this draft
 
@@ -54,27 +56,17 @@ proposed here but not implemented yet.
 
 ### Graph description and runtime
 
-```cpp
-using NodeId = int;
+The description types are implemented in `galah/Graph.h`: `NodeId` (an index
+into `GraphDesc::nodes`), `NodeDesc` (type id plus parameter values), `Wire`
+(output port to input port) and `GraphDesc`. `ValidateGraph` rejects unknown
+endpoints, negative port indices, a second wire into one input port, and
+cycles (Kahn's algorithm reports one node on a cycle).
 
-struct NodeDesc
-{
-  std::string typeId;            // registered processor type
-  std::vector<double> params;    // indexed by the type's ParameterDesc order
-};
+Still proposed for G1:
 
-struct Wire
-{
-  NodeId fromNode = -1;
-  int fromPort = 0;
-  NodeId toNode = -1;
-  int toPort = 0;
-};
-```
-
-- A `GraphDesc` is the editable model on the UI thread.
-- `Compile(const GraphDesc&)` returns either a `RuntimeGraph` or diagnostics:
-  cycles, unknown types, port/layout mismatches, out-of-range ports.
+- `Compile(const GraphDesc&, const ProcessorRegistry&)` returns either a
+  `RuntimeGraph` or diagnostics: unknown types, out-of-range ports and
+  channel-layout mismatches on top of the structural checks.
 - `RuntimeGraph` is immutable: topological order, per-node buffer assignment by
   liveness analysis, PDC delays and the processor instances. Edits build a new
   one and swap it atomically behind a lock-free handoff.
@@ -96,6 +88,9 @@ struct Wire
 - Rejected at compile time: cycles, unknown processor types, port or channel
   mismatches, wires into a node that does not exist.
 - Unconnected inputs are allowed and read as silence (documented and tested).
+- Implemented today by `ValidateGraph`: unknown endpoints, negative port
+  indices, duplicate wires into one input port, and cycles. Type and layout
+  checks arrive with the registry in G1.
 
 ## Resolved questions (2026-12-16)
 

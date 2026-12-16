@@ -88,12 +88,12 @@ headless; `galahui` is the only place that may include iPlug2/IGraphics.
 
 ## Migration phases
 
-- [ ] **G0 - Contracts and skeleton.** Define the processor/port/graph
+- [x] **G0 - Contracts and skeleton.** Define the processor/port/graph
   interfaces, keep a green build, and review the contract before writing DSP.
-  - **2026-12-16:** first draft in `docs/design/processor-contract.md`:
-    `AudioBlock.h`, `Port.h` and `Processor.h` are implemented, with a trivial
-    gain processor in the tests. Parameters, state and graph compilation are
-    proposed in the note and await review.
+  - **2026-12-16:** contract reviewed and all ten questions resolved in
+    `docs/design/processor-contract.md`. Implemented `AudioBlock.h`, `Port.h`,
+    `Processor.h`, `Graph.h` (description types plus `ValidateGraph`) and the
+    gain/validation tests. `Compile()`/`RuntimeGraph` are G1.
 - [ ] **G1 - Graph runner.** DAG evaluation, buffer allocation, PDC and tests
   with trivial processors (gain, delay, mixer, splitter).
 - [ ] **G2 - Wrap existing DSP.** Adapt `IEffect`, the band splitter and the
@@ -148,4 +148,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | Date | Task | Result | Notes |
 |---|---|---|---|
 | 2026-12-16 | Repository initialized | Done | Skeleton, `galah`/`galahui` targets and this plan |
-| 2026-12-16 | G0 | Draft | `AudioBlock.h`, `Port.h`, `Processor.h` and a gain test; contract note awaiting review |
+| 2026-12-16 | G0 | Done | Contract reviewed and all questions resolved; `AudioBlock.h`, `Port.h`, `Processor.h`, `Graph.h` + gain/validation tests |

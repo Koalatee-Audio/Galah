@@ -1,0 +1,70 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "galah/Port.h"
+
+namespace galah
+{
+using NodeId = int;
+
+inline constexpr NodeId kInvalidNode = -1;
+
+/** One processor instance in a graph description. */
+struct NodeDesc
+{
+  /** Registered processor type ("gain", "nam", ...). */
+  std::string typeId;
+  /** Values indexed by the type's ParameterDesc order. */
+  std::vector<double> parameters;
+};
+
+/** A connection from one output port to one input port. */
+struct Wire
+{
+  NodeId fromNode = kInvalidNode;
+  int fromPort = 0;
+  NodeId toNode = kInvalidNode;
+  int toPort = 0;
+};
+
+/**
+ * Editable graph model, owned by the UI thread. An input port takes at most
+ * one wire; combining signals is an explicit mixer node, never implicit
+ * summing. Unconnected inputs read as silence.
+ */
+struct GraphDesc
+{
+  std::vector<NodeDesc> nodes;
+  std::vector<Wire> wires;
+};
+
+/** Why a graph description is invalid. */
+enum class GraphErrorCode
+{
+  UnknownNode,
+  InvalidPort,
+  DuplicateInput,
+  Cycle,
+};
+
+/** One diagnostic with enough context to point at the offending element. */
+struct GraphError
+{
+  GraphErrorCode code = GraphErrorCode::UnknownNode;
+  NodeId node = kInvalidNode;
+  int port = -1;
+  /** Index into GraphDesc::wires, or -1 when the error is about a node. */
+  int wire = -1;
+  std::string message;
+};
+
+/**
+ * Checks the structure that can be validated without processor instances:
+ * wire endpoints, port indices, duplicate connections into one input port and
+ * cycles. Type and channel-layout checks happen when the graph is compiled
+ * against a processor registry (G1).
+ */
+std::vector<GraphError> ValidateGraph(const GraphDesc& graph);
+} // namespace galah
