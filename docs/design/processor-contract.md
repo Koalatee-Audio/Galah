@@ -55,7 +55,7 @@ handoff are proposed here but not implemented yet.
   instance). A processor reads its values at the start of each block and
   smooths internally where a jump would click.
 - The product flattens the graph's parameters into host parameters with stable
-  path-based ids, and the UI binds to the same ids through `galahui`.
+  path-based ids, and the UI binds to the same ids through `galahiplug`.
 
 ### State
 
@@ -128,11 +128,11 @@ Implemented by `RuntimeGraph::Prepare`:
 | 7 | Port kinds | **Audio only** in v1; control/CV later |
 | 8 | Downmix | **Average** stereo to mono by default, documented and tested |
 | 9 | State encoding | **Versioned binary chunk**, JSON only as a debug dump |
-| 10 | Parameter-to-UI mapping | **`galahui`**; `galah` never includes a UI header |
+| 10 | Parameter-to-UI mapping | **`galahiplug`**; `galah` never includes a UI header |
 
 ## Framework note (resolved 2026-12-16)
 
-`galah` does not depend on iPlug2; only `galahui` and the product wrapper bind
+`galah` does not depend on iPlug2; only `galahiplug` and the product wrapper bind
 to a UI framework. The project stays on iPlug2 for now:
 
 - iPlug2 here is permissive (zlib-style) and MIT-compatible; its

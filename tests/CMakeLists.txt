@@ -16,16 +16,13 @@ target_compile_features(galah_tests PRIVATE cxx_std_20)
 target_compile_definitions(galah_tests PRIVATE
   GALAH_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
-if(TARGET GalahUI::galahui)
-  target_link_libraries(galah_tests PRIVATE GalahUI::galahui)
-  target_compile_definitions(galah_tests PRIVATE GALAH_TESTS_HAVE_UI=1)
+if(TARGET Galah::galahiplug)
+  target_link_libraries(galah_tests PRIVATE Galah::galahiplug)
+  target_compile_definitions(galah_tests PRIVATE GALAH_TESTS_HAVE_IPLUG=1)
 endif()
 
 if(TARGET Galah::nam)
   target_link_libraries(galah_tests PRIVATE Galah::nam)
-  # Object library: add the objects so the NAM parsers' static registration
-  # is not dropped by the linker.
-  target_sources(galah_tests PRIVATE $<TARGET_OBJECTS:galah_nam>)
   target_compile_definitions(galah_tests PRIVATE
     GALAH_TESTS_HAVE_NAM=1
     GALAH_NAM_MODELS_DIR="${CMAKE_SOURCE_DIR}/external/NeuralAmpModelerCore/example_models")

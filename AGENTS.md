@@ -25,7 +25,7 @@ rules, stop and ask instead of guessing.
 - **Keep the audio thread real-time-safe:** no allocation, locks, file I/O,
   logging or blocking calls while processing audio.
 - **Respect the dependency direction:** `galah` (DSP/graph) depends on nothing
-  local; `galahui` may depend on `galah` and iPlug2; products depend on Galah,
+  local; `galahiplug` may depend on `galah` and iPlug2; products depend on Galah,
   never the other way around.
 - **`galah` stays headless.** No iPlug2, IGraphics, UI headers or product code
   in the DSP library.
@@ -38,7 +38,7 @@ rules, stop and ask instead of guessing.
 - **`libs/galah`** - platform core: transformation/processor contract, ports
   and channel layouts, wires and mixers, graph compilation, latency
   compensation and graph state. Headless and unit-testable.
-- **`libs/galahui`** - reusable iPlug2 controls and transformation views.
+- **`libs/galahiplug`** - reusable iPlug2 controls and transformation views.
   Depends on `galah`; never the reverse.
 - **`libs/galahost`** - (later) generic product wrapper that turns a graph
   preset plus a UI skin into an app/VST3.
@@ -57,14 +57,14 @@ in the product repository.
   and the routing.
 - Description (UI thread) and runtime (audio thread) graphs are separate;
   edits move one way through a handoff.
-- Geometry and drawing live in `galahui`, never in `galah`.
+- Geometry and drawing live in `galahiplug`, never in `galah`.
 
 ## Code style
 
 - C++20, standard library, value semantics, RAII.
 - Match the surrounding style: 2-space indentation, `mCamelCase` members,
   `pCamelCase` pointer arguments.
-- Namespaces are lowercase: `galah::`, `galah::ui::`.
+- Namespaces are lowercase: `galah::`, `galah::iplug::`.
 - Qualify iPlug types (`iplug::`, `igraphics::`) in headers.
 - Do not mix reformatting with behaviour changes.
 

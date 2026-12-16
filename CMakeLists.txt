@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(GALAH_BUILD_UI "Build the GalahUI library" ON)
+option(GALAH_BUILD_IPLUG "Build the GalahIPlug library" ON)
 option(GALAH_BUILD_TESTS "Build Galah tests" ON)
 
 if(MSVC)
@@ -20,9 +20,11 @@ endif()
 
 add_subdirectory(libs/galah)
 
-if(GALAH_BUILD_UI)
-  add_subdirectory(libs/galahui)
+if(GALAH_BUILD_IPLUG)
+  add_subdirectory(libs/galahiplug)
 endif()
+
+add_subdirectory(libs/galahnam)
 
 if(GALAH_BUILD_TESTS)
   enable_testing()

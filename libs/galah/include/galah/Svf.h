@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 
@@ -33,17 +32,16 @@ public:
   };
 
   Svf() = default;
-  explicit Svf(Mode mode, double freqCps = 1000.0)
+  Svf(Mode mode, double freqCps)
   {
     mNew.mode = mState.mode = mode;
     mNew.freq = mState.freq = freqCps;
-    UpdateCoefficients();
   }
 
   void SetMode(Mode mode) { mNew.mode = mode; }
-  void SetFreqCps(double freqCps) { mNew.freq = std::min(std::max(freqCps, 10.0), 20000.0); }
-  void SetQ(double q) { mNew.q = std::min(std::max(q, 0.1), 100.0); }
-  void SetGain(double gainDb) { mNew.gain = std::min(std::max(gainDb, -36.0), 36.0); }
+  void SetFreqCps(double freqCps) { mNew.freq = freqCps; }
+  void SetQ(double q) { mNew.q = q; }
+  void SetGain(double gainDb) { mNew.gain = gainDb; }
   void SetSampleRate(double sampleRate) { mNew.sampleRate = sampleRate; }
 
   void Reset()
@@ -58,6 +56,13 @@ public:
   /** Applies pending settings, then filters numFrames mono samples. */
   void ProcessBlock(const Sample* input, Sample* output, int numFrames)
   {
+    // The project supplies the setup; assert instead of silently clamping to
+    // some built-in range.
+    assert(mNew.sampleRate > 0.0 && "Svf needs the project's sample rate");
+    assert(mNew.freq > 0.0 && mNew.freq < mNew.sampleRate * 0.5 &&
+           "Svf frequency must be positive and inside Nyquist");
+    assert(mNew.q > 0.0 && "Svf Q must be positive");
+
     if (mState != mNew)
       UpdateCoefficients();
 
@@ -82,9 +87,9 @@ private:
   struct Settings
   {
     Mode mode = Mode::LowPass;
-    double freq = 1000.0;
-    double q = 0.1;
-    double gain = 1.0;
+    double freq = 0.0;
+    double q = 0.0;
+    double gain = 0.0;
     // No default: the project always supplies the sample rate before use.
     double sampleRate = 0.0;
 
@@ -98,7 +103,6 @@ private:
   void UpdateCoefficients()
   {
     mState = mNew;
-    assert(mState.sampleRate > 0.0 && "Svf needs a sample rate before processing");
 
     // Same literal as iPlug2's PI so coefficients match bit for bit.
     constexpr double kPi = 3.1415926535897932384626433832795;

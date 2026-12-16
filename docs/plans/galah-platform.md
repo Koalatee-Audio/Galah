@@ -15,7 +15,7 @@ Turn the internals of Dropbear Loader into a reusable platform:
 
 - **`galah`** - a headless graph of sound transformations with explicit ports,
   wires, mixers, latency compensation and graph state.
-- **`galahui`** - reusable iPlug2 controls and transformation views.
+- **`galahiplug`** - reusable iPlug2 controls and transformation views.
 - **`galahost`** (later) - a mostly generic wrapper that turns a graph preset
   plus a UI skin into an app/VST3, so a pedal, a rack unit or an amp+pedal
   combo can ship as its own product.
@@ -56,11 +56,11 @@ Dropbear Loader keeps shipping while its internals are replaced piece by piece.
 
 | Project | Contents | Depends on |
 |---|---|---|
-| `Koalatee-Audio/Galah` | `galah`, `galahui`, later `galahost` | iPlug2 (UI only) |
+| `Koalatee-Audio/Galah` | `galah`, `galahnam`, `galahiplug`, later `galahost` | NeuralAmpModelerCore (NAM only), iPlug2 (UI only) |
 | `Koalatee-Audio/Dropbear-Loader` | product shell, state, presets, editor, pedals | Galah |
 
 Rule: product code never leaks back into Galah. The DSP library stays
-headless; `galahui` is the only place that may include iPlug2/IGraphics.
+headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
 
 ## Core contracts to settle first
 
@@ -133,16 +133,19 @@ headless; `galahui` is the only place that may include iPlug2/IGraphics.
     `GainProcessor` as the filter/utility vocabulary. The band splitter is
     rebuilt as a composite graph of those nodes (see the design principles),
     with regression renders from the product as an initial reference, not an
-    authoritative golden. NAM work: `NamModelProcessor` and `IrProcessor`
-    instead of a product-shaped chain class.
+    authoritative golden. NAM work lives in its own `galahnam` library:
+    `NamModelProcessor` and `IrProcessor` as separate nodes, with the
+    iPlug-derived header shims kept there so `galah` never references NAM or
+    iPlug names. Product-derived parameter defaults and clamps were removed
+    from the library; callers supply their own policy.
   - **Still open:** `IEffect` adaptation, stereo IR, slimmable models, and
     justified golden renders for the NAM/IR path.
 - [ ] **G3 - Adopt in Dropbear Loader's FX chain.** Port `EffectChain` first
   because it is already a graph.
 - [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto
   the graph and keep the DBLR v3 state format through adapters.
-- [ ] **G5 - Extract GalahUI.** Move reusable controls out of the product into
-  `galahui`.
+- [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into
+  `galahiplug`.
 - [ ] **G6 - Pedal library and product wrapper.** `galahost` plus the first
   generated product.
 
@@ -154,7 +157,7 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
   current default; `Transform` is the short form.)
 - How much of the parameter surface does a product expose to the host, and how
   do dynamic graph parameters map to iPlug2's fixed compile-time count?
-- Does `galahui` stay a second target in this repository or become its own
+- Does `galahiplug` stay a second target in this repository or become its own
   repository once it has a second consumer? (Current default: same repo.)
 - Sample-accurate automation or per-block parameter updates only?
 
@@ -186,7 +189,7 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
 | Date | Task | Result | Notes |
 |---|---|---|---|
-| 2026-12-16 | Repository initialized | Done | Skeleton, `galah`/`galahui` targets and this plan |
+| 2026-12-16 | Repository initialized | Done | Skeleton, `galah`/`galahiplug` targets and this plan |
 | 2026-12-16 | G0 | Done | Contract reviewed and all questions resolved; `AudioBlock.h`, `Port.h`, `Processor.h`, `Graph.h` + gain/validation tests |
 | 2026-12-16 | G1 | Done | `ProcessorRegistry`, `RuntimeGraph` + `Compile`; external graph endpoints, PDC and liveness buffer reuse; runner tests pass in Release and Debug |
 | 2026-12-16 | G2 (partial) | In progress | `Svf`, `BandSplitter` + processors with golden renders (max difference 0); `NamProcessor` over vendored NAM core, bit-identical to the raw model; Release and Debug pass |

@@ -216,7 +216,7 @@ void CheckFixture(const char* name)
 
   // The split is a composite of filter and gain nodes.
   const galah::CompileResult split =
-    galah::Compile(galah::MakeBandSplitterGraph(settings, fixture.sampleRate), registry);
+    galah::Compile(galah::MakeBandSplitterGraph(settings), registry);
   CHECK(split.Succeeded());
 
   for (const galah::GraphError& error : split.errors)
@@ -241,7 +241,7 @@ void CheckFixture(const char* name)
   for (int band = 0; band < 3; ++band)
   {
     const galah::CompileResult post =
-      galah::Compile(galah::MakeBandPostFilterGraph(band, settings, fixture.sampleRate), registry);
+      galah::Compile(galah::MakeBandPostFilterGraph(band, settings), registry);
     CHECK(post.Succeeded());
 
     if (!post.graph)

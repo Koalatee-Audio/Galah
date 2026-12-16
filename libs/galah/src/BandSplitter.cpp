@@ -1,6 +1,7 @@
 #include "galah/BandSplitter.h"
 
 #include <algorithm>
+#include <cassert>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -18,50 +19,20 @@ constexpr double kLr2Q = 0.5;
 constexpr double kPostBellQ = 2.0;
 constexpr double kLrPostBellGainDb = 6.2;
 constexpr double kBw2PostBellGainDb = 3.0;
-constexpr double kMaxCrossoverHz = 20000.0;
-constexpr double kMinCrossoverRatio = 1.25;
 
-/** Effective crossover pair for a sample rate, clamped like the product did. */
-struct CrossoverRange
-{
-  double low = 250.0;
-  double high = 2500.0;
-};
-
-CrossoverRange ClampCrossovers(double lowHz, double highHz, double sampleRate)
-{
-  CrossoverRange range;
-
-  // The SVF clips at 20 kHz, so apply the same limit here; otherwise a saved
-  // value above it would filter at another frequency than it reports.
-  const double maxCrossover = std::min(kMaxCrossoverHz, sampleRate * 0.45);
-  double low = std::clamp(lowHz, 20.0, maxCrossover);
-  double high = std::clamp(highHz, 20.0, maxCrossover);
-
-  // Invariant: high >= low * 1.25 whenever the range is wide enough. Pull the
-  // low crossover down first, then derive the high one from the pair.
-  const double maxLow = std::max(20.0, maxCrossover / kMinCrossoverRatio);
-  low = std::min(low, maxLow);
-  high = std::clamp(std::max(high, low * kMinCrossoverRatio), 20.0, maxCrossover);
-
-  range.low = low;
-  range.high = high;
-  return range;
-}
-
-/** The split settings resolved for one sample rate. */
+/** The split settings resolved for one graph. */
 struct SplitConfig
 {
   int mode = 2;
   bool twoStages = true;
   bool invertHighPass = false;
   double q = kButterworthQ;
-  double lowHz = 250.0;
-  double highHz = 2500.0;
+  double lowHz = 0.0;
+  double highHz = 0.0;
   double bellGainDb = kLrPostBellGainDb;
 };
 
-SplitConfig MakeConfig(const BandSplitterSettings& settings, double sampleRate)
+SplitConfig MakeConfig(const BandSplitterSettings& settings)
 {
   SplitConfig config;
   config.mode = std::clamp(settings.splitMode, 0, 2);
@@ -70,9 +41,12 @@ SplitConfig MakeConfig(const BandSplitterSettings& settings, double sampleRate)
   config.invertHighPass = alignment != 2;
   config.q = alignment == 1 ? kLr2Q : kButterworthQ;
 
-  const CrossoverRange range = ClampCrossovers(settings.lowHz, settings.highHz, sampleRate);
-  config.lowHz = range.low;
-  config.highHz = range.high;
+  // No product-derived clamping: the caller owns its range policy. Only reject
+  // values a filter cannot use (the SVF guards Nyquist per stage).
+  assert(settings.lowHz > 0.0 && settings.highHz > settings.lowHz &&
+         "crossovers must be positive and ordered");
+  config.lowHz = settings.lowHz;
+  config.highHz = settings.highHz;
   config.bellGainDb = alignment == 0 ? kBw2PostBellGainDb : kLrPostBellGainDb;
   return config;
 }
@@ -159,9 +133,9 @@ ProcessorRegistry MakeBandSplitterRegistry()
   return registry;
 }
 
-GraphDesc MakeBandSplitterGraph(const BandSplitterSettings& settings, double sampleRate)
+GraphDesc MakeBandSplitterGraph(const BandSplitterSettings& settings)
 {
-  const SplitConfig config = MakeConfig(settings, sampleRate);
+  const SplitConfig config = MakeConfig(settings);
   GraphBuilder builder;
 
   // The graph input feeds one port; this hub fans it out to every branch.
@@ -216,9 +190,9 @@ GraphDesc MakeBandSplitterGraph(const BandSplitterSettings& settings, double sam
   return builder.Take();
 }
 
-GraphDesc MakeBandPostFilterGraph(int band, const BandSplitterSettings& settings, double sampleRate)
+GraphDesc MakeBandPostFilterGraph(int band, const BandSplitterSettings& settings)
 {
-  const SplitConfig config = MakeConfig(settings, sampleRate);
+  const SplitConfig config = MakeConfig(settings);
   band = std::clamp(band, 0, 2);
   GraphBuilder builder;
 

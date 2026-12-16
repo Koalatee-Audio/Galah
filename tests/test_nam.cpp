@@ -1,4 +1,4 @@
-#include "galah/NamProcessors.h"
+#include "galahnam/NamProcessors.h"
 
 #include <cmath>
 #include <cstdint>

@@ -1,4 +1,4 @@
-#include "galah/NamProcessors.h"
+#include "galahnam/NamProcessors.h"
 
 // NAM headers pull in Windows headers without NOMINMAX, and the product uses
 // UTF-8 paths through u8path (deprecated in C++20 but still the right call).
@@ -20,16 +20,8 @@
 #include <vector>
 
 // These third-party headers were extracted from iPlug2 and still refer to its
-// namespace; provide the two constants without pulling iPlug2 into galah.
-namespace iplug
-{
-constexpr double PI = 3.1415926535897932384626433832795;
-}
-
-namespace dsp
-{
-constexpr int DEFAULT_BLOCK_SIZE = 1024;
-}
+// namespace; IplugCompat.h provides the two names without pulling in iPlug2.
+#include "IplugCompat.h"
 
 #include "dsp/ResamplingContainer/ResamplingContainer.h"
 

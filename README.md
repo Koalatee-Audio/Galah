@@ -7,7 +7,7 @@ Dropbear Loader are built on it.
 | Library | Purpose |
 |---|---|
 | `libs/galah` | Headless transformation graph: processors, ports, wires, mixers, latency compensation, graph state |
-| `libs/galahui` | Reusable iPlug2 controls and transformation views |
+| `libs/galahiplug` | Reusable iPlug2 controls and transformation views |
 | `libs/galahost` | (planned) generic product wrapper |
 
 The architecture and migration plan live in

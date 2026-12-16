@@ -19,8 +19,7 @@ class SvfProcessor final : public Processor
 {
 public:
   SvfProcessor() = default;
-  explicit SvfProcessor(Svf::Mode mode, double freqHz = 1000.0,
-                        double q = 0.7071067811865476, double gainDb = 0.0);
+  explicit SvfProcessor(Svf::Mode mode, double freqHz, double q, double gainDb);
 
   std::string_view TypeId() const override { return "svf"; }
   int NumInputPorts() const override { return 1; }
@@ -45,8 +44,8 @@ private:
   // No default: Prepare() takes it from the project's ProcessSetup.
   double mSampleRate = 0.0;
   std::atomic<int> mMode{static_cast<int>(Svf::Mode::LowPass)};
-  std::atomic<double> mFrequency{1000.0};
-  std::atomic<double> mQ{0.7071067811865476};
+  std::atomic<double> mFrequency{0.0};
+  std::atomic<double> mQ{0.0};
   std::atomic<double> mGain{0.0};
 };
 } // namespace galah
