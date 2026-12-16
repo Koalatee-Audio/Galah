@@ -20,10 +20,9 @@ proposed here but not implemented yet.
 
 ## Decisions in this draft
 
-1. **Sample type is `double` for now** (provisional, see the framework question
-   below). It matches the product's `iplug::sample` and the NAM inference core.
-   `using Sample = double;` is the only place to change it, so a float build
-   can become an option later.
+1. **Sample type is `double`.** It matches the product's `iplug::sample` and
+   the NAM inference core. `using Sample = double;` is the only place to change
+   it, so a float build can become an option later.
 2. **The graph owns buffers; processors get views.** `AudioBlock` carries
    channel pointers and a frame count. A processor never allocates in `Process`.
 3. **Ports are explicit.** N inputs and M outputs, each with a declared channel
@@ -103,7 +102,7 @@ struct Wire
 | # | Question | Decision |
 |---|---|---|
 | 1 | Core type name | **`Processor`**; "transformation" stays the prose concept |
-| 2 | Sample type | **Open** - `double` for now, to be finalised with the framework discussion below |
+| 2 | Sample type | **`double`** - matches iPlug2's sample here and the NAM/matching precision; revisit after profiling |
 | 3 | In-place processing | **Out-of-place** graph-owned buffers for v1 |
 | 4 | Aliasing | **Forbidden**; assert in debug builds |
 | 5 | Parameter storage | **Graph-owned atomics**, read once per block by the processor |
@@ -113,21 +112,17 @@ struct Wire
 | 9 | State encoding | **Versioned binary chunk**, JSON only as a debug dump |
 | 10 | Parameter-to-UI mapping | **`galahui`**; `galah` never includes a UI header |
 
-## Open question: framework and sample type
+## Framework note (resolved 2026-12-16)
 
-`galah` does not depend on iPlug2, so this only decides the sample type in the
-DSP library and whether `galahui`/products stay on iPlug2.
+`galah` does not depend on iPlug2; only `galahui` and the product wrapper bind
+to a UI framework. The project stays on iPlug2 for now:
 
-- iPlug2 here is permissive (zlib-style) and therefore MIT-compatible; its
+- iPlug2 here is permissive (zlib-style) and MIT-compatible; its
   `iplug::sample` is `double` in this build (`SAMPLE_TYPE_DOUBLE` default).
-- JUCE is GPLv3 or commercial, which conflicts with the MIT goal unless a
+- JUCE is GPL/AGPL or commercial, which conflicts with the MIT goal unless a
   licence is bought.
-- Keep `galah` framework-agnostic either way; only `galahui` and the product
-  wrapper bind to a UI framework.
-
-Current recommendation: stay on iPlug2 for the UI/product layer for now, and
-keep `Sample = double` for v1 because the NAM core and matching code are
-double. Revisit after profiling the graph runner.
+- `Sample` stays `double` in `galah` to match the product and the NAM core;
+  the alias is the single place to change it if profiling ever favours float.
 
 ## Next
 
