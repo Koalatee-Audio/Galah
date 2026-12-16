@@ -56,12 +56,46 @@ private:
  * Same lifecycle rules as NamModelProcessor.
  */
 class IrProcessor final : public Processor
-{
-public:
+{public:
   IrProcessor();
   ~IrProcessor() override;
   IrProcessor(const IrProcessor&) = delete;
   IrProcessor& operator=(const IrProcessor&) = delete;
+
+  std::string_view TypeId() const override;
+  int NumInputPorts() const override;
+  int NumOutputPorts() const override;
+  ChannelLayout InputLayout(int port) const override;
+  ChannelLayout OutputLayout(int port) const override;
+
+  void Prepare(const ProcessSetup& setup) override;
+  void Reset() override;
+  int LatencySamples() const override;
+  void Process(const ProcessContext& context, AudioBlock* const* inputs,
+               AudioBlock* const* outputs) override;
+
+  /** Off the audio thread; requires a prior Prepare() for the setup. */
+  bool LoadIR(const std::string& path, std::string& error);
+  void ClearIR();
+  bool HasIR() const;
+
+private:
+  class Impl;
+  std::unique_ptr<Impl> mImpl;
+};
+
+/**
+ * A mono-to-stereo impulse response as a graph node: one mono input, two mono
+ * outputs (left, right). Only IRs with two output channels are accepted; a
+ * mono IR belongs on IrProcessor. Same lifecycle rules as NamModelProcessor.
+ */
+class StereoIrProcessor final : public Processor
+{
+public:
+  StereoIrProcessor();
+  ~StereoIrProcessor() override;
+  StereoIrProcessor(const StereoIrProcessor&) = delete;
+  StereoIrProcessor& operator=(const StereoIrProcessor&) = delete;
 
   std::string_view TypeId() const override;
   int NumInputPorts() const override;

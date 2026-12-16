@@ -138,11 +138,11 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     iPlug-derived header shims kept there so `galah` never references NAM or
     iPlug names. Product-derived parameter defaults and clamps were removed
     from the library; callers supply their own policy. `galahui` was renamed to
-    `galahiplug` (iPlug integration, not only UI controls). Slimmable models
-    and IR parity against the NAM core are covered by tests.
-  - **Still open:** stereo IR (needs a port-count decision: fixed ports versus
-    a separate stereo IR node), and `IEffect` adaptation, which is product-side
-    glue - `IEffect` is Dropbear code and `galah` stays headless.
+    `galahiplug` (iPlug integration, not only UI controls). Slimmable models,
+    IR parity against the NAM core and the mono-to-stereo IR node
+    (`StereoIrProcessor`, 1 in -> 2 out) are covered by tests.
+  - **Still open:** `IEffect` adaptation, which is product-side glue -
+    `IEffect` is Dropbear code and `galah` stays headless.
 - [ ] **G3 - Adopt in Dropbear Loader's FX chain.** Port `EffectChain` first
   because it is already a graph.
 - [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto

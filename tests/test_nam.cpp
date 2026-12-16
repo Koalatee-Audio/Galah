@@ -67,20 +67,33 @@ bool AnyNonZero(const std::vector<double>& values)
   return false;
 }
 
-bool WriteTestWav(const std::filesystem::path& path)
+bool WriteTestWav(const std::filesystem::path& path, int channels = 1)
 {
   constexpr int kFrames = 32;
   constexpr int kSampleRate = 48000;
-  std::vector<short> samples(kFrames, 0);
-  samples[0] = 30000;
-  samples[1] = 15000;
+  std::vector<short> samples(static_cast<std::size_t>(kFrames * channels), 0);
+
+  if (channels == 1)
+  {
+    samples[0] = 30000;
+    samples[1] = 15000;
+  }
+  else
+  {
+    // Different impulse positions per channel so L and R cannot match.
+    samples[0 * 2 + 0] = 30000;
+    samples[0 * 2 + 1] = 12000;
+    samples[2 * 2 + 0] = 8000;
+    samples[5 * 2 + 1] = -4000;
+  }
 
   std::ofstream stream(path, std::ios::binary);
 
   if (!stream)
     return false;
 
-  const int dataBytes = kFrames * 2;
+  const int blockAlign = channels * 2;
+  const int dataBytes = kFrames * blockAlign;
   const auto write32 = [&stream](int value) { stream.write(reinterpret_cast<const char*>(&value), 4); };
   const auto write16 = [&stream](short value) { stream.write(reinterpret_cast<const char*>(&value), 2); };
 
@@ -90,10 +103,10 @@ bool WriteTestWav(const std::filesystem::path& path)
   stream.write("fmt ", 4);
   write32(16);
   write16(1); // PCM
-  write16(1); // mono
+  write16(static_cast<short>(channels));
   write32(kSampleRate);
-  write32(kSampleRate * 2);
-  write16(2);
+  write32(kSampleRate * blockAlign);
+  write16(static_cast<short>(blockAlign));
   write16(16);
   stream.write("data", 4);
   write32(dataBytes);
@@ -208,6 +221,95 @@ void RunNamChecks()
 
       for (std::size_t index = 0; index < output.size(); ++index)
         CHECK_EQ(output[index], raw[index]);
+    }
+
+    std::filesystem::remove(wavPath);
+  }
+
+  // A mono-to-stereo IR runs as its own two-output node and stays
+  // bit-identical to the NAM core; each node rejects the other's IR shape.
+  {
+    const std::filesystem::path wavPath =
+      std::filesystem::temp_directory_path() / "galah_nam_test_stereo_ir.wav";
+
+    CHECK(WriteTestWav(wavPath, 1));
+    {
+      galah::StereoIrProcessor processor;
+      processor.Prepare(setup);
+      std::string error;
+      CHECK(!processor.LoadIR(wavPath.string(), error));
+      CHECK(!error.empty());
+      CHECK(!processor.HasIR());
+    }
+
+    CHECK(WriteTestWav(wavPath, 2));
+    {
+      galah::IrProcessor processor;
+      processor.Prepare(setup);
+      std::string error;
+      CHECK(!processor.LoadIR(wavPath.string(), error));
+    }
+
+    galah::StereoIrProcessor processor;
+    processor.Prepare(setup);
+    CHECK_EQ(processor.NumInputPorts(), 1);
+    CHECK_EQ(processor.NumOutputPorts(), 2);
+
+    std::string error;
+    CHECK(processor.LoadIR(wavPath.string(), error));
+
+    if (!error.empty())
+      std::fprintf(stderr, "  stereo IR error: %s\n", error.c_str());
+
+    CHECK(processor.HasIR());
+
+    const std::vector<double> input = TestSignal(128);
+    std::vector<double> inputCopy = input;
+    std::vector<double> left(input.size(), 0.0);
+    std::vector<double> right(input.size(), 0.0);
+
+    double* inputChannels[1] = {inputCopy.data()};
+    double* leftChannels[1] = {left.data()};
+    double* rightChannels[1] = {right.data()};
+    galah::AudioBlock inputBlock{inputChannels, 1, static_cast<int>(input.size())};
+    galah::AudioBlock leftBlock{leftChannels, 1, static_cast<int>(input.size())};
+    galah::AudioBlock rightBlock{rightChannels, 1, static_cast<int>(input.size())};
+    galah::AudioBlock* inputs[1] = {&inputBlock};
+    galah::AudioBlock* outputs[2] = {&leftBlock, &rightBlock};
+    processor.Process(galah::ProcessContext{static_cast<int>(input.size())}, inputs, outputs);
+
+    CHECK(AllFinite(left));
+    CHECK(AllFinite(right));
+
+    bool differs = false;
+
+    for (std::size_t index = 0; index < left.size(); ++index)
+    {
+      if (left[index] != right[index])
+        differs = true;
+    }
+
+    CHECK(differs);
+
+    std::unique_ptr<nam::DSP> reference =
+      nam::get_dsp(std::filesystem::u8path(wavPath.string()), nam::DspLoadOptions{false});
+    CHECK(reference != nullptr);
+
+    if (reference)
+    {
+      reference->Reset(48000.0, 512);
+      std::vector<double> rawLeft(input.size(), 0.0);
+      std::vector<double> rawRight(input.size(), 0.0);
+      std::vector<double> inputCopy2 = input;
+      NAM_SAMPLE* inPtrs[1] = {inputCopy2.data()};
+      NAM_SAMPLE* outPtrs[2] = {rawLeft.data(), rawRight.data()};
+      reference->process(inPtrs, outPtrs, static_cast<int>(input.size()));
+
+      for (std::size_t index = 0; index < left.size(); ++index)
+      {
+        CHECK_EQ(left[index], rawLeft[index]);
+        CHECK_EQ(right[index], rawRight[index]);
+      }
     }
 
     std::filesystem::remove(wavPath);
