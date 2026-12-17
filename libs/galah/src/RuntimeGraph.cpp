@@ -98,6 +98,7 @@ public:
     std::vector<AudioBlock> outputBlocks;
     std::vector<AudioBlock*> inputPointers;
     std::vector<AudioBlock*> outputPointers;
+    int parameterOffset = 0;
     int pathLatency = 0; // Longest path from a graph input to this output.
   };
 
@@ -310,8 +311,67 @@ public:
       }
     }
 
+    // Flatten the parameter namespace in node order so paths follow node ids.
+    std::vector<double> initialValues;
+    int totalParameters = 0;
+
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+    {
+      Node& node = impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(nodeId)])];
+
+      if (!node.processor)
+        continue; // Already reported as an unknown type.
+
+      const std::vector<ParameterDesc> descs = node.processor->GetParameterDescs();
+      const std::vector<double>& values = graph.nodes[static_cast<std::size_t>(nodeId)].parameters;
+
+      if (static_cast<int>(values.size()) > static_cast<int>(descs.size()))
+      {
+        errors.push_back(MakeError(GraphErrorCode::InvalidParameter, nodeId, -1, -1,
+                                   "node " + std::to_string(nodeId) + ": " +
+                                     std::to_string(values.size()) + " values for " +
+                                     std::to_string(descs.size()) + " parameters"));
+        continue;
+      }
+
+      node.parameterOffset = totalParameters;
+
+      for (int index = 0; index < static_cast<int>(descs.size()); ++index)
+      {
+        const ParameterDesc& desc = descs[static_cast<std::size_t>(index)];
+
+        for (const ParameterInfo& other : impl->parameters)
+        {
+          if (other.node == nodeId && other.desc.id == desc.id)
+          {
+            errors.push_back(MakeError(GraphErrorCode::InvalidParameter, nodeId, -1, -1,
+                                       "node " + std::to_string(nodeId) +
+                                         ": duplicate parameter id '" + desc.id + "'"));
+          }
+        }
+
+        ParameterInfo info;
+        info.path = "n" + std::to_string(nodeId) + "/" + desc.id;
+        info.desc = desc;
+        info.node = nodeId;
+        info.parameter = index;
+        info.index = totalParameters;
+        impl->parameters.push_back(std::move(info));
+
+        initialValues.push_back(index < static_cast<int>(values.size())
+                                  ? values[static_cast<std::size_t>(index)]
+                                  : desc.defaultValue);
+        ++totalParameters;
+      }
+    }
+
     if (!errors.empty())
       return nullptr;
+
+    impl->parameterStore.Resize(totalParameters);
+
+    for (int index = 0; index < totalParameters; ++index)
+      impl->parameterStore.Set(index, initialValues[static_cast<std::size_t>(index)]);
 
     // Per-node input sources: wires first, then the graph's external inputs.
     for (Node& node : impl->nodes)
@@ -457,7 +517,10 @@ public:
     }
 
     for (Node& node : nodes)
+    {
+      node.processor->SetParameterValues(parameterStore.Data(node.parameterOffset));
       node.processor->Prepare(setup);
+    }
 
     // Longest path latency per node, and the PDC delays that align every
     // input of a node to its longest one.
@@ -643,8 +706,6 @@ public:
 
   void ProcessChunk(int frames, int offset, AudioBlock* const* inputs, AudioBlock* const* outputs)
   {
-    const ProcessContext context{frames};
-
     for (int index = 0; index < static_cast<int>(externalInputs.size()); ++index)
     {
       for (int channel = 0; channel < static_cast<int>(externalInputChannels[static_cast<std::size_t>(index)].size());
@@ -716,6 +777,7 @@ public:
       for (AudioBlock& block : node.outputBlocks)
         block.numFrames = frames;
 
+      const ProcessContext context{frames};
       node.processor->Process(context, node.inputPointers.data(), node.outputPointers.data());
     }
 
@@ -764,6 +826,8 @@ public:
   std::vector<Sample*> silenceChannels;
   std::vector<std::vector<Sample*>> externalInputChannels;
   std::vector<std::vector<Sample*>> externalOutputChannels;
+  std::vector<ParameterInfo> parameters;
+  ParameterStore parameterStore;
   ProcessSetup setup;
   bool prepared = false;
   int latencySamples = 0;
@@ -837,6 +901,38 @@ void RuntimeGraph::Process(const ProcessContext& context, AudioBlock* const* inp
 const RuntimeGraph::Stats& RuntimeGraph::GetStats() const
 {
   return mImpl->stats;
+}
+
+const std::vector<ParameterInfo>& RuntimeGraph::GetParameters() const
+{
+  return mImpl->parameters;
+}
+
+int RuntimeGraph::NumParameters() const
+{
+  return static_cast<int>(mImpl->parameters.size());
+}
+
+double RuntimeGraph::GetParameter(int index) const
+{
+  if (index < 0 || index >= NumParameters())
+  {
+    assert(false && "parameter index out of range");
+    return 0.0;
+  }
+
+  return mImpl->parameterStore.Get(index);
+}
+
+void RuntimeGraph::SetParameter(int index, double value)
+{
+  if (index < 0 || index >= NumParameters())
+  {
+    assert(false && "parameter index out of range");
+    return;
+  }
+
+  mImpl->parameterStore.Set(index, value);
 }
 
 // ---- Compile ----

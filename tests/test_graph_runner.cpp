@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -24,46 +25,61 @@ using galah::ProcessSetup;
 class MonoGain final : public galah::Processor
 {
 public:
-  explicit MonoGain(double gain) : mGain(gain) {}
-
   std::string_view TypeId() const override { return "test.gain"; }
   int NumInputPorts() const override { return 1; }
   int NumOutputPorts() const override { return 1; }
   ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
   ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  std::vector<galah::ParameterDesc> GetParameterDescs() const override
+  {
+    return {{"gain", "Gain", -std::numeric_limits<double>::infinity(),
+             std::numeric_limits<double>::infinity(), 1.0, ""}};
+  }
+  void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
   void Prepare(const ProcessSetup& /*setup*/) override {}
   void Reset() override {}
 
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override
   {
+    const double gain = mParameters[0].load(std::memory_order_relaxed);
+
     for (int frame = 0; frame < context.numFrames; ++frame)
-      outputs[0]->channels[0][frame] = inputs[0]->channels[0][frame] * mGain;
+      outputs[0]->channels[0][frame] = inputs[0]->channels[0][frame] * gain;
   }
 
 private:
-  double mGain = 1.0;
+  const std::atomic<double>* mParameters = nullptr;
 };
 
-/** One mono input, one mono output, delayed by a fixed amount. */
+/** One mono input, one mono output, delayed by a parameterised amount. */
 class MonoDelay final : public galah::Processor
 {
 public:
-  explicit MonoDelay(int delaySamples) : mDelay(delaySamples) {}
+  static constexpr int kMaxDelay = 64;
 
   std::string_view TypeId() const override { return "test.delay"; }
   int NumInputPorts() const override { return 1; }
   int NumOutputPorts() const override { return 1; }
   ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
   ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
-  int LatencySamples() const override { return mDelay; }
+  std::vector<galah::ParameterDesc> GetParameterDescs() const override
+  {
+    return {{"delay", "Delay", 0.0, static_cast<double>(kMaxDelay), 0.0, ""}};
+  }
+
+  void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
 
   void Prepare(const ProcessSetup& setup) override
   {
-    mCapacity = mDelay + setup.maxBlockSize;
+    mDelay = static_cast<int>(std::min(mParameters[0].load(std::memory_order_relaxed),
+                                      static_cast<double>(kMaxDelay)));
+    mCapacity = kMaxDelay + setup.maxBlockSize;
     mRing.assign(static_cast<std::size_t>(mCapacity), 0.0);
     mWrite = 0;
   }
+
+  int LatencySamples() const override { return mDelay; }
 
   void Reset() override
   {
@@ -84,20 +100,19 @@ public:
   }
 
 private:
+  const std::atomic<double>* mParameters = nullptr;
   int mDelay = 0;
   int mCapacity = 0;
   int mWrite = 0;
   std::vector<double> mRing;
 };
 
-/** N mono inputs summed into one mono output. */
+/** Two mono inputs summed into one mono output. */
 class MonoMixer final : public galah::Processor
 {
 public:
-  explicit MonoMixer(int inputs) : mInputs(inputs) {}
-
   std::string_view TypeId() const override { return "test.mixer"; }
-  int NumInputPorts() const override { return mInputs; }
+  int NumInputPorts() const override { return 2; }
   int NumOutputPorts() const override { return 1; }
   ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
   ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
@@ -111,26 +126,21 @@ public:
     {
       double sum = 0.0;
 
-      for (int port = 0; port < mInputs; ++port)
+      for (int port = 0; port < 2; ++port)
         sum += inputs[port]->channels[0][frame];
 
       outputs[0]->channels[0][frame] = sum;
     }
   }
-
-private:
-  int mInputs = 1;
 };
 
-/** One mono input fanned out to N mono outputs. */
+/** One mono input fanned out to two mono outputs. */
 class MonoSplitter final : public galah::Processor
 {
 public:
-  explicit MonoSplitter(int outputs) : mOutputs(outputs) {}
-
   std::string_view TypeId() const override { return "test.splitter"; }
   int NumInputPorts() const override { return 1; }
-  int NumOutputPorts() const override { return mOutputs; }
+  int NumOutputPorts() const override { return 2; }
   ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
   ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
   void Prepare(const ProcessSetup& /*setup*/) override {}
@@ -139,43 +149,46 @@ public:
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override
   {
-    for (int port = 0; port < mOutputs; ++port)
+    for (int port = 0; port < 2; ++port)
     {
       for (int frame = 0; frame < context.numFrames; ++frame)
         outputs[port]->channels[0][frame] = inputs[0]->channels[0][frame];
     }
   }
-
-private:
-  int mOutputs = 1;
 };
 
 /** One stereo input, one stereo output. */
 class StereoGain final : public galah::Processor
 {
 public:
-  explicit StereoGain(double gain) : mGain(gain) {}
-
   std::string_view TypeId() const override { return "test.stereo.gain"; }
   int NumInputPorts() const override { return 1; }
   int NumOutputPorts() const override { return 1; }
   ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Stereo; }
   ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Stereo; }
+  std::vector<galah::ParameterDesc> GetParameterDescs() const override
+  {
+    return {{"gain", "Gain", -std::numeric_limits<double>::infinity(),
+             std::numeric_limits<double>::infinity(), 1.0, ""}};
+  }
+  void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
   void Prepare(const ProcessSetup& /*setup*/) override {}
   void Reset() override {}
 
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override
   {
+    const double gain = mParameters[0].load(std::memory_order_relaxed);
+
     for (int channel = 0; channel < 2; ++channel)
     {
       for (int frame = 0; frame < context.numFrames; ++frame)
-        outputs[0]->channels[channel][frame] = inputs[0]->channels[channel][frame] * mGain;
+        outputs[0]->channels[channel][frame] = inputs[0]->channels[channel][frame] * gain;
     }
   }
 
 private:
-  double mGain = 1.0;
+  const std::atomic<double>* mParameters = nullptr;
 };
 
 /** One stereo input, one mono output: averages the channels (the contract). */
@@ -212,23 +225,18 @@ galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
 
-  registry.Register("test.gain", [](const galah::NodeDesc& node) {
-    return std::make_unique<MonoGain>(node.parameters.empty() ? 1.0 : node.parameters[0]);
-  });
-  registry.Register("test.delay", [](const galah::NodeDesc& node) {
-    return std::make_unique<MonoDelay>(static_cast<int>(node.parameters.at(0)));
-  });
-  registry.Register("test.mixer", [](const galah::NodeDesc& node) {
-    return std::make_unique<MonoMixer>(static_cast<int>(node.parameters.at(0)));
-  });
-  registry.Register("test.splitter", [](const galah::NodeDesc& node) {
-    return std::make_unique<MonoSplitter>(static_cast<int>(node.parameters.at(0)));
-  });
-  registry.Register("test.stereo.gain", [](const galah::NodeDesc& node) {
-    return std::make_unique<StereoGain>(node.parameters.empty() ? 1.0 : node.parameters[0]);
-  });
+  registry.Register("test.gain",
+                    [](const galah::NodeDesc&) { return std::make_unique<MonoGain>(); });
+  registry.Register("test.delay",
+                    [](const galah::NodeDesc&) { return std::make_unique<MonoDelay>(); });
+  registry.Register("test.mixer",
+                    [](const galah::NodeDesc&) { return std::make_unique<MonoMixer>(); });
+  registry.Register("test.splitter",
+                    [](const galah::NodeDesc&) { return std::make_unique<MonoSplitter>(); });
+  registry.Register("test.stereo.gain",
+                    [](const galah::NodeDesc&) { return std::make_unique<StereoGain>(); });
   registry.Register("test.downmix",
-                    [](const galah::NodeDesc& /*node*/) { return std::make_unique<StereoDownmix>(); });
+                    [](const galah::NodeDesc&) { return std::make_unique<StereoDownmix>(); });
   return registry;
 }
 
@@ -382,8 +390,8 @@ void RunGraphRunnerChecks()
   // mixer and the result is bit-identical to the hand-written chain.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.splitter", {2.0}), Node("test.delay", {5.0}), Node("test.gain", {1.0}),
-                  Node("test.mixer", {2.0})};
+    desc.nodes = {Node("test.splitter"), Node("test.delay", {5.0}), Node("test.gain", {1.0}),
+                  Node("test.mixer")};
     desc.wires = {{0, 0, 1, 0}, {0, 1, 2, 0}, {1, 0, 3, 0}, {2, 0, 3, 1}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{3, 0}};
@@ -413,8 +421,8 @@ void RunGraphRunnerChecks()
   // Splitter fan-out through two gains.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.splitter", {2.0}), Node("test.gain", {0.5}), Node("test.gain", {0.25}),
-                  Node("test.mixer", {2.0})};
+    desc.nodes = {Node("test.splitter"), Node("test.gain", {0.5}), Node("test.gain", {0.25}),
+                  Node("test.mixer")};
     desc.wires = {{0, 0, 1, 0}, {0, 1, 2, 0}, {1, 0, 3, 0}, {2, 0, 3, 1}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{3, 0}};
@@ -436,7 +444,7 @@ void RunGraphRunnerChecks()
   // An unconnected input port reads as silence.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {1.0}), Node("test.mixer", {2.0})};
+    desc.nodes = {Node("test.gain", {1.0}), Node("test.mixer")};
     desc.wires = {{0, 0, 1, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{1, 0}};
@@ -487,7 +495,7 @@ void RunGraphRunnerChecks()
   // delayed, so both contributions stay aligned.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.delay", {2.0}), Node("test.mixer", {2.0})};
+    desc.nodes = {Node("test.delay", {2.0}), Node("test.mixer")};
     desc.wires = {{0, 0, 1, 1}};
     desc.inputs = {{1, 0}, {0, 0}};
     desc.outputs = {{1, 0}};
@@ -731,3 +739,4 @@ void RunGraphRunnerChecks()
     CHECK(HasError(result.errors, galah::GraphErrorCode::InvalidPort));
   }
 }
+

@@ -1,22 +1,27 @@
 #include "galah/SvfProcessor.h"
 
 #include <cassert>
+#include <limits>
+#include <vector>
 
 namespace galah
 {
-SvfProcessor::SvfProcessor(Svf::Mode mode, double freqHz, double q, double gainDb)
+std::vector<ParameterDesc> SvfProcessor::GetParameterDescs() const
 {
-  SetMode(mode);
-  SetFrequency(freqHz);
-  SetQ(q);
-  SetGain(gainDb);
+  return {
+    {"mode", "Mode", 0.0, static_cast<double>(Svf::Mode::HighPassShelf),
+     static_cast<double>(Svf::Mode::LowPass), ""},
+    {"frequency", "Frequency", 0.0, std::numeric_limits<double>::infinity(), 1000.0, "Hz"},
+    {"q", "Q", 0.0, std::numeric_limits<double>::infinity(), 0.7071067811865476, ""},
+    {"gain", "Gain", -std::numeric_limits<double>::infinity(),
+     std::numeric_limits<double>::infinity(), 0.0, "dB"},
+  };
 }
 
 void SvfProcessor::Prepare(const ProcessSetup& setup)
 {
   assert(setup.sampleRate > 0.0 && "SvfProcessor needs a sample rate from the project");
   mSampleRate = setup.sampleRate;
-  ApplySettings();
   mFilter.Reset();
 }
 
@@ -29,16 +34,15 @@ void SvfProcessor::Process(const ProcessContext& context, AudioBlock* const* inp
                            AudioBlock* const* outputs)
 {
   assert(mSampleRate > 0.0 && "SvfProcessor::Prepare must run before Process");
-  ApplySettings();
-  mFilter.ProcessBlock(inputs[0]->Channel(0), outputs[0]->Channel(0), context.numFrames);
-}
+  assert(mParameters != nullptr && "SvfProcessor needs its parameter values");
 
-void SvfProcessor::ApplySettings()
-{
-  mFilter.SetMode(static_cast<Svf::Mode>(mMode.load(std::memory_order_relaxed)));
-  mFilter.SetFreqCps(mFrequency.load(std::memory_order_relaxed));
-  mFilter.SetQ(mQ.load(std::memory_order_relaxed));
-  mFilter.SetGain(mGain.load(std::memory_order_relaxed));
+  mFilter.SetMode(
+    static_cast<Svf::Mode>(static_cast<int>(mParameters[0].load(std::memory_order_relaxed))));
+  mFilter.SetFreqCps(mParameters[1].load(std::memory_order_relaxed));
+  mFilter.SetQ(mParameters[2].load(std::memory_order_relaxed));
+  mFilter.SetGain(mParameters[3].load(std::memory_order_relaxed));
   mFilter.SetSampleRate(mSampleRate);
+
+  mFilter.ProcessBlock(inputs[0]->Channel(0), outputs[0]->Channel(0), context.numFrames);
 }
 } // namespace galah

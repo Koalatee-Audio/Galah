@@ -1,8 +1,10 @@
 #pragma once
 
 #include <string_view>
+#include <vector>
 
 #include "galah/AudioBlock.h"
+#include "galah/Parameter.h"
 #include "galah/Port.h"
 
 namespace galah
@@ -48,6 +50,19 @@ public:
   virtual int NumOutputPorts() const = 0;
   virtual ChannelLayout InputLayout(int port) const = 0;
   virtual ChannelLayout OutputLayout(int port) const = 0;
+
+  /**
+   * Parameters this type declares, in NodeDesc::parameters order. The graph
+   * owns the values and hands them to the node through SetParameterValues().
+   */
+  virtual std::vector<ParameterDesc> GetParameterDescs() const { return {}; }
+
+  /**
+   * Binds this node's graph-owned parameter values. The graph calls it before
+   * Prepare(), and the pointer stays valid for the node's lifetime; read it in
+   * Prepare() (latency, allocation) and at the start of each Process block.
+   */
+  virtual void SetParameterValues(const std::atomic<double>* /*values*/) {}
 
   /** Allocate and size everything for the setup. Off the audio thread. */
   virtual void Prepare(const ProcessSetup& setup) = 0;

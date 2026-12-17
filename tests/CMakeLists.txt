@@ -3,6 +3,7 @@ set(GALAH_TEST_SOURCES
   test_band_splitter.cpp
   test_graph.cpp
   test_graph_runner.cpp
+  test_parameters.cpp
   test_processor.cpp)
 
 if(TARGET Galah::nam)

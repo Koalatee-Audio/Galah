@@ -40,6 +40,16 @@ public:
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override;
 
+  /**
+   * Flattened parameter namespace over all nodes, in node order. The product
+   * maps these path-based ids to host parameters and UI controls.
+   */
+  const std::vector<ParameterInfo>& GetParameters() const;
+  int NumParameters() const;
+  /** Live values from the graph-owned store; safe across threads. */
+  double GetParameter(int index) const;
+  void SetParameter(int index, double value);
+
   /** What compilation and preparation produced, for diagnostics and tests. */
   struct Stats
   {

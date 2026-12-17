@@ -66,6 +66,7 @@ enum class GraphErrorCode
   Cycle,
   UnknownType,
   LayoutMismatch,
+  InvalidParameter,
 };
 
 /** One diagnostic with enough context to point at the offending element. */

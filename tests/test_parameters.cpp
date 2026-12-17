@@ -1,0 +1,151 @@
+#include "galah/GainProcessor.h"
+#include "galah/ProcessorRegistry.h"
+#include "galah/RuntimeGraph.h"
+#include "galah/SvfProcessor.h"
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "test_harness.h"
+
+namespace
+{
+galah::NodeDesc Node(const char* type, std::vector<double> parameters = {})
+{
+  galah::NodeDesc node;
+  node.typeId = type;
+  node.parameters = std::move(parameters);
+  return node;
+}
+
+galah::ProcessorRegistry MakeRegistry()
+{
+  galah::ProcessorRegistry registry;
+  registry.Register("gain",
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(); });
+  registry.Register("svf",
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::SvfProcessor>(); });
+  return registry;
+}
+
+std::vector<double> RunMono(galah::RuntimeGraph& graph, const std::vector<double>& input)
+{
+  const int frames = static_cast<int>(input.size());
+  std::vector<double> inputCopy = input;
+  double* inputChannels[1] = {inputCopy.data()};
+  galah::AudioBlock inputBlock{inputChannels, 1, frames};
+  galah::AudioBlock* inputPointers[1] = {&inputBlock};
+
+  std::vector<double> output(input.size(), 0.0);
+  double* outputChannels[1] = {output.data()};
+  galah::AudioBlock outputBlock{outputChannels, 1, frames};
+  galah::AudioBlock* outputPointers[1] = {&outputBlock};
+
+  graph.Process(galah::ProcessContext{frames}, inputPointers, outputPointers);
+  return output;
+}
+} // namespace
+
+void RunParameterChecks()
+{
+  const galah::ProcessorRegistry registry = MakeRegistry();
+
+  // The flattened namespace follows node order with path-based ids, and values
+  // come from NodeDesc or fall back to the declared default.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("gain", {0.5}), Node("gain")};
+    desc.wires = {{0, 0, 1, 0}};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{1, 0}};
+
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(result.Succeeded());
+
+    if (!result.graph)
+      return;
+
+    const std::vector<galah::ParameterInfo>& parameters = result.graph->GetParameters();
+    CHECK_EQ(parameters.size(), 2u);
+    CHECK_EQ(parameters[0].path, std::string("n0/gain"));
+    CHECK_EQ(parameters[1].path, std::string("n1/gain"));
+    CHECK_EQ(parameters[0].index, 0);
+    CHECK_EQ(parameters[1].index, 1);
+    CHECK_EQ(parameters[0].desc.id, std::string("gain"));
+
+    CHECK_EQ(result.graph->GetParameter(0), 0.5);
+    CHECK_EQ(result.graph->GetParameter(1), 1.0);
+  }
+
+  // Values are read from the graph-owned store at process time, so changing
+  // them between blocks is heard immediately.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("gain", {0.5}), Node("gain")};
+    desc.wires = {{0, 0, 1, 0}};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{1, 0}};
+
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(result.Succeeded());
+
+    if (!result.graph)
+      return;
+
+    galah::RuntimeGraph& graph = *result.graph;
+    graph.Prepare({48000.0, 8});
+
+    const std::vector<double> first = RunMono(graph, {1.0, 2.0});
+    CHECK_EQ(first[0], 0.5);
+    CHECK_EQ(first[1], 1.0);
+
+    graph.SetParameter(0, -1.0);
+    graph.SetParameter(1, 2.0);
+
+    const std::vector<double> second = RunMono(graph, {1.0, 2.0});
+    CHECK_EQ(second[0], -2.0);
+    CHECK_EQ(second[1], -4.0);
+  }
+
+  // An SVF node declares its four parameters in order.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("svf", {2.0, 500.0, 0.5, 6.0})};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{0, 0}};
+
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(result.Succeeded());
+
+    if (!result.graph)
+      return;
+
+    CHECK_EQ(result.graph->NumParameters(), 4);
+    CHECK_EQ(result.graph->GetParameters()[0].path, std::string("n0/mode"));
+    CHECK_EQ(result.graph->GetParameters()[1].path, std::string("n0/frequency"));
+    CHECK_EQ(result.graph->GetParameters()[2].path, std::string("n0/q"));
+    CHECK_EQ(result.graph->GetParameters()[3].path, std::string("n0/gain"));
+    CHECK_EQ(result.graph->GetParameter(1), 500.0);
+  }
+
+  // More values than the node declares is a compile error.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("gain", {1.0, 2.0})};
+
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(!result.Succeeded());
+
+    bool found = false;
+
+    for (const galah::GraphError& error : result.errors)
+    {
+      if (error.code == galah::GraphErrorCode::InvalidParameter)
+        found = true;
+    }
+
+    CHECK(found);
+  }
+}

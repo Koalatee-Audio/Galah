@@ -117,18 +117,11 @@ ProcessorRegistry MakeBandSplitterRegistry()
 {
   ProcessorRegistry registry;
 
-  registry.Register("svf", [](const NodeDesc& node) {
-    auto processor = std::make_unique<SvfProcessor>();
-    processor->SetMode(static_cast<Svf::Mode>(static_cast<int>(node.parameters.at(0))));
-    processor->SetFrequency(node.parameters.at(1));
-    processor->SetQ(node.parameters.at(2));
-    processor->SetGain(node.parameters.at(3));
-    return processor;
-  });
+  registry.Register("svf", [](const NodeDesc& /*node*/)
+                    { return std::make_unique<SvfProcessor>(); });
 
-  registry.Register("gain", [](const NodeDesc& node) {
-    return std::make_unique<GainProcessor>(node.parameters.at(0));
-  });
+  registry.Register("gain", [](const NodeDesc& /*node*/)
+                    { return std::make_unique<GainProcessor>(); });
 
   return registry;
 }

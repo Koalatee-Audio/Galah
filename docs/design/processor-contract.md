@@ -14,8 +14,10 @@ handoff are proposed here but not implemented yet.
 
 - `galah/AudioBlock.h` - `Sample` alias and a planar, non-owning audio view.
 - `galah/Port.h` - `ChannelLayout` (mono/stereo; the value is the channel count).
-- `galah/Processor.h` - port declarations, `Prepare`/`Reset`, latency and the
-  audio-thread `Process`.
+- `galah/Parameter.h` - `ParameterDesc`, `ParameterInfo` and the graph-owned
+  `ParameterStore` of atomic values.
+- `galah/Processor.h` - port declarations, parameter declarations,
+  `Prepare`/`Reset`, latency and the audio-thread `Process`.
 - `galah/Graph.h` - `NodeId`, `NodeDesc`, `Wire`, `GraphEndpoint`, `GraphDesc`,
   `GraphError` and `ValidateGraph` (endpoints, port indices, duplicate inputs,
   cycles).
@@ -45,17 +47,23 @@ handoff are proposed here but not implemented yet.
    processors assert when used unconfigured instead of falling back to a
    built-in rate.
 
-## Proposed, not implemented
+## Parameters
 
-### Parameters
+Implemented in `galah/Parameter.h` and `RuntimeGraph`:
 
 - Each processor type declares `ParameterDesc` entries: stable string id,
-  display name, range, default, unit and flags.
+  display name, domain (unbounded unless the type knows better), default and
+  unit. Flags are not modelled yet.
 - Values live in a graph-owned store (`std::atomic<double>` per parameter
-  instance). A processor reads its values at the start of each block and
-  smooths internally where a jump would click.
-- The product flattens the graph's parameters into host parameters with stable
-  path-based ids, and the UI binds to the same ids through `galahiplug`.
+  instance, `ParameterStore`). `SetParameterValues` binds a node's range before
+  `Prepare`, so latency and allocation can depend on parameters; processors
+  read the values again at the start of each block and smooth internally where
+  a jump would click.
+- `RuntimeGraph::GetParameters()` exposes the flattened namespace with stable
+  path-based ids (`n<nodeId>/<parameter id>`); the product maps them to host
+  parameters, and the UI binds to the same ids through `galahiplug`.
+
+## Proposed, not implemented
 
 ### State
 

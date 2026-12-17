@@ -1,0 +1,87 @@
+#pragma once
+
+#include <atomic>
+#include <cassert>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <string>
+
+namespace galah
+{
+/** Declaration of one parameter of a processor type. */
+struct ParameterDesc
+{
+  /** Stable id, unique within the processor type; append-only. */
+  std::string id;
+  /** Display name for UIs. */
+  std::string name;
+  /** The type's honest domain. Unbounded unless the type knows better. */
+  double minValue = -std::numeric_limits<double>::infinity();
+  double maxValue = std::numeric_limits<double>::infinity();
+  double defaultValue = 0.0;
+  /** Display unit ("Hz", "dB", ...), empty when there is none. */
+  std::string unit;
+};
+
+/** One parameter in a graph's flattened namespace. */
+struct ParameterInfo
+{
+  /** Path-based id: "n<nodeId>/<ParameterDesc::id>". */
+  std::string path;
+  ParameterDesc desc;
+  /** Node that owns it, and its position in the node's parameter list. */
+  int node = -1;
+  int parameter = 0;
+  /** Index into the flattened namespace (equals its position there). */
+  int index = -1;
+};
+
+/**
+ * Graph-owned parameter values: one atomic per parameter instance, indexed by
+ * the flattened namespace. The UI thread writes, the audio thread reads, and
+ * nothing allocates after Resize().
+ */
+class ParameterStore
+{
+public:
+  ParameterStore() = default;
+  ParameterStore(const ParameterStore&) = delete;
+  ParameterStore& operator=(const ParameterStore&) = delete;
+
+  /** Off the audio thread. Clears every value. */
+  void Resize(int size)
+  {
+    mValues = size > 0 ? std::make_unique<std::atomic<double>[]>(static_cast<std::size_t>(size))
+                       : nullptr;
+    mSize = size;
+
+    for (int index = 0; index < mSize; ++index)
+      mValues[static_cast<std::size_t>(index)].store(0.0, std::memory_order_relaxed);
+  }
+
+  int Size() const { return mSize; }
+
+  double Get(int index) const
+  {
+    assert(index >= 0 && index < mSize);
+    return mValues[static_cast<std::size_t>(index)].load(std::memory_order_relaxed);
+  }
+
+  void Set(int index, double value)
+  {
+    assert(index >= 0 && index < mSize);
+    mValues[static_cast<std::size_t>(index)].store(value, std::memory_order_relaxed);
+  }
+
+  /** Start of one node's contiguous range, for ProcessContext. */
+  const std::atomic<double>* Data(int offset) const
+  {
+    return mValues ? mValues.get() + offset : nullptr;
+  }
+
+private:
+  std::unique_ptr<std::atomic<double>[]> mValues;
+  int mSize = 0;
+};
+} // namespace galah

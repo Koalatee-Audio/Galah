@@ -125,8 +125,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     paths with different latencies (bit-identical to the hand-written chain),
     external-input and output alignment, buffer reuse, nested graphs, stereo,
     downmix, reset and compile diagnostics. Release and Debug builds pass.
-- [ ] **G2 - Wrap existing DSP.** Adapt `IEffect`, the band splitter and the
-  NAM/IR chain behind the contract; add golden tests against current renders.
+- [x] **G2 - Wrap existing DSP.** Adapt the band splitter and the NAM/IR chain
+  behind the contract; add golden tests against current renders.
   - **2026-12-16 (partial):** Vendored `NeuralAmpModelerCore` (MIT, pinned to
     the product's commit) as `external/NeuralAmpModelerCore` and added
     `Svf` (headless port of the iPlug2 filter math), `SvfProcessor` and
@@ -143,8 +143,24 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     (`StereoIrProcessor`, 1 in -> 2 out) are covered by tests.
   - **Still open:** `IEffect` adaptation, which is product-side glue -
     `IEffect` is Dropbear code and `galah` stays headless.
-- [ ] **G3 - Adopt in Dropbear Loader's FX chain.** Port `EffectChain` first
-  because it is already a graph.
+  - **2026-12-17:** Closed here. The remaining `IEffect` adaptation stays with
+    the product as part of its adoption step.
+- [ ] **G3 - Pedal building blocks.** Parameter store and flattened namespace,
+  the versioned graph state chunk, chain description helper, and the primitives
+  an FX chain needs, so a product can describe a pedal chain as a graph. The
+  graph's own state chunk belongs to the library; the consuming application
+  owns its state document and embeds the chunk. A compiled chain is already a
+  `Processor` (`RuntimeGraph`), so no chain class is needed; the Dropbear
+  `EffectChain` adoption happens in the product repository on top of these.
+  - **2026-12-17 (partial):** Parameter model implemented: `ParameterDesc`,
+    `ParameterInfo` and the graph-owned atomic `ParameterStore`;
+    `Processor::GetParameterDescs`/`SetParameterValues`; the flattened
+    path-based namespace (`n<nodeId>/<id>`) with get/set on `RuntimeGraph`;
+    `SvfProcessor` and `GainProcessor` read the store instead of their interim
+    atomics. Parameters are attached before `Prepare` because latency can
+    depend on them.
+  - **Still open:** the versioned graph state chunk, the chain description
+    helper and further FX primitives.
 - [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto
   the graph and keep the DBLR v3 state format through adapters.
 - [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into
@@ -196,3 +212,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-16 | G0 | Done | Contract reviewed and all questions resolved; `AudioBlock.h`, `Port.h`, `Processor.h`, `Graph.h` + gain/validation tests |
 | 2026-12-16 | G1 | Done | `ProcessorRegistry`, `RuntimeGraph` + `Compile`; external graph endpoints, PDC and liveness buffer reuse; runner tests pass in Release and Debug |
 | 2026-12-16 | G2 (partial) | In progress | `Svf`, band splitter composites with regression renders (max difference 0); `galahnam` library (`NamModelProcessor`, `IrProcessor`) bit-identical to the NAM core, slimmable supported; `galahiplug` rename; no product defaults in the library |
+| 2026-12-17 | G2 | Done | Stereo IR node added; `IEffect` adaptation moved to the product's adoption step; merged into `Develop` |
