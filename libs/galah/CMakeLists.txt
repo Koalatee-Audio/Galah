@@ -7,6 +7,7 @@ add_library(galah STATIC
   src/Delay.cpp
   src/GainProcessor.cpp
   src/Graph.cpp
+  src/GraphHandoff.cpp
   src/GraphState.cpp
   src/Mixer.cpp
   src/RuntimeGraph.cpp

@@ -114,8 +114,10 @@ Implemented in G1:
   output ports its external outputs, whose layouts come from the referenced
   node ports.
 
-Still proposed: edits build a new `RuntimeGraph` and swap it atomically behind
-a lock-free handoff.
+Implemented: `GraphHandoff` hands a prepared graph from the UI thread to the
+audio thread lock-free - `BeginBlock()` on the audio side, `Publish()`/
+`Collect()` on the UI side, with replaced graphs freed only after the block
+that could still use them has finished.
 
 ## Latency compensation
 

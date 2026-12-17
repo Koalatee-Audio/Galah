@@ -180,7 +180,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     processors alone: `tests/test_band_path.cpp` builds split -> 3x (NAM model
     -> post filter -> gain) -> mix -> stereo IR and runs it. NAM nodes now
     accept a load before `Prepare` (activated by it), so graph factories can
-    create them.
+    create them. Composite parameters nest into the parent namespace, and
+    `GraphHandoff` swaps a prepared graph onto the audio thread lock-free.
 - [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into
   `galahiplug`.
 - [ ] **G6 - Pedal library and product wrapper.** `galahost` plus the first
