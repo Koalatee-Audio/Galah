@@ -29,3 +29,14 @@ if(TARGET SimpleAmp-wasm-dsp)
     "--preload-file=${CMAKE_CURRENT_SOURCE_DIR}/resources/wavenet.nam@/wavenet.nam"
     "--preload-file=${CMAKE_CURRENT_SOURCE_DIR}/resources/cab.wav@/cab.wav")
 endif()
+
+# The Wasm UI reads Browser.preloadedImages, which iPlug2 never defines when no
+# images are bundled: ship our own page over the generated one. The dist path is
+# iPlug2's default (${CMAKE_BINARY_DIR}/out/<plugin>).
+if(TARGET SimpleAmp-wasm-dist)
+  add_custom_command(TARGET SimpleAmp-wasm-dist POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/resources/web/index.html"
+      "${CMAKE_BINARY_DIR}/out/SimpleAmp/index.html"
+    VERBATIM)
+endif()
