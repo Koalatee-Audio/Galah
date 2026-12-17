@@ -233,3 +233,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-16 | G2 (partial) | In progress | `Svf`, band splitter composites with regression renders (max difference 0); `galahnam` library (`NamModelProcessor`, `IrProcessor`) bit-identical to the NAM core, slimmable supported; `galahiplug` rename; no product defaults in the library |
 | 2026-12-17 | G2 | Done | Stereo IR node added; `IEffect` adaptation moved to the product's adoption step; merged into `Develop` |
 | 2026-12-17 | G3 | Done | Parameter model + flattened namespace, versioned graph state chunk, chain helper, mixer/downmix/delay primitives; 984 checks pass |
+| 2026-12-17 | ASan preset | Done | `windows-x64-asan` configure preset and `asan` build/test presets; runtime DLL copied next to the tests |
