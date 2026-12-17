@@ -8,6 +8,10 @@ target_include_directories(galahiplug PUBLIC
 
 target_link_libraries(galahiplug PUBLIC Galah::galah)
 
+if(TARGET iPlug2::iPlug2)
+  target_link_libraries(galahiplug PUBLIC iPlug2::iPlug2)
+endif()
+
 target_compile_features(galahiplug PUBLIC cxx_std_20)
 
 set_target_properties(galahiplug PROPERTIES

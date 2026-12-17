@@ -187,9 +187,23 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     whole suite.
   - **2026-12-17:** Closed. The band path runs end to end from Galah processors;
     integration into Dropbear Loader is the product repository's step.
-- [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into
-  `galahiplug`.
-- [ ] **G6 - Pedal library and product wrapper.** `galahost` plus the first
+- [ ] **G5 - Examples.** A standalone example app in `examples/` built on
+  `galah` + `galahnam` (input -> NAM model -> IR -> output) with a minimal
+  iPlug2 editor. Pulls iPlug2 into this repository as a real dependency and
+  makes `galahiplug` depend on it.
+  - **2026-12-17 (partial):** iPlug2 added as `external/iPlug2`, pinned to the
+    product's commit (`0cf04038e`). The newest iPlug2 release tag is still
+    `v1.0.0-beta`, and the product runs 840 commits past it, so the pin tracks
+    the product rather than a release. NAM was re-pinned to the product's
+    `d3189ed` (an earlier commit had staged a newer clone head by mistake);
+    the suite passes on it. `examples/SimpleAmp` is the first standalone
+    example: input -> NAM model -> IR -> output gain, mono input fanned to all
+    outputs, with a knob editor. It is built with `FORMATS DESKTOP`: APP and
+    VST3 build in this checkout; CLAP and AAX are skipped until their SDKs are
+    downloaded, AU is macOS-only and WASM needs an Emscripten configure.
+- [ ] **G6 - Extract galahiplug.** Move reusable controls out of the product
+  into `galahiplug`, driven by what the example needs.
+- [ ] **G7 - Pedal library and product wrapper.** `galahost` plus the first
   generated product.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
@@ -240,3 +254,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-17 | G3 | Done | Parameter model + flattened namespace, versioned graph state chunk, chain helper, mixer/downmix/delay primitives; 984 checks pass |
 | 2026-12-17 | ASan preset | Done | `windows-x64-asan` configure preset and `asan` build/test presets; runtime DLL copied next to the tests |
 | 2026-12-17 | G4 | Done | Band path assembled from Galah processors and tested; composite parameter nesting; lock-free `GraphHandoff`; smoothing, parameter flags, stereo gain/upmix |
+| 2026-12-17 | Plan reordered | Done | Examples seed first (standalone app), then UI extraction, then the product wrapper; iPlug2 becomes a real dependency in G5 |
