@@ -9,6 +9,7 @@
 void RunBandSplitterChecks();
 void RunGraphChecks();
 void RunGraphRunnerChecks();
+void RunGraphStateChecks();
 void RunParameterChecks();
 void RunProcessorChecks();
 
@@ -24,11 +25,12 @@ int main()
   CHECK(!galah::iplug::VersionString().empty());
 #endif
 
-RunBandSplitterChecks();
-RunGraphChecks();
-RunGraphRunnerChecks();
-RunParameterChecks();
-RunProcessorChecks();
+  RunBandSplitterChecks();
+  RunGraphChecks();
+  RunGraphRunnerChecks();
+  RunGraphStateChecks();
+  RunParameterChecks();
+  RunProcessorChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
   RunNamChecks();

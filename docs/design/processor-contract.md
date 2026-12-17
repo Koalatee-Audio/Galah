@@ -63,15 +63,21 @@ Implemented in `galah/Parameter.h` and `RuntimeGraph`:
   path-based ids (`n<nodeId>/<parameter id>`); the product maps them to host
   parameters, and the UI binds to the same ids through `galahiplug`.
 
-## Proposed, not implemented
+## State
 
-### State
+Implemented in `galah/GraphState.h`:
 
-- Per node: type id, node version, parameter values and any opaque inner state
-  (for example an IR file path).
-- Per graph: a versioned chunk containing the node list, wires, mixer settings
-  and layout. Composite graphs nest their children's chunks.
-- Never reinterpret an old chunk; bump the version and migrate.
+- The graph's own state is the `GraphDesc`: node type ids, parameter values,
+  wires and external endpoints. `RuntimeGraph::CaptureState()` snapshots the
+  live parameter values into it.
+- `SaveGraphState`/`LoadGraphState` encode it as a versioned little-endian
+  binary chunk. A newer version is rejected and an older one is migrated,
+  never reinterpreted.
+- The consuming application owns its state document and embeds this chunk
+  (Dropbear keeps its DBLR chunk around it).
+
+Still proposed: a per-node version and opaque inner state (for example an IR
+file path), and composite graphs nesting their children's chunks.
 
 ## Graph description and runtime
 

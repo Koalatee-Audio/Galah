@@ -195,6 +195,7 @@ public:
                                      std::vector<GraphError>& errors)
   {
     auto impl = std::make_unique<Impl>();
+    impl->description = graph;
     const int nodeCount = static_cast<int>(graph.nodes.size());
 
     const std::vector<int> order = TopologicalOrder(graph);
@@ -828,6 +829,7 @@ public:
   std::vector<std::vector<Sample*>> externalOutputChannels;
   std::vector<ParameterInfo> parameters;
   ParameterStore parameterStore;
+  GraphDesc description;
   ProcessSetup setup;
   bool prepared = false;
   int latencySamples = 0;
@@ -933,6 +935,31 @@ void RuntimeGraph::SetParameter(int index, double value)
   }
 
   mImpl->parameterStore.Set(index, value);
+}
+
+const GraphDesc& RuntimeGraph::GetDescription() const
+{
+  return mImpl->description;
+}
+
+GraphDesc RuntimeGraph::CaptureState() const
+{
+  GraphDesc state = mImpl->description;
+
+  for (const ParameterInfo& info : mImpl->parameters)
+  {
+    if (info.node < 0 || info.node >= static_cast<int>(state.nodes.size()))
+      continue;
+
+    std::vector<double>& values = state.nodes[static_cast<std::size_t>(info.node)].parameters;
+
+    if (static_cast<int>(values.size()) <= info.parameter)
+      values.resize(static_cast<std::size_t>(info.parameter) + 1, 0.0);
+
+    values[static_cast<std::size_t>(info.parameter)] = mImpl->parameterStore.Get(info.index);
+  }
+
+  return state;
 }
 
 // ---- Compile ----

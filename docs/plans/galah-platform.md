@@ -159,8 +159,11 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `SvfProcessor` and `GainProcessor` read the store instead of their interim
     atomics. Parameters are attached before `Prepare` because latency can
     depend on them.
-  - **Still open:** the versioned graph state chunk, the chain description
-    helper and further FX primitives.
+  - **2026-12-17:** Graph state chunk implemented in `GraphState.h/.cpp`:
+    versioned little-endian binary format with a migration hook;
+    `RuntimeGraph::CaptureState` snapshots live values; `GraphDesc` is kept by
+    the compiled graph.
+  - **Still open:** the chain description helper and further FX primitives.
 - [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto
   the graph and keep the DBLR v3 state format through adapters.
 - [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into

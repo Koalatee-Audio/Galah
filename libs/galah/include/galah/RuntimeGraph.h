@@ -50,6 +50,15 @@ public:
   double GetParameter(int index) const;
   void SetParameter(int index, double value);
 
+  /** The description this graph was compiled from. */
+  const GraphDesc& GetDescription() const;
+
+  /**
+   * The description with the live parameter values written in - what state
+   * serialization should save.
+   */
+  GraphDesc CaptureState() const;
+
   /** What compilation and preparation produced, for diagnostics and tests. */
   struct Stats
   {
