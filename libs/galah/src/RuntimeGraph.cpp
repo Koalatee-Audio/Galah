@@ -501,6 +501,10 @@ public:
 
   void Prepare(const ProcessSetup& newSetup)
   {
+    // The parent graph's range is the source of truth for a composite node;
+    // sync before preparing so latency-affecting parameters are current.
+    SyncFromParent();
+
     setup = newSetup;
     delayLines.clear();
     latencySamples = 0;
@@ -686,6 +690,18 @@ public:
       std::fill(buffer.begin(), buffer.end(), 0.0);
   }
 
+  /** Copies the parent graph's parameter range into this graph's store. */
+  void SyncFromParent()
+  {
+    if (parentValues == nullptr)
+      return;
+
+    for (int index = 0; index < static_cast<int>(parameters.size()); ++index)
+    {
+      parameterStore.Set(index, parentValues[index].load(std::memory_order_relaxed));
+    }
+  }
+
   // ---- Audio thread ----
 
   void Process(const ProcessContext& context, AudioBlock* const* inputs, AudioBlock* const* outputs)
@@ -694,6 +710,9 @@ public:
 
     if (!prepared || setup.maxBlockSize <= 0)
       return;
+
+    // Pick up live changes from the parent graph once per block.
+    SyncFromParent();
 
     int offset = 0;
 
@@ -829,6 +848,8 @@ public:
   std::vector<std::vector<Sample*>> externalOutputChannels;
   std::vector<ParameterInfo> parameters;
   ParameterStore parameterStore;
+  // Set when this graph runs as a node inside a parent graph.
+  const std::atomic<double>* parentValues = nullptr;
   GraphDesc description;
   ProcessSetup setup;
   bool prepared = false;
@@ -877,6 +898,30 @@ ChannelLayout RuntimeGraph::OutputLayout(int port) const
   }
 
   return mImpl->outputLayouts[static_cast<std::size_t>(port)];
+}
+
+std::vector<ParameterDesc> RuntimeGraph::GetParameterDescs() const
+{
+  std::vector<ParameterDesc> descs;
+  descs.reserve(mImpl->parameters.size());
+
+  for (const ParameterInfo& info : mImpl->parameters)
+  {
+    ParameterDesc desc = info.desc;
+    // Unique across the composite; the parent graph prefixes its node path.
+    desc.id = info.path;
+    // The inner graph was configured before the parent existed, so its
+    // current values are the defaults a parent description inherits.
+    desc.defaultValue = mImpl->parameterStore.Get(info.index);
+    descs.push_back(std::move(desc));
+  }
+
+  return descs;
+}
+
+void RuntimeGraph::SetParameterValues(const std::atomic<double>* values)
+{
+  mImpl->parentValues = values;
 }
 
 void RuntimeGraph::Prepare(const ProcessSetup& setup)

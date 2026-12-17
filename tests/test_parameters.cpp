@@ -148,4 +148,46 @@ void RunParameterChecks()
 
     CHECK(found);
   }
+
+  // A composite node exposes its inner parameters under a nested path, and
+  // the parent store stays the source of truth.
+  {
+    galah::GraphDesc inner;
+    inner.nodes = {Node("gain")};
+    inner.inputs = {{0, 0}};
+    inner.outputs = {{0, 0}};
+
+    galah::ProcessorRegistry outerRegistry = MakeRegistry();
+    outerRegistry.Register("subgraph", [inner, base = MakeRegistry()](const galah::NodeDesc&) {
+      galah::CompileResult compiled = galah::Compile(inner, base);
+      return std::move(compiled.graph);
+    });
+
+    galah::GraphDesc desc;
+    desc.nodes = {Node("subgraph")};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{0, 0}};
+
+    const galah::CompileResult result = galah::Compile(desc, outerRegistry);
+    CHECK(result.Succeeded());
+
+    if (!result.graph)
+      return;
+
+    galah::RuntimeGraph& graph = *result.graph;
+    CHECK_EQ(graph.NumParameters(), 1);
+    CHECK_EQ(graph.GetParameters()[0].path, std::string("n0/n0/gain"));
+
+    graph.Prepare({48000.0, 8});
+    graph.SetParameter(0, 0.5);
+
+    const std::vector<double> output = RunMono(graph, {2.0, 4.0});
+    CHECK_EQ(output[0], 1.0);
+    CHECK_EQ(output[1], 2.0);
+
+    // The nested value is part of the captured state.
+    const galah::GraphDesc captured = graph.CaptureState();
+    CHECK_EQ(captured.nodes[0].parameters.size(), 1u);
+    CHECK_EQ(captured.nodes[0].parameters[0], 0.5);
+  }
 }

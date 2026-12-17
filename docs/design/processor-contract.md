@@ -65,6 +65,11 @@ Implemented in `galah/Parameter.h` and `RuntimeGraph`:
 - `RuntimeGraph::GetParameters()` exposes the flattened namespace with stable
   path-based ids (`n<nodeId>/<parameter id>`); the product maps them to host
   parameters, and the UI binds to the same ids through `galahiplug`.
+- Composite nodes nest their children's namespace: a subgraph reports its inner
+  parameters with path-qualified ids (`n0/gain`), so the parent lists
+  `n3/n0/gain`. The parent store is the source of truth; its range is synced
+  into the inner store before `Prepare` and once per block. A composite's
+  current configuration is the default a parent description inherits.
 
 ## State
 
@@ -80,7 +85,9 @@ Implemented in `galah/GraphState.h`:
   (Dropbear keeps its DBLR chunk around it).
 
 Still proposed: a per-node version and opaque inner state (for example an IR
-file path), and composite graphs nesting their children's chunks.
+file path), and embedding a composite's own chunk - today a composite nests its
+children's parameter values through the parent node's parameter list, while the
+inner topology is rebuilt by the product.
 
 ## Graph description and runtime
 

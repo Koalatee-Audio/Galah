@@ -34,6 +34,15 @@ public:
   ChannelLayout InputLayout(int port) const override;
   ChannelLayout OutputLayout(int port) const override;
 
+  /**
+   * As a composite node: the inner graph's flattened namespace, with ids
+   * qualified by the inner paths ("n0/gain"). The parent graph's paths then
+   * nest ("n3/n0/gain").
+   */
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  /** Binds the parent's range; it is synced into the inner store. */
+  void SetParameterValues(const std::atomic<double>* values) override;
+
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
   int LatencySamples() const override;
