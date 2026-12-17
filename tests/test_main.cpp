@@ -8,6 +8,7 @@
 
 void RunBandSplitterChecks();
 void RunChainChecks();
+void RunDelayChecks();
 void RunGraphChecks();
 void RunGraphRunnerChecks();
 void RunGraphStateChecks();
@@ -29,6 +30,7 @@ int main()
 
   RunBandSplitterChecks();
   RunChainChecks();
+  RunDelayChecks();
   RunGraphChecks();
   RunGraphRunnerChecks();
   RunGraphStateChecks();

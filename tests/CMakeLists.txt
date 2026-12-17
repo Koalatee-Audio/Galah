@@ -2,6 +2,7 @@ set(GALAH_TEST_SOURCES
   test_main.cpp
   test_band_splitter.cpp
   test_chain.cpp
+  test_delay.cpp
   test_graph.cpp
   test_graph_runner.cpp
   test_graph_state.cpp

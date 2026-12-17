@@ -4,6 +4,7 @@
 add_library(galah STATIC
   src/BandSplitter.cpp
   src/Chain.cpp
+  src/Delay.cpp
   src/GainProcessor.cpp
   src/Graph.cpp
   src/GraphState.cpp
