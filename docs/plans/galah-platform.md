@@ -170,7 +170,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - **Still open:** further FX primitives as the product needs them.
   - **2026-12-17:** Closed. Further primitives and the lock-free graph handoff
     are follow-ups for when the product needs live edits or nested pedals.
-- [ ] **G4 - Band path in Galah.** Provide the processors and assembly helper a
+- [x] **G4 - Band path in Galah.** Provide the processors and assembly helper a
   product needs to describe one full band path (split -> model -> post filter ->
   mix -> IR/reverb output) with the Galah vocabulary, and prove it with an
   integration test in this repository. Integration into Dropbear Loader follows
@@ -182,6 +182,11 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     accept a load before `Prepare` (activated by it), so graph factories can
     create them. Composite parameters nest into the parent namespace, and
     `GraphHandoff` swaps a prepared graph onto the audio thread lock-free.
+    Parameter smoothing (`LinearSmoother`), `ParameterDesc` flags and the
+    stereo gain/upmix primitives are in place; the ASan preset verifies the
+    whole suite.
+  - **2026-12-17:** Closed. The band path runs end to end from Galah processors;
+    integration into Dropbear Loader is the product repository's step.
 - [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into
   `galahiplug`.
 - [ ] **G6 - Pedal library and product wrapper.** `galahost` plus the first
@@ -234,3 +239,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-17 | G2 | Done | Stereo IR node added; `IEffect` adaptation moved to the product's adoption step; merged into `Develop` |
 | 2026-12-17 | G3 | Done | Parameter model + flattened namespace, versioned graph state chunk, chain helper, mixer/downmix/delay primitives; 984 checks pass |
 | 2026-12-17 | ASan preset | Done | `windows-x64-asan` configure preset and `asan` build/test presets; runtime DLL copied next to the tests |
+| 2026-12-17 | G4 | Done | Band path assembled from Galah processors and tested; composite parameter nesting; lock-free `GraphHandoff`; smoothing, parameter flags, stereo gain/upmix |

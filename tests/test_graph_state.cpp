@@ -112,7 +112,7 @@ void RunGraphStateChecks()
   {
     galah::ProcessorRegistry registry;
     registry.Register("gain",
-                      [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(); });
+                      [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
 
     galah::GraphDesc desc;
     desc.nodes = {Node("gain", {0.5})};

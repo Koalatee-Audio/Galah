@@ -13,7 +13,8 @@ DelayProcessor::DelayProcessor(int maxDelaySamples)
 
 std::vector<ParameterDesc> DelayProcessor::GetParameterDescs() const
 {
-  return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelay), 0.0, "samples"}};
+  return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelay), 0.0, "samples",
+           ParameterFlags::Stepped}};
 }
 
 void DelayProcessor::Prepare(const ProcessSetup& setup)

@@ -57,4 +57,18 @@ void DownmixProcessor::Process(const ProcessContext& context, AudioBlock* const*
   for (int frame = 0; frame < context.numFrames; ++frame)
     output[frame] = 0.5 * (left[frame] + right[frame]);
 }
+
+void UpmixProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
+                             AudioBlock* const* outputs)
+{
+  const Sample* input = inputs[0]->Channel(0);
+
+  for (int channel = 0; channel < 2; ++channel)
+  {
+    Sample* output = outputs[0]->Channel(channel);
+
+    for (int frame = 0; frame < context.numFrames; ++frame)
+      output[frame] = input[frame];
+  }
+}
 } // namespace galah

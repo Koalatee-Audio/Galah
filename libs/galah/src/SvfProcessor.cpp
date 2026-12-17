@@ -10,7 +10,7 @@ std::vector<ParameterDesc> SvfProcessor::GetParameterDescs() const
 {
   return {
     {"mode", "Mode", 0.0, static_cast<double>(Svf::Mode::HighPassShelf),
-     static_cast<double>(Svf::Mode::LowPass), ""},
+     static_cast<double>(Svf::Mode::LowPass), "", ParameterFlags::Stepped},
     {"frequency", "Frequency", 0.0, std::numeric_limits<double>::infinity(), 1000.0, "Hz"},
     {"q", "Q", 0.0, std::numeric_limits<double>::infinity(), 0.7071067811865476, ""},
     {"gain", "Gain", -std::numeric_limits<double>::infinity(),

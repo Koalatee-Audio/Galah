@@ -55,4 +55,23 @@ public:
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override;
 };
+
+/**
+ * Duplicates a mono input into both channels of a stereo output: the
+ * complement of the averaging downmix.
+ */
+class UpmixProcessor final : public Processor
+{
+public:
+  std::string_view TypeId() const override { return "upmix"; }
+  int NumInputPorts() const override { return 1; }
+  int NumOutputPorts() const override { return 1; }
+  ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Stereo; }
+
+  void Prepare(const ProcessSetup& /*setup*/) override {}
+  void Reset() override {}
+  void Process(const ProcessContext& context, AudioBlock* const* inputs,
+               AudioBlock* const* outputs) override;
+};
 } // namespace galah

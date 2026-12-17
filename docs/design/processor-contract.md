@@ -23,8 +23,9 @@ handoff are proposed here but not implemented yet.
   cycles).
 - `galah/ProcessorRegistry.h` - type id to factory mapping used by `Compile`.
 - `galah/Chain.h` - linear chain description helper.
-- `galah/Mixer.h` - summing mixer with per-input gains and the stereo-to-mono
-  downmix node (averaging, per decision 8).
+- `galah/Mixer.h` - summing mixer with per-input gains, the stereo-to-mono
+  downmix node (averaging, per decision 8) and the mono-to-stereo upmix.
+- `galah/Smoothing.h` - linear parameter ramp used to de-click changes.
 - `galah/RuntimeGraph.h` - `Compile` diagnostics and `RuntimeGraph`, which is
   itself a `Processor`: DAG evaluation in topological order, liveness-based
   buffer reuse, PDC delay lines and graph-level inputs/outputs.
@@ -55,13 +56,13 @@ handoff are proposed here but not implemented yet.
 Implemented in `galah/Parameter.h` and `RuntimeGraph`:
 
 - Each processor type declares `ParameterDesc` entries: stable string id,
-  display name, domain (unbounded unless the type knows better), default and
-  unit. Flags are not modelled yet.
+  display name, domain (unbounded unless the type knows better), default, unit
+  and flags (`Stepped`, `Boolean`, `Hidden`).
 - Values live in a graph-owned store (`std::atomic<double>` per parameter
   instance, `ParameterStore`). `SetParameterValues` binds a node's range before
   `Prepare`, so latency and allocation can depend on parameters; processors
   read the values again at the start of each block and smooth internally where
-  a jump would click.
+  a jump would click (`LinearSmoother`, e.g. the gain node's 10 ms ramp).
 - `RuntimeGraph::GetParameters()` exposes the flattened namespace with stable
   path-based ids (`n<nodeId>/<parameter id>`); the product maps them to host
   parameters, and the UI binds to the same ids through `galahiplug`.

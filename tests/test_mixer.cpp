@@ -25,11 +25,15 @@ galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
   registry.Register("gain",
-                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(); });
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
   registry.Register("mixer2", [](const galah::NodeDesc&)
                     { return std::make_unique<galah::MixerProcessor>(2); });
   registry.Register("downmix",
                     [](const galah::NodeDesc&) { return std::make_unique<galah::DownmixProcessor>(); });
+  registry.Register("upmix",
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::UpmixProcessor>(); });
+  registry.Register("stereo.gain",
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Stereo); });
   return registry;
 }
 
@@ -138,5 +142,31 @@ void RunMixerChecks()
     CHECK_EQ(output[0][0][0], 2.0);
     CHECK_EQ(output[0][0][1], 3.0);
     CHECK_EQ(output[0][0][2], 4.0);
+  }
+
+  // The upmix duplicates mono into both channels, and gain handles stereo.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("upmix"), Node("stereo.gain", {0.5})};
+    desc.wires = {{0, 0, 1, 0}};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{1, 0}};
+
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(result.Succeeded());
+
+    if (!result.graph)
+      return;
+
+    galah::RuntimeGraph& graph = *result.graph;
+    graph.Prepare({48000.0, 8});
+    CHECK(graph.OutputLayout(0) == galah::ChannelLayout::Stereo);
+
+    const std::vector<PortData> output = RunGraph(graph, {{{2.0, 4.0}}}, 2);
+    CHECK_EQ(output[0].size(), 2u);
+    CHECK_EQ(output[0][0][0], 1.0);
+    CHECK_EQ(output[0][0][1], 2.0);
+    CHECK_EQ(output[0][1][0], 1.0);
+    CHECK_EQ(output[0][1][1], 2.0);
   }
 }

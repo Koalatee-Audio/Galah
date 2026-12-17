@@ -1,6 +1,7 @@
 #include "galah/GainProcessor.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
+#include "galah/Smoothing.h"
 #include "galah/SvfProcessor.h"
 
 #include <memory>
@@ -24,7 +25,7 @@ galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
   registry.Register("gain",
-                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(); });
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
   registry.Register("svf",
                     [](const galah::NodeDesc&) { return std::make_unique<galah::SvfProcessor>(); });
   return registry;
@@ -79,8 +80,8 @@ void RunParameterChecks()
     CHECK_EQ(result.graph->GetParameter(1), 1.0);
   }
 
-  // Values are read from the graph-owned store at process time, so changing
-  // them between blocks is heard immediately.
+  // Values are read from the graph-owned store at process time, and gain
+  // changes are ramped over 10 ms instead of clicking.
   {
     galah::GraphDesc desc;
     desc.nodes = {Node("gain", {0.5}), Node("gain")};
@@ -95,18 +96,35 @@ void RunParameterChecks()
       return;
 
     galah::RuntimeGraph& graph = *result.graph;
-    graph.Prepare({48000.0, 8});
+    graph.Prepare({48000.0, 512});
 
-    const std::vector<double> first = RunMono(graph, {1.0, 2.0});
+    const std::vector<double> first = RunMono(graph, std::vector<double>(64, 1.0));
     CHECK_EQ(first[0], 0.5);
-    CHECK_EQ(first[1], 1.0);
+    CHECK_EQ(first[63], 0.5);
 
     graph.SetParameter(0, -1.0);
     graph.SetParameter(1, 2.0);
 
-    const std::vector<double> second = RunMono(graph, {1.0, 2.0});
-    CHECK_EQ(second[0], -2.0);
-    CHECK_EQ(second[1], -4.0);
+    // 10 ms at 48 kHz is 480 samples: the ramp is audible early in the block
+    // and the target is reached exactly by its end.
+    const std::vector<double> ramping = RunMono(graph, std::vector<double>(512, 1.0));
+    CHECK(ramping[0] < 0.5);
+    CHECK(ramping[0] > -2.0);
+    CHECK_EQ(ramping[511], -2.0);
+  }
+
+  // The smoother ramps linearly and lands exactly on its target.
+  {
+    galah::LinearSmoother smoother;
+    smoother.Prepare(4);
+    smoother.Reset(0.0);
+    smoother.SetTarget(4.0);
+    CHECK_EQ(smoother.Next(), 1.0);
+    CHECK_EQ(smoother.Next(), 2.0);
+    CHECK_EQ(smoother.Next(), 3.0);
+    CHECK_EQ(smoother.Next(), 4.0);
+    CHECK_EQ(smoother.Next(), 4.0);
+    CHECK(!smoother.IsSmoothing());
   }
 
   // An SVF node declares its four parameters in order.
@@ -128,6 +146,12 @@ void RunParameterChecks()
     CHECK_EQ(result.graph->GetParameters()[2].path, std::string("n0/q"));
     CHECK_EQ(result.graph->GetParameters()[3].path, std::string("n0/gain"));
     CHECK_EQ(result.graph->GetParameter(1), 500.0);
+
+    // Metadata flags distinguish stepped values from continuous ones.
+    CHECK(galah::HasFlag(result.graph->GetParameters()[0].desc.flags,
+                         galah::ParameterFlags::Stepped));
+    CHECK(!galah::HasFlag(result.graph->GetParameters()[1].desc.flags,
+                          galah::ParameterFlags::Stepped));
   }
 
   // More values than the node declares is a compile error.
@@ -180,6 +204,7 @@ void RunParameterChecks()
 
     graph.Prepare({48000.0, 8});
     graph.SetParameter(0, 0.5);
+    graph.Prepare({48000.0, 8}); // Settles the gain ramp at the new value.
 
     const std::vector<double> output = RunMono(graph, {2.0, 4.0});
     CHECK_EQ(output[0], 1.0);

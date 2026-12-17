@@ -9,6 +9,33 @@
 
 namespace galah
 {
+/** Bit flags describing how a parameter behaves. */
+enum class ParameterFlags : unsigned
+{
+  None = 0,
+  /** Integer-valued (modes, counts): do not interpolate. */
+  Stepped = 1u << 0,
+  /** On/off value, 0 or 1. */
+  Boolean = 1u << 1,
+  /** Not shown in generic UIs (still exposed to the host). */
+  Hidden = 1u << 2,
+};
+
+inline constexpr ParameterFlags operator|(ParameterFlags left, ParameterFlags right)
+{
+  return static_cast<ParameterFlags>(static_cast<unsigned>(left) | static_cast<unsigned>(right));
+}
+
+inline constexpr ParameterFlags operator&(ParameterFlags left, ParameterFlags right)
+{
+  return static_cast<ParameterFlags>(static_cast<unsigned>(left) & static_cast<unsigned>(right));
+}
+
+inline constexpr bool HasFlag(ParameterFlags value, ParameterFlags flag)
+{
+  return (value & flag) != ParameterFlags::None;
+}
+
 /** Declaration of one parameter of a processor type. */
 struct ParameterDesc
 {
@@ -22,6 +49,7 @@ struct ParameterDesc
   double defaultValue = 0.0;
   /** Display unit ("Hz", "dB", ...), empty when there is none. */
   std::string unit;
+  ParameterFlags flags = ParameterFlags::None;
 };
 
 /** One parameter in a graph's flattened namespace. */
