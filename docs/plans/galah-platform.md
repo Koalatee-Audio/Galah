@@ -145,7 +145,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `IEffect` is Dropbear code and `galah` stays headless.
   - **2026-12-17:** Closed here. The remaining `IEffect` adaptation stays with
     the product as part of its adoption step.
-- [ ] **G3 - Pedal building blocks.** Parameter store and flattened namespace,
+- [x] **G3 - Pedal building blocks.** Parameter store and flattened namespace,
   the versioned graph state chunk, chain description helper, and the primitives
   an FX chain needs, so a product can describe a pedal chain as a graph. The
   graph's own state chunk belongs to the library; the consuming application
@@ -168,6 +168,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     averaging stereo to mono, `DelayProcessor` as a latency-reporting integer
     signal delay with a construction-time maximum).
   - **Still open:** further FX primitives as the product needs them.
+  - **2026-12-17:** Closed. Further primitives and the lock-free graph handoff
+    are follow-ups for when the product needs live edits or nested pedals.
 - [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto
   the graph and keep the DBLR v3 state format through adapters.
 - [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into
@@ -220,3 +222,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-16 | G1 | Done | `ProcessorRegistry`, `RuntimeGraph` + `Compile`; external graph endpoints, PDC and liveness buffer reuse; runner tests pass in Release and Debug |
 | 2026-12-16 | G2 (partial) | In progress | `Svf`, band splitter composites with regression renders (max difference 0); `galahnam` library (`NamModelProcessor`, `IrProcessor`) bit-identical to the NAM core, slimmable supported; `galahiplug` rename; no product defaults in the library |
 | 2026-12-17 | G2 | Done | Stereo IR node added; `IEffect` adaptation moved to the product's adoption step; merged into `Develop` |
+| 2026-12-17 | G3 | Done | Parameter model + flattened namespace, versioned graph state chunk, chain helper, mixer/downmix/delay primitives; 984 checks pass |
