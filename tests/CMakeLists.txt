@@ -1,9 +1,11 @@
 set(GALAH_TEST_SOURCES
   test_main.cpp
   test_band_splitter.cpp
+  test_chain.cpp
   test_graph.cpp
   test_graph_runner.cpp
   test_graph_state.cpp
+  test_mixer.cpp
   test_parameters.cpp
   test_processor.cpp)
 

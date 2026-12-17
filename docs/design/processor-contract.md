@@ -22,6 +22,9 @@ handoff are proposed here but not implemented yet.
   `GraphError` and `ValidateGraph` (endpoints, port indices, duplicate inputs,
   cycles).
 - `galah/ProcessorRegistry.h` - type id to factory mapping used by `Compile`.
+- `galah/Chain.h` - linear chain description helper.
+- `galah/Mixer.h` - summing mixer with per-input gains and the stereo-to-mono
+  downmix node (averaging, per decision 8).
 - `galah/RuntimeGraph.h` - `Compile` diagnostics and `RuntimeGraph`, which is
   itself a `Processor`: DAG evaluation in topological order, liveness-based
   buffer reuse, PDC delay lines and graph-level inputs/outputs.

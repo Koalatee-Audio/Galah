@@ -163,7 +163,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     versioned little-endian binary format with a migration hook;
     `RuntimeGraph::CaptureState` snapshots live values; `GraphDesc` is kept by
     the compiled graph.
-  - **Still open:** the chain description helper and further FX primitives.
+  - **2026-12-17:** Chain helper (`MakeLinearChain`) and FX primitives
+    (`MixerProcessor` with per-input gain parameters, `DownmixProcessor`
+    averaging stereo to mono).
+  - **Still open:** further FX primitives as the product needs them.
 - [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto
   the graph and keep the DBLR v3 state format through adapters.
 - [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into

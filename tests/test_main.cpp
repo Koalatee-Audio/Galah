@@ -7,9 +7,11 @@
 #include "test_harness.h"
 
 void RunBandSplitterChecks();
+void RunChainChecks();
 void RunGraphChecks();
 void RunGraphRunnerChecks();
 void RunGraphStateChecks();
+void RunMixerChecks();
 void RunParameterChecks();
 void RunProcessorChecks();
 
@@ -26,9 +28,11 @@ int main()
 #endif
 
   RunBandSplitterChecks();
+  RunChainChecks();
   RunGraphChecks();
   RunGraphRunnerChecks();
   RunGraphStateChecks();
+  RunMixerChecks();
   RunParameterChecks();
   RunProcessorChecks();
 

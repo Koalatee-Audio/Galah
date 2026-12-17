@@ -3,9 +3,11 @@
 # ---------------------------------------------------------------------------
 add_library(galah STATIC
   src/BandSplitter.cpp
+  src/Chain.cpp
   src/GainProcessor.cpp
   src/Graph.cpp
   src/GraphState.cpp
+  src/Mixer.cpp
   src/RuntimeGraph.cpp
   src/SvfProcessor.cpp
   src/Version.cpp)
