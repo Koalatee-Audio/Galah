@@ -191,20 +191,24 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   `galah` + `galahnam` (input -> NAM model -> IR -> output) with a minimal
   iPlug2 editor. Pulls iPlug2 into this repository as a real dependency and
   makes `galahiplug` depend on it.
-  - **2026-12-17 (partial):** iPlug2 added as `external/iPlug2`, pinned to the
-    product's commit (`0cf04038e`). The newest iPlug2 release tag is still
-    `v1.0.0-beta`, and the product runs 840 commits past it, so the pin tracks
-    the product rather than a release. NAM was re-pinned to the product's
-    `d3189ed` (an earlier commit had staged a newer clone head by mistake);
-    the suite passes on it. `examples/SimpleAmp` is the first standalone
-    example: input -> NAM model -> IR -> output gain, mono input fanned to all
-    outputs, with a knob editor. Formats: APP, VST3 and CLAP build in this
-    checkout (the CLAP SDK is fetched with iPlug2's script); VST2 and AAX are
-    skipped until their SDKs are present; AU is macOS-only. WASM builds with
-    the `wasm` configure preset (Emscripten 3.1.51, the version iPlug2's CI
-    pins); the example converts between iPlug's format-dependent sample type
-    and galah's double, and preloads its data files into the Emscripten
+  - **2026-12-17 (partial):** iPlug2 added as `external/iPlug2` and NAM kept as
+    `external/NeuralAmpModelerCore`; both then bumped ahead of the product's
+    pins: iPlug2 to `master` (`2171bc7`, still no release past
+    `v1.0.0-beta`) and NAM to `v0.6.2`. Product adoption will have to move to
+    the same versions. `examples/SimpleAmp` is the first example: input -> NAM
+    model -> IR -> output gain, mono input fanned to all outputs, with a knob
+    editor. Formats: APP, VST3 and CLAP build in this checkout; VST2 and AAX
+    are skipped until their SDKs are present; AU is macOS-only. WASM builds
+    with the `wasm` configure preset (Emscripten 3.1.51, the version iPlug2's
+    CI pins); the example converts between iPlug's format-dependent sample
+    type and galah's double, and preloads its data files into the Emscripten
     filesystem.
+  - **2026-12-17:** The Wasm UI briefly needed a shim for `Browser.preloadedImages`
+    (iPlug2 never defined it at the old pin). The iPlug2 bump fixed it upstream,
+    so the shim was removed.
+  - **2026-12-17:** `galahiplug` does not link iPlug2 yet: iPlug2's targets are
+    configured per plugin target by `iplug_add_plugin`, not by a bare library.
+    The dependency arrives with the first real controls in G6.
 - [ ] **G6 - Extract galahiplug.** Move reusable controls out of the product
   into `galahiplug`, driven by what the example needs.
 - [ ] **G7 - Pedal library and product wrapper.** `galahost` plus the first

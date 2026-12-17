@@ -8,9 +8,9 @@ target_include_directories(galahiplug PUBLIC
 
 target_link_libraries(galahiplug PUBLIC Galah::galah)
 
-if(TARGET iPlug2::iPlug2)
-  target_link_libraries(galahiplug PUBLIC iPlug2::iPlug2)
-endif()
+# iPlug2 is wired in when this library gains actual iPlug/IGraphics code: its
+# targets are configured per plugin target by iplug_add_plugin, not by a bare
+# library. The example app in examples/ shows the working setup.
 
 target_compile_features(galahiplug PUBLIC cxx_std_20)
 
