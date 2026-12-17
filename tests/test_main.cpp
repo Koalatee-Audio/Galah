@@ -17,6 +17,7 @@ void RunParameterChecks();
 void RunProcessorChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
+void RunBandPathChecks();
 void RunNamChecks();
 #endif
 
@@ -39,6 +40,7 @@ int main()
   RunProcessorChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
+  RunBandPathChecks();
   RunNamChecks();
 #endif
 

@@ -170,8 +170,17 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - **Still open:** further FX primitives as the product needs them.
   - **2026-12-17:** Closed. Further primitives and the lock-free graph handoff
     are follow-ups for when the product needs live edits or nested pedals.
-- [ ] **G4 - Adopt one band path.** Move band, IR and reverb processing onto
-  the graph and keep the DBLR v3 state format through adapters.
+- [ ] **G4 - Band path in Galah.** Provide the processors and assembly helper a
+  product needs to describe one full band path (split -> model -> post filter ->
+  mix -> IR/reverb output) with the Galah vocabulary, and prove it with an
+  integration test in this repository. Integration into Dropbear Loader follows
+  later in the product repository, keeping the DBLR v3 state format through
+  adapters.
+  - **2026-12-17 (partial):** The band path is assemblable from Galah
+    processors alone: `tests/test_band_path.cpp` builds split -> 3x (NAM model
+    -> post filter -> gain) -> mix -> stereo IR and runs it. NAM nodes now
+    accept a load before `Prepare` (activated by it), so graph factories can
+    create them.
 - [ ] **G5 - Extract galahiplug.** Move reusable controls out of the product into
   `galahiplug`.
 - [ ] **G6 - Pedal library and product wrapper.** `galahost` plus the first

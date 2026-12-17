@@ -13,8 +13,9 @@ namespace galah
  * A Neural Amp Modeler model as a graph node: mono in, mono out.
  *
  * LoadModel() is an off-audio-thread operation and must not run concurrently
- * with Process(). A loaded model that changes the latency needs a new
- * Prepare() before the graph can compensate for it.
+ * with Process(). It may be called before or after Prepare(): without a setup
+ * yet, the model activates on the next Prepare(). A loaded model that changes
+ * the latency needs a new Prepare() before the graph can compensate for it.
  */
 class NamModelProcessor final : public Processor
 {

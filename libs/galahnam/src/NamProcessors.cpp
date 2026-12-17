@@ -191,15 +191,6 @@ public:
 
   bool Load(const std::string& path, DspKind kind, std::string& error)
   {
-    // The DSP can only be configured with the project's setup, and there are
-    // no defaults to fall back on.
-    if (mSampleRate <= 0.0 || mMaxBlockSize <= 0)
-    {
-      assert(false && "Prepare() must run before loading a NAM DSP");
-      error = "No audio setup";
-      return false;
-    }
-
     if (path.empty())
     {
       error = "No file selected";
@@ -221,13 +212,14 @@ public:
                                  : kind == DspKind::MonoIr   ? "Only mono IRs are supported"
                                                              : "Only mono-to-stereo IRs are supported");
       }
-      auto resampling = std::make_unique<ResamplingNam>(std::move(dsp), mSampleRate);
-      resampling->Reset(mSampleRate, mMaxBlockSize);
 
-      if (resampling->IsSlimmable())
-        resampling->SetSlimmableSize(mSlimSize);
+      mPendingDsp = std::move(dsp);
 
-      mDsp = std::move(resampling);
+      // With a setup already provided the DSP is usable right away; otherwise
+      // Configure() activates it on the next Prepare().
+      if (mSampleRate > 0.0 && mMaxBlockSize > 0)
+        ActivatePending();
+
       return true;
     }
     catch (const std::exception& exception)
@@ -237,9 +229,13 @@ public:
     }
   }
 
-  void Clear() { mDsp.reset(); }
+  void Clear()
+  {
+    mDsp.reset();
+    mPendingDsp.reset();
+  }
 
-  bool HasDsp() const { return mDsp != nullptr; }
+  bool HasDsp() const { return mDsp != nullptr || mPendingDsp != nullptr; }
 
   void Configure(const ProcessSetup& setup)
   {
@@ -247,6 +243,8 @@ public:
     mMaxBlockSize = setup.maxBlockSize;
     // Two channel halves: the second is only used by stereo IRs.
     mScratch.assign(static_cast<std::size_t>(2 * std::max(mMaxBlockSize, 0)), 0.0);
+
+    ActivatePending();
 
     if (mDsp)
       mDsp->Reset(mSampleRate, mMaxBlockSize);
@@ -323,7 +321,22 @@ public:
   }
 
 private:
+  /** Wraps a pending DSP once the project setup is known. */
+  void ActivatePending()
+  {
+    if (!mPendingDsp)
+      return;
+
+    mDsp = std::make_unique<ResamplingNam>(std::move(mPendingDsp), mSampleRate);
+    mDsp->Reset(mSampleRate, mMaxBlockSize);
+
+    if (mDsp->IsSlimmable())
+      mDsp->SetSlimmableSize(mSlimSize);
+  }
+
   std::unique_ptr<ResamplingNam> mDsp;
+  // Parsed but not yet wrapped in a ResamplingNam (no project setup seen).
+  std::unique_ptr<nam::DSP> mPendingDsp;
   double mSampleRate = 0.0;
   int mMaxBlockSize = 0;
   // Remembered so a model loaded later starts at the selected size.

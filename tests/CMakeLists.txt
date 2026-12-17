@@ -11,7 +11,7 @@ set(GALAH_TEST_SOURCES
   test_processor.cpp)
 
 if(TARGET Galah::nam)
-  list(APPEND GALAH_TEST_SOURCES test_nam.cpp)
+  list(APPEND GALAH_TEST_SOURCES test_band_path.cpp test_nam.cpp)
 endif()
 
 add_executable(galah_tests ${GALAH_TEST_SOURCES})
