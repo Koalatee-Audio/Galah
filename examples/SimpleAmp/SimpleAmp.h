@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "IPlug_include_in_plug_hdr.h"
 
@@ -29,9 +30,9 @@ public:
 
 #if IPLUG_DSP
   void ProcessBlock(sample** inputs, sample** outputs, int nFrames) override;
+  void OnReset() override;
 #endif
 
-  void OnReset() override;
   void OnParamChange(int paramIdx) override;
 
 private:
@@ -39,4 +40,8 @@ private:
 
   std::unique_ptr<galah::RuntimeGraph> mGraph;
   int mGainParameter = -1;
+  // iPlug's sample type depends on the format (float for WASM DSP), while
+  // galah::Sample is double: the example converts through these.
+  std::vector<double> mInputScratch;
+  std::vector<double> mOutputScratch;
 };

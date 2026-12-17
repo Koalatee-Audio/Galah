@@ -19,6 +19,11 @@ constexpr int kMaxBlockSize = 1024;
 
 std::string ResourcePath(const char* name)
 {
+#ifdef __EMSCRIPTEN__
+  // Web builds read from the Emscripten virtual filesystem; the wasm target
+  // preloads the data files at its root.
+  return std::string("/") + name;
+#else
   WDL_String directory;
   iplug::BundleResourcePath(directory);
   std::string path = directory.Get();
@@ -27,6 +32,7 @@ std::string ResourcePath(const char* name)
     path += "/";
 
   return path + name;
+#endif
 }
 
 int FindParameter(const galah::RuntimeGraph& graph, const std::string& path)
@@ -123,6 +129,7 @@ SimpleAmp::SimpleAmp(const InstanceInfo& info)
 #endif
 }
 
+#if IPLUG_DSP
 void SimpleAmp::OnReset()
 {
   std::string status;
@@ -136,6 +143,7 @@ void SimpleAmp::OnReset()
   SetLatency(mGraph ? mGraph->LatencySamples() : 0);
   ApplyGain();
 }
+#endif
 
 void SimpleAmp::OnParamChange(int paramIdx)
 {
@@ -155,32 +163,48 @@ void SimpleAmp::ApplyGain()
 void SimpleAmp::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
 {
   const int numOut = NOutChansConnected();
+  const bool hasInput = NInChansConnected() > 0;
+
+  if (mInputScratch.size() < static_cast<std::size_t>(kMaxBlockSize))
+  {
+    mInputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+    mOutputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+  }
 
   // A guitar amp has a mono input: the first input channel drives every
   // output channel (the graph itself is mono until stereo IR paths land).
-  if (NInChansConnected() < 1 || mGraph == nullptr)
+  int offset = 0;
+
+  while (offset < nFrames)
   {
-    for (int channel = 0; channel < numOut; ++channel)
+    const int chunk = std::min(nFrames - offset, kMaxBlockSize);
+
+    for (int frame = 0; frame < chunk; ++frame)
+      mInputScratch[static_cast<std::size_t>(frame)] =
+        hasInput ? static_cast<double>(inputs[0][offset + frame]) : 0.0;
+
+    if (mGraph != nullptr)
     {
-      for (int frame = 0; frame < nFrames; ++frame)
-        outputs[channel][frame] = NInChansConnected() < 1 ? 0.0 : inputs[0][frame];
+      double* inputChannels[1] = {mInputScratch.data()};
+      double* outputChannels[1] = {mOutputScratch.data()};
+      galah::AudioBlock inputBlock{inputChannels, 1, chunk};
+      galah::AudioBlock outputBlock{outputChannels, 1, chunk};
+      galah::AudioBlock* inputBlocks[1] = {&inputBlock};
+      galah::AudioBlock* outputBlocks[1] = {&outputBlock};
+      mGraph->Process(galah::ProcessContext{chunk}, inputBlocks, outputBlocks);
+    }
+    else
+    {
+      std::copy(mInputScratch.begin(), mInputScratch.begin() + chunk, mOutputScratch.begin());
     }
 
-    return;
-  }
+    for (int channel = 0; channel < numOut; ++channel)
+    {
+      for (int frame = 0; frame < chunk; ++frame)
+        outputs[channel][offset + frame] = static_cast<sample>(mOutputScratch[static_cast<std::size_t>(frame)]);
+    }
 
-  sample* inputChannels[1] = {inputs[0]};
-  sample* outputChannels[1] = {outputs[0]};
-  galah::AudioBlock inputBlock{inputChannels, 1, nFrames};
-  galah::AudioBlock outputBlock{outputChannels, 1, nFrames};
-  galah::AudioBlock* inputBlocks[1] = {&inputBlock};
-  galah::AudioBlock* outputBlocks[1] = {&outputBlock};
-  mGraph->Process(galah::ProcessContext{nFrames}, inputBlocks, outputBlocks);
-
-  for (int channel = 1; channel < numOut; ++channel)
-  {
-    for (int frame = 0; frame < nFrames; ++frame)
-      outputs[channel][frame] = outputs[0][frame];
+    offset += chunk;
   }
 }
 #endif

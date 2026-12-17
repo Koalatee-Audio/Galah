@@ -198,9 +198,13 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `d3189ed` (an earlier commit had staged a newer clone head by mistake);
     the suite passes on it. `examples/SimpleAmp` is the first standalone
     example: input -> NAM model -> IR -> output gain, mono input fanned to all
-    outputs, with a knob editor. It is built with `FORMATS DESKTOP`: APP and
-    VST3 build in this checkout; CLAP and AAX are skipped until their SDKs are
-    downloaded, AU is macOS-only and WASM needs an Emscripten configure.
+    outputs, with a knob editor. Formats: APP, VST3 and CLAP build in this
+    checkout (the CLAP SDK is fetched with iPlug2's script); VST2 and AAX are
+    skipped until their SDKs are present; AU is macOS-only. WASM builds with
+    the `wasm` configure preset (Emscripten 3.1.51, the version iPlug2's CI
+    pins); the example converts between iPlug's format-dependent sample type
+    and galah's double, and preloads its data files into the Emscripten
+    filesystem.
 - [ ] **G6 - Extract galahiplug.** Move reusable controls out of the product
   into `galahiplug`, driven by what the example needs.
 - [ ] **G7 - Pedal library and product wrapper.** `galahost` plus the first
