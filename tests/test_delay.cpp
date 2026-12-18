@@ -90,4 +90,16 @@ void RunDelayChecks()
   graph.SetParameter(0, 1000.0);
   graph.Prepare({48000.0, 8});
   CHECK_EQ(graph.LatencySamples(), 16);
+
+  // A delay can break a feedback cycle only while its delay is non-zero.
+  {
+    galah::DelayProcessor delay(16);
+    galah::ParameterStore store;
+    store.Resize(1);
+    store.Set(0, 4.0);
+    delay.SetParameterValues(store.Data(0));
+    CHECK_EQ(delay.FeedbackBreakSamples(), 4);
+    store.Set(0, 0.0);
+    CHECK_EQ(delay.FeedbackBreakSamples(), 0);
+  }
 }

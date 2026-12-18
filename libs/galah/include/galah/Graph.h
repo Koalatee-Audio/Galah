@@ -80,11 +80,25 @@ struct GraphError
   std::string message;
 };
 
+/** Whether ValidateGraph rejects feedback cycles.
+ *
+ * Whether a cycle is valid depends on the processor types: a cycle is allowed
+ * only when a processor in it reports a non-zero FeedbackBreakSamples(). So
+ * Compile passes Allow and performs the type-aware check itself.
+ */
+enum class CyclePolicy
+{
+  Reject,
+  Allow,
+};
+
 /**
  * Checks the structure that can be validated without processor instances:
  * wire and external endpoint references, port indices, duplicate connections
- * into one input port and cycles. Type and channel-layout checks happen when
- * the graph is compiled against a processor registry (G1).
+ * into one input port and cycles (under CyclePolicy::Reject, the default).
+ * Type and channel-layout checks happen when the graph is compiled against a
+ * processor registry.
  */
-std::vector<GraphError> ValidateGraph(const GraphDesc& graph);
+std::vector<GraphError> ValidateGraph(const GraphDesc& graph,
+                                      CyclePolicy cycles = CyclePolicy::Reject);
 } // namespace galah

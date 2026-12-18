@@ -2,6 +2,7 @@
 #include "galah/RuntimeGraph.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <limits>
@@ -80,6 +81,15 @@ public:
   }
 
   int LatencySamples() const override { return mDelay; }
+
+  int FeedbackBreakSamples() const override
+  {
+    if (mParameters == nullptr)
+      return 0;
+
+    return static_cast<int>(std::max(
+      0.0, std::min(mParameters[0].load(std::memory_order_relaxed), static_cast<double>(kMaxDelay))));
+  }
 
   void Reset() override
   {
@@ -737,6 +747,189 @@ void RunGraphRunnerChecks()
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
     CHECK(HasError(result.errors, galah::GraphErrorCode::InvalidPort));
+  }
+
+  // A feedback loop: mixer -> delay -> mixer is a comb filter. The feedback
+  // edge is one sample (z^-1), so the echo period is delay + 1. Chunks of 3
+  // frames also prove the carry survives across blocks.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("test.mixer"), Node("test.delay", {2.0})};
+    desc.wires = {{0, 0, 1, 0}, {1, 0, 0, 1}};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{1, 0}};
+
+    auto compiled = CompileChecked(desc, registry);
+    if (!compiled.graph)
+      return;
+
+    galah::RuntimeGraph& graph = *compiled.graph;
+    graph.Prepare({48000.0, 3});
+    CHECK_EQ(graph.GetStats().feedbackWireCount, 1);
+
+    std::vector<double> input(12, 0.0);
+    input[0] = 1.0;
+    const std::vector<double> output = RunMono(graph, input);
+
+    // The external input is PDC-aligned to the loop, so check the loop period
+    // from the first echo rather than an absolute position.
+    int first = -1;
+
+    for (int index = 0; index < static_cast<int>(output.size()); ++index)
+    {
+      if (std::fabs(output[index]) > 1e-12)
+      {
+        first = index;
+        break;
+      }
+    }
+
+    CHECK(first > 0);
+
+    for (int index = 0; index < static_cast<int>(output.size()); ++index)
+    {
+      const bool onGrid = first >= 0 && index >= first && (index - first) % 3 == 0;
+      CHECK_NEAR(output[static_cast<std::size_t>(index)], onGrid ? 1.0 : 0.0, 1e-15);
+    }
+  }
+
+  // A decaying comb with a gain in the loop: three nodes in one cycle, no
+  // buffer reuse inside it, and echoes scaled by the loop gain.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("test.mixer"), Node("test.delay", {2.0}), Node("test.gain", {0.5})};
+    desc.wires = {{0, 0, 1, 0}, {1, 0, 2, 0}, {2, 0, 0, 1}};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{2, 0}};
+
+    auto compiled = CompileChecked(desc, registry);
+    if (!compiled.graph)
+      return;
+
+    galah::RuntimeGraph& graph = *compiled.graph;
+    graph.Prepare({48000.0, 5});
+    CHECK_EQ(graph.GetStats().feedbackWireCount, 1);
+    CHECK_EQ(graph.GetStats().bufferCount, 3);
+
+    std::vector<double> input(10, 0.0);
+    input[0] = 1.0;
+    const std::vector<double> output = RunMono(graph, input);
+
+    int first = -1;
+
+    for (int index = 0; index < static_cast<int>(output.size()); ++index)
+    {
+      if (std::fabs(output[index]) > 1e-12)
+      {
+        first = index;
+        break;
+      }
+    }
+
+    CHECK(first > 0);
+
+    double echo = 0.5;
+
+    for (int index = 0; index < static_cast<int>(output.size()); ++index)
+    {
+      const bool onGrid = first >= 0 && index >= first && (index - first) % 3 == 0;
+      CHECK_NEAR(output[static_cast<std::size_t>(index)], onGrid ? echo : 0.0, 1e-15);
+
+      if (onGrid)
+        echo *= 0.5;
+    }
+  }
+
+  // A cycle without a delay is rejected, and so is a delay whose parameter is
+  // zero: the break is decided from live parameter values at compile time.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("test.mixer"), Node("test.gain", {1.0})};
+    desc.wires = {{0, 0, 1, 0}, {1, 0, 0, 1}};
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(!result.Succeeded());
+    CHECK(HasError(result.errors, galah::GraphErrorCode::Cycle));
+  }
+
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("test.mixer"), Node("test.delay", {0.0})};
+    desc.wires = {{0, 0, 1, 0}, {1, 0, 0, 1}};
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(!result.Succeeded());
+    CHECK(HasError(result.errors, galah::GraphErrorCode::Cycle));
+  }
+
+  // A delay feeding itself is a valid (silent) loop.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("test.delay", {4.0})};
+    desc.wires = {{0, 0, 0, 0}};
+    desc.outputs = {{0, 0}};
+
+    auto compiled = CompileChecked(desc, registry);
+    if (!compiled.graph)
+      return;
+
+    galah::RuntimeGraph& graph = *compiled.graph;
+    graph.Prepare({48000.0, 4});
+    CHECK_EQ(graph.GetStats().feedbackWireCount, 1);
+
+    const std::vector<double> output = RunMono(graph, {1.0, 0.0, 0.0, 0.0});
+
+    for (const double value : output)
+      CHECK_EQ(value, 0.0);
+  }
+
+  // A composite node hides its own cycle: the outer graph stays acyclic.
+  {
+    galah::GraphDesc inner;
+    inner.nodes = {Node("test.mixer"), Node("test.delay", {1.0})};
+    inner.wires = {{0, 0, 1, 0}, {1, 0, 0, 1}};
+    inner.inputs = {{0, 0}};
+    inner.outputs = {{1, 0}};
+
+    galah::ProcessorRegistry outerRegistry = MakeRegistry();
+    outerRegistry.Register("test.subgraph", [inner, base = MakeRegistry()](const galah::NodeDesc&) {
+      galah::CompileResult compiled = galah::Compile(inner, base);
+      return std::move(compiled.graph);
+    });
+
+    galah::GraphDesc desc;
+    desc.nodes = {Node("test.subgraph")};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{0, 0}};
+
+    auto compiled = CompileChecked(desc, outerRegistry);
+    if (!compiled.graph)
+      return;
+
+    galah::RuntimeGraph& graph = *compiled.graph;
+    graph.Prepare({48000.0, 4});
+    CHECK_EQ(graph.GetStats().feedbackWireCount, 0);
+
+    std::vector<double> input(8, 0.0);
+    input[0] = 1.0;
+    const std::vector<double> output = RunMono(graph, input);
+
+    int first = -1;
+
+    for (int index = 0; index < static_cast<int>(output.size()); ++index)
+    {
+      if (std::fabs(output[index]) > 1e-12)
+      {
+        first = index;
+        break;
+      }
+    }
+
+    CHECK(first > 0);
+
+    for (int index = 0; index < static_cast<int>(output.size()); ++index)
+    {
+      const bool onGrid = first >= 0 && index >= first && (index - first) % 2 == 0;
+      CHECK_NEAR(output[static_cast<std::size_t>(index)], onGrid ? 1.0 : 0.0, 1e-15);
+    }
   }
 }
 

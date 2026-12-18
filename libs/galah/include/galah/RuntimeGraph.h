@@ -77,6 +77,8 @@ public:
     int delayLineCount = 0;
     /** Sum of the PDC delays inserted, in samples per channel. */
     int delaySamples = 0;
+    /** Wires that close a feedback loop and carry a one-sample delay. */
+    int feedbackWireCount = 0;
     /** Latency reported to the host; valid after Prepare(). */
     int latencySamples = 0;
   };

@@ -228,9 +228,18 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - **2026-12-17:** `galahiplug` does not link iPlug2 yet: iPlug2's targets are
     configured per plugin target by `iplug_add_plugin`, not by a bare library.
     The dependency arrives with the first real controls in G7.
-- [ ] **G6 - Cyclic graphs (feedback).** Allow feedback loops in a graph: a
+- [x] **G6 - Cyclic graphs (feedback).** Allow feedback loops in a graph: a
   cycle is valid only when it contains a node that breaks it at block
   boundaries (a delay), and the runner schedules the graph accordingly.
+  - **2026-12-18:** Sample-accurate scheduling chosen. `Processor::
+    FeedbackBreakSamples()` declares the break; the runner groups nodes by
+    strongly connected component and evaluates a cyclic component sample by
+    sample, with a one-sample carry on feedback edges. No PDC delay is
+    inserted inside a loop and no buffer is reused inside a component.
+    Tests cover a comb, a decaying three-node comb, a delay self-loop, a
+    nested composite with an inner cycle, and rejected cycles (no delay or a
+    zero delay). An FDN/allpass render test waits for the reverb processors.
+    `docs/design/processor-contract.md` is revised for feedback.
   - Scope: the `ValidateGraph`/`Compile` rule, `RuntimeGraph` scheduling and
     buffer liveness with cycles, a way for a `Processor` to declare that it
     breaks feedback, a PDC policy inside loops, and tests (comb filter,
@@ -327,4 +336,5 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-17 | G4 | Done | Band path assembled from Galah processors and tested; composite parameter nesting; lock-free `GraphHandoff`; smoothing, parameter flags, stereo gain/upmix |
 | 2026-12-17 | Plan reordered | Done | Examples seed first (standalone app), then UI extraction, then the product wrapper; iPlug2 becomes a real dependency in G5 |
 | 2026-12-18 | Plan reordered | Done | Cyclic graph support (G6) and the standalone GraphLab (G7) come first; galahiplug extraction moved to G8; feedback loops moved from non-goal to in scope; UI components must be responsive |
+| 2026-12-18 | G6 | Done | Feedback cycles: `FeedbackBreakSamples`, SCC scheduling, sample-accurate loop evaluation, no PDC or buffer reuse inside a loop; `Cycle` errors for breaker-less loops; contract revised |
 | 2026-12-18 | State and parameter format | Decided | Named parameters in `NodeDesc`; binary graph chunk v2 (v1 rejected with a clear error - blank slate); JSON codec with the same version (nlohmann/json, MIT) for the GraphLab; finite values only; `Compile` hard-errors on a value outside its declared domain with a diagnostic naming the node and parameter; finite domains where a type knows them, and the app may narrow further |

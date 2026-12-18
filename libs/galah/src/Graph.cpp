@@ -25,7 +25,7 @@ GraphError MakeError(GraphErrorCode code, NodeId node, int port, int wire, std::
 }
 } // namespace
 
-std::vector<GraphError> ValidateGraph(const GraphDesc& graph)
+std::vector<GraphError> ValidateGraph(const GraphDesc& graph, CyclePolicy cycles)
 {
   std::vector<GraphError> errors;
 
@@ -133,6 +133,12 @@ std::vector<GraphError> ValidateGraph(const GraphDesc& graph)
       errors.push_back(MakeError(GraphErrorCode::InvalidPort, endpoint.node, endpoint.port, -1,
                                  "graph output " + std::to_string(index) + ": port is negative"));
   }
+
+  // Compile allows cycles: whether one is valid depends on the processor
+  // types (a non-zero FeedbackBreakSamples in the loop), which this structural
+  // check cannot know. The cycle check below is therefore the last one.
+  if (cycles == CyclePolicy::Allow)
+    return errors;
 
   // Cycles via Kahn's algorithm on the valid edges.
   const std::size_t nodeCount = graph.nodes.size();

@@ -56,6 +56,105 @@ std::vector<int> TopologicalOrder(const GraphDesc& graph)
   return order;
 }
 
+/** Strongly connected components, in topological order of the condensation. */
+struct Components
+{
+  int count = 0;
+  std::vector<int> ofNode;
+  std::vector<std::vector<int>> nodes;
+};
+
+/** Kosaraju's algorithm, iterative so a long chain cannot overflow the stack. */
+Components StronglyConnectedComponents(const GraphDesc& graph)
+{
+  const int nodeCount = static_cast<int>(graph.nodes.size());
+  std::vector<std::vector<int>> edges(static_cast<std::size_t>(nodeCount));
+  std::vector<std::vector<int>> reverse(static_cast<std::size_t>(nodeCount));
+
+  for (const Wire& wire : graph.wires)
+  {
+    if (wire.fromNode < 0 || wire.fromNode >= nodeCount || wire.toNode < 0 || wire.toNode >= nodeCount)
+      continue;
+
+    edges[static_cast<std::size_t>(wire.fromNode)].push_back(wire.toNode);
+    reverse[static_cast<std::size_t>(wire.toNode)].push_back(wire.fromNode);
+  }
+
+  // Pass 1: finish order of the graph.
+  std::vector<bool> visited(static_cast<std::size_t>(nodeCount), false);
+  std::vector<int> finished;
+  finished.reserve(static_cast<std::size_t>(nodeCount));
+
+  for (int start = 0; start < nodeCount; ++start)
+  {
+    if (visited[static_cast<std::size_t>(start)])
+      continue;
+
+    std::vector<std::pair<int, std::size_t>> stack;
+    stack.emplace_back(start, 0);
+    visited[static_cast<std::size_t>(start)] = true;
+
+    while (!stack.empty())
+    {
+      const int node = stack.back().first;
+      std::size_t& edge = stack.back().second;
+
+      if (edge < edges[static_cast<std::size_t>(node)].size())
+      {
+        const int next = edges[static_cast<std::size_t>(node)][edge++];
+
+        if (!visited[static_cast<std::size_t>(next)])
+        {
+          visited[static_cast<std::size_t>(next)] = true;
+          stack.emplace_back(next, 0);
+        }
+      }
+      else
+      {
+        finished.push_back(node);
+        stack.pop_back();
+      }
+    }
+  }
+
+  // Pass 2 on the reversed graph in decreasing finish order: each search tree
+  // is one component, and components come out in condensation topological
+  // order (every component before the ones it feeds).
+  Components result;
+  result.ofNode.assign(static_cast<std::size_t>(nodeCount), -1);
+
+  for (auto it = finished.rbegin(); it != finished.rend(); ++it)
+  {
+    if (result.ofNode[static_cast<std::size_t>(*it)] >= 0)
+      continue;
+
+    const int component = result.count++;
+    result.nodes.emplace_back();
+    std::vector<int> stack{*it};
+    result.ofNode[static_cast<std::size_t>(*it)] = component;
+
+    while (!stack.empty())
+    {
+      const int node = stack.back();
+      stack.pop_back();
+      result.nodes.back().push_back(node);
+
+      for (const int next : reverse[static_cast<std::size_t>(node)])
+      {
+        if (result.ofNode[static_cast<std::size_t>(next)] < 0)
+        {
+          result.ofNode[static_cast<std::size_t>(next)] = component;
+          stack.push_back(next);
+        }
+      }
+    }
+
+    std::sort(result.nodes.back().begin(), result.nodes.back().end());
+  }
+
+  return result;
+}
+
 GraphError MakeError(GraphErrorCode code, NodeId node, int port, int wire, std::string message)
 {
   GraphError error;
@@ -65,6 +164,173 @@ GraphError MakeError(GraphErrorCode code, NodeId node, int port, int wire, std::
   error.wire = wire;
   error.message = std::move(message);
   return error;
+}
+
+/** Node order and component grouping for the runner. */
+struct Schedule
+{
+  struct Component
+  {
+    int begin = 0; // First index in order.
+    int count = 0;
+    bool cyclic = false;
+  };
+
+  std::vector<int> order;       // Node ids, grouped by component.
+  std::vector<int> position;    // Node id -> index in order.
+  std::vector<int> componentOf; // Node id -> component index.
+  std::vector<Component> components;
+};
+
+/**
+ * Orders the nodes so every feedback cycle is broken at a processor with a
+ * guaranteed delay. Acyclic graphs keep the plain Kahn order; cyclic ones are
+ * grouped by strongly connected component, and inside a component the edges
+ * into delay-bearing nodes are treated as feedback (they read the previous
+ * sample, so the producer may run after the consumer).
+ */
+Schedule BuildSchedule(const GraphDesc& graph,
+                       const std::vector<std::unique_ptr<Processor>>& processors,
+                       std::vector<GraphError>& errors)
+{
+  const int nodeCount = static_cast<int>(graph.nodes.size());
+  Schedule schedule;
+  schedule.position.assign(static_cast<std::size_t>(nodeCount), -1);
+  schedule.componentOf.assign(static_cast<std::size_t>(nodeCount), -1);
+
+  const std::vector<int> acyclic = TopologicalOrder(graph);
+
+  if (static_cast<int>(acyclic.size()) == nodeCount)
+  {
+    schedule.order = acyclic;
+    schedule.components.resize(static_cast<std::size_t>(nodeCount));
+
+    for (int index = 0; index < nodeCount; ++index)
+    {
+      const int node = acyclic[static_cast<std::size_t>(index)];
+      schedule.position[static_cast<std::size_t>(node)] = index;
+      schedule.componentOf[static_cast<std::size_t>(node)] = index;
+      schedule.components[static_cast<std::size_t>(index)] = {index, 1, false};
+    }
+
+    return schedule;
+  }
+
+  const Components components = StronglyConnectedComponents(graph);
+  schedule.components.resize(static_cast<std::size_t>(components.count));
+
+  for (int component = 0; component < components.count; ++component)
+  {
+    const std::vector<int>& members = components.nodes[static_cast<std::size_t>(component)];
+    const int begin = static_cast<int>(schedule.order.size());
+
+    bool cyclic = members.size() > 1;
+
+    for (const Wire& wire : graph.wires)
+    {
+      if (wire.fromNode == wire.toNode && wire.fromNode >= 0 && wire.fromNode < nodeCount &&
+          components.ofNode[static_cast<std::size_t>(wire.fromNode)] == component)
+        cyclic = true;
+    }
+
+    std::vector<int> localOf(static_cast<std::size_t>(nodeCount), -1);
+
+    for (int local = 0; local < static_cast<int>(members.size()); ++local)
+      localOf[static_cast<std::size_t>(members[static_cast<std::size_t>(local)])] = local;
+
+    // Internal edges, except the ones into a delay-bearing node: those are
+    // the feedback edges the schedule is allowed to run "backwards".
+    std::vector<int> inDegree(members.size(), 0);
+    std::vector<std::vector<int>> targets(members.size());
+
+    for (const Wire& wire : graph.wires)
+    {
+      if (wire.fromNode < 0 || wire.fromNode >= nodeCount || wire.toNode < 0 || wire.toNode >= nodeCount)
+        continue;
+
+      if (components.ofNode[static_cast<std::size_t>(wire.fromNode)] != component ||
+          components.ofNode[static_cast<std::size_t>(wire.toNode)] != component)
+        continue;
+
+      const Processor* target = processors[static_cast<std::size_t>(wire.toNode)].get();
+      const bool feedback = cyclic && target != nullptr && target->FeedbackBreakSamples() > 0;
+
+      if (feedback)
+        continue;
+
+      const int from = localOf[static_cast<std::size_t>(wire.fromNode)];
+      const int to = localOf[static_cast<std::size_t>(wire.toNode)];
+      targets[static_cast<std::size_t>(from)].push_back(to);
+      ++inDegree[static_cast<std::size_t>(to)];
+    }
+
+    std::vector<bool> emitted(members.size(), false);
+
+    for (int step = 0; step < static_cast<int>(members.size()); ++step)
+    {
+      int next = -1;
+
+      for (int local = 0; local < static_cast<int>(members.size()); ++local)
+      {
+        if (!emitted[static_cast<std::size_t>(local)] && inDegree[static_cast<std::size_t>(local)] == 0)
+        {
+          next = local;
+          break;
+        }
+      }
+
+      if (next < 0)
+        break;
+
+      emitted[static_cast<std::size_t>(next)] = true;
+      schedule.order.push_back(members[static_cast<std::size_t>(next)]);
+
+      for (const int target : targets[static_cast<std::size_t>(next)])
+        --inDegree[static_cast<std::size_t>(target)];
+    }
+
+    int firstUnemitted = -1;
+
+    for (int local = 0; local < static_cast<int>(members.size()); ++local)
+    {
+      if (!emitted[static_cast<std::size_t>(local)])
+      {
+        firstUnemitted = local;
+        break;
+      }
+    }
+
+    if (firstUnemitted >= 0)
+    {
+      const int node = members[static_cast<std::size_t>(firstUnemitted)];
+      errors.push_back(MakeError(
+        GraphErrorCode::Cycle, node, -1, -1,
+        "node " + std::to_string(node) + " is on a feedback cycle that no delay breaks " +
+          "(a processor in the loop needs FeedbackBreakSamples() > 0)"));
+
+      // Keep the schedule complete so later validation stays safe; the graph
+      // is discarded anyway because errors is not empty.
+      for (int local = 0; local < static_cast<int>(members.size()); ++local)
+      {
+        if (!emitted[static_cast<std::size_t>(local)])
+          schedule.order.push_back(members[static_cast<std::size_t>(local)]);
+      }
+    }
+
+    schedule.components[static_cast<std::size_t>(component)] = {
+      begin, static_cast<int>(members.size()), cyclic};
+  }
+
+  assert(static_cast<int>(schedule.order.size()) == nodeCount);
+
+  for (int index = 0; index < nodeCount; ++index)
+    schedule.position[static_cast<std::size_t>(schedule.order[static_cast<std::size_t>(index)])] = index;
+
+  for (int component = 0; component < components.count; ++component)
+    for (const int node : components.nodes[static_cast<std::size_t>(component)])
+      schedule.componentOf[static_cast<std::size_t>(node)] = component;
+
+  return schedule;
 }
 } // namespace
 
@@ -87,6 +353,9 @@ public:
     int port = 0;       // Wire: source port.
     int external = -1;  // ExternalInput: index into mExternalInputs.
     int delayLine = -1; // PDC delay, -1 when aligned already.
+    bool inLoop = false;
+    // Wire into a delay-bearing node: index into feedbackCarries, else -1.
+    int feedbackCarry = -1;
   };
 
   struct Node
@@ -100,6 +369,12 @@ public:
     std::vector<AudioBlock*> outputPointers;
     int parameterOffset = 0;
     int pathLatency = 0; // Longest path from a graph input to this output.
+    // Per-sample views for cyclic components, refilled for every sample so
+    // Process never allocates.
+    std::vector<std::vector<Sample*>> inputBaseChannels;
+    std::vector<std::vector<Sample*>> inputSampleChannels;
+    std::vector<std::vector<Sample*>> outputSampleChannels;
+    std::vector<std::vector<int>> feedbackOut; // Per output port: carry ids.
   };
 
   struct ExternalInput
@@ -198,26 +473,16 @@ public:
     impl->description = graph;
     const int nodeCount = static_cast<int>(graph.nodes.size());
 
-    const std::vector<int> order = TopologicalOrder(graph);
-    assert(static_cast<int>(order.size()) == nodeCount);
+    // Instantiate processors by node id: the schedule needs their feedback
+    // declarations before it can order a graph that contains a cycle.
+    std::vector<std::unique_ptr<Processor>> processors(static_cast<std::size_t>(nodeCount));
 
-    std::vector<int> position(static_cast<std::size_t>(nodeCount), -1);
-
-    for (int index = 0; index < nodeCount; ++index)
-      position[static_cast<std::size_t>(order[static_cast<std::size_t>(index)])] = index;
-
-    // Instantiate processors in topological order.
-    impl->nodes.resize(static_cast<std::size_t>(nodeCount));
-
-    for (int pos = 0; pos < nodeCount; ++pos)
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
     {
-      const int nodeId = order[static_cast<std::size_t>(pos)];
       const NodeDesc& desc = graph.nodes[static_cast<std::size_t>(nodeId)];
-      Node& node = impl->nodes[static_cast<std::size_t>(pos)];
+      processors[static_cast<std::size_t>(nodeId)] = registry.Create(desc);
 
-      node.processor = registry.Create(desc);
-
-      if (!node.processor)
+      if (!processors[static_cast<std::size_t>(nodeId)])
       {
         errors.push_back(MakeError(GraphErrorCode::UnknownType, nodeId, -1, -1,
                                    "node " + std::to_string(nodeId) + ": unknown processor type '" +
@@ -229,15 +494,15 @@ public:
     for (int index = 0; index < static_cast<int>(graph.wires.size()); ++index)
     {
       const Wire& wire = graph.wires[static_cast<std::size_t>(index)];
-      const Node& from = impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(wire.fromNode)])];
-      const Node& to = impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(wire.toNode)])];
+      const Processor* from = processors[static_cast<std::size_t>(wire.fromNode)].get();
+      const Processor* to = processors[static_cast<std::size_t>(wire.toNode)].get();
 
       bool fromValid = false;
       bool toValid = false;
 
-      if (from.processor)
+      if (from)
       {
-        fromValid = wire.fromPort < from.processor->NumOutputPorts();
+        fromValid = wire.fromPort < from->NumOutputPorts();
 
         if (!fromValid)
         {
@@ -245,14 +510,14 @@ public:
                                      "wire " + std::to_string(index) + ": source port " +
                                        std::to_string(wire.fromPort) + " is out of range for node " +
                                        std::to_string(wire.fromNode) + " (" +
-                                       std::to_string(from.processor->NumOutputPorts()) +
+                                       std::to_string(from->NumOutputPorts()) +
                                        " output ports)"));
         }
       }
 
-      if (to.processor)
+      if (to)
       {
-        toValid = wire.toPort < to.processor->NumInputPorts();
+        toValid = wire.toPort < to->NumInputPorts();
 
         if (!toValid)
         {
@@ -260,15 +525,15 @@ public:
                                      "wire " + std::to_string(index) + ": target port " +
                                        std::to_string(wire.toPort) + " is out of range for node " +
                                        std::to_string(wire.toNode) + " (" +
-                                       std::to_string(to.processor->NumInputPorts()) +
+                                       std::to_string(to->NumInputPorts()) +
                                        " input ports)"));
         }
       }
 
-      if (from.processor && to.processor && fromValid && toValid)
+      if (from && to && fromValid && toValid)
       {
-        const ChannelLayout fromLayout = from.processor->OutputLayout(wire.fromPort);
-        const ChannelLayout toLayout = to.processor->InputLayout(wire.toPort);
+        const ChannelLayout fromLayout = from->OutputLayout(wire.fromPort);
+        const ChannelLayout toLayout = to->InputLayout(wire.toPort);
 
         if (fromLayout != toLayout)
         {
@@ -285,45 +550,46 @@ public:
     for (int index = 0; index < static_cast<int>(graph.inputs.size()); ++index)
     {
       const GraphEndpoint& endpoint = graph.inputs[static_cast<std::size_t>(index)];
-      const Node& node = impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(endpoint.node)])];
+      const Processor* node = processors[static_cast<std::size_t>(endpoint.node)].get();
 
-      if (node.processor && endpoint.port >= node.processor->NumInputPorts())
+      if (node && endpoint.port >= node->NumInputPorts())
       {
         errors.push_back(MakeError(GraphErrorCode::InvalidPort, endpoint.node, endpoint.port, -1,
                                    "graph input " + std::to_string(index) + ": port " +
                                      std::to_string(endpoint.port) + " is out of range for node " +
                                      std::to_string(endpoint.node) + " (" +
-                                     std::to_string(node.processor->NumInputPorts()) + " input ports)"));
+                                     std::to_string(node->NumInputPorts()) + " input ports)"));
       }
     }
 
     for (int index = 0; index < static_cast<int>(graph.outputs.size()); ++index)
     {
       const GraphEndpoint& endpoint = graph.outputs[static_cast<std::size_t>(index)];
-      const Node& node = impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(endpoint.node)])];
+      const Processor* node = processors[static_cast<std::size_t>(endpoint.node)].get();
 
-      if (node.processor && endpoint.port >= node.processor->NumOutputPorts())
+      if (node && endpoint.port >= node->NumOutputPorts())
       {
         errors.push_back(MakeError(GraphErrorCode::InvalidPort, endpoint.node, endpoint.port, -1,
                                    "graph output " + std::to_string(index) + ": port " +
                                      std::to_string(endpoint.port) + " is out of range for node " +
                                      std::to_string(endpoint.node) + " (" +
-                                     std::to_string(node.processor->NumOutputPorts()) + " output ports)"));
+                                     std::to_string(node->NumOutputPorts()) + " output ports)"));
       }
     }
 
     // Flatten the parameter namespace in node order so paths follow node ids.
     std::vector<double> initialValues;
+    std::vector<int> parameterOffsets(static_cast<std::size_t>(nodeCount), 0);
     int totalParameters = 0;
 
     for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
     {
-      Node& node = impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(nodeId)])];
+      const Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
 
-      if (!node.processor)
+      if (!node)
         continue; // Already reported as an unknown type.
 
-      const std::vector<ParameterDesc> descs = node.processor->GetParameterDescs();
+      const std::vector<ParameterDesc> descs = node->GetParameterDescs();
       const std::vector<double>& values = graph.nodes[static_cast<std::size_t>(nodeId)].parameters;
 
       if (static_cast<int>(values.size()) > static_cast<int>(descs.size()))
@@ -335,7 +601,7 @@ public:
         continue;
       }
 
-      node.parameterOffset = totalParameters;
+      parameterOffsets[static_cast<std::size_t>(nodeId)] = totalParameters;
 
       for (int index = 0; index < static_cast<int>(descs.size()); ++index)
       {
@@ -374,6 +640,36 @@ public:
     for (int index = 0; index < totalParameters; ++index)
       impl->parameterStore.Set(index, initialValues[static_cast<std::size_t>(index)]);
 
+    // Bind before scheduling: the schedule asks processors for their feedback
+    // delay, which can depend on parameter values. Prepare() binds again.
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+    {
+      if (processors[static_cast<std::size_t>(nodeId)])
+        processors[static_cast<std::size_t>(nodeId)]->SetParameterValues(
+          impl->parameterStore.Data(parameterOffsets[static_cast<std::size_t>(nodeId)]));
+    }
+
+    const Schedule schedule = BuildSchedule(graph, processors, errors);
+    const std::vector<int>& position = schedule.position;
+
+    impl->components.resize(schedule.components.size());
+
+    for (int component = 0; component < static_cast<int>(schedule.components.size()); ++component)
+    {
+      const Schedule::Component& source = schedule.components[static_cast<std::size_t>(component)];
+      impl->components[static_cast<std::size_t>(component)] = {source.begin, source.count,
+                                                              source.cyclic};
+    }
+
+    impl->nodes.resize(static_cast<std::size_t>(nodeCount));
+
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+    {
+      Node& node = impl->nodes[position[static_cast<std::size_t>(nodeId)]];
+      node.processor = std::move(processors[static_cast<std::size_t>(nodeId)]);
+      node.parameterOffset = parameterOffsets[static_cast<std::size_t>(nodeId)];
+    }
+
     // Per-node input sources: wires first, then the graph's external inputs.
     for (Node& node : impl->nodes)
       node.inputs.assign(static_cast<std::size_t>(node.processor->NumInputPorts()), InputSource{});
@@ -387,6 +683,34 @@ public:
       source.kind = InputSource::Kind::Wire;
       source.node = position[static_cast<std::size_t>(wire.fromNode)];
       source.port = wire.fromPort;
+
+      const int fromComponent = schedule.componentOf[static_cast<std::size_t>(wire.fromNode)];
+      const int toComponent = schedule.componentOf[static_cast<std::size_t>(wire.toNode)];
+
+      if (fromComponent != toComponent ||
+          !impl->components[static_cast<std::size_t>(toComponent)].cyclic)
+        continue;
+
+      // Inside a loop nothing is delay-compensated, and the edges into a
+      // delay-bearing node are feedback: they read the producer's previous
+      // sample through a one-sample carry.
+      source.inLoop = true;
+
+      Node& consumer =
+        impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(wire.toNode)])];
+
+      if (consumer.processor->FeedbackBreakSamples() <= 0)
+        continue;
+
+      source.feedbackCarry = static_cast<int>(impl->feedbackCarryChannels.size());
+      impl->feedbackCarryChannels.push_back(
+        ChannelCount(consumer.processor->InputLayout(wire.toPort)));
+
+      Node& producer =
+        impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(wire.fromNode)])];
+      producer.feedbackOut.resize(static_cast<std::size_t>(producer.processor->NumOutputPorts()));
+      producer.feedbackOut[static_cast<std::size_t>(wire.fromPort)].push_back(source.feedbackCarry);
+      ++impl->stats.feedbackWireCount;
     }
 
     impl->externalInputs.resize(graph.inputs.size());
@@ -444,6 +768,22 @@ public:
       int& end = lastUse[static_cast<std::size_t>(position[static_cast<std::size_t>(endpoint.node)])]
                         [static_cast<std::size_t>(endpoint.port)];
       end = std::max(end, nodeCount); // Read after every node has run.
+    }
+
+    // A cyclic component runs sample by sample, so every output inside it is
+    // live until the component ends: no buffer reuse within a loop.
+    for (const Component& component : impl->components)
+    {
+      if (!component.cyclic)
+        continue;
+
+      const int last = component.begin + component.count - 1;
+
+      for (int pos = component.begin; pos <= last; ++pos)
+      {
+        for (int& end : lastUse[static_cast<std::size_t>(pos)])
+          end = std::max(end, last);
+      }
     }
 
     // Greedy interval assignment: a buffer is reusable once its last reader has
@@ -535,7 +875,9 @@ public:
 
       for (const InputSource& source : node.inputs)
       {
-        if (source.kind == InputSource::Kind::Wire)
+        // A feedback edge is not a latency path: its producer runs later, and
+        // compensating a loop would change its length (and a comb's pitch).
+        if (source.kind == InputSource::Kind::Wire && source.feedbackCarry < 0)
           maxInputLatency = std::max(maxInputLatency, nodes[static_cast<std::size_t>(source.node)].pathLatency);
       }
 
@@ -544,7 +886,9 @@ public:
         InputSource& source = node.inputs[static_cast<std::size_t>(port)];
         source.delayLine = -1;
 
-        if (source.kind == InputSource::Kind::Silent)
+        // Never insert a delay inside a loop: even a forward edge of a cycle
+        // is part of the loop's length.
+        if (source.kind == InputSource::Kind::Silent || source.inLoop)
           continue;
 
         const int sourceLatency = source.kind == InputSource::Kind::Wire
@@ -666,7 +1010,35 @@ public:
         block.numChannels = ChannelCount(node.processor->OutputLayout(port));
         node.outputPointers[static_cast<std::size_t>(port)] = &block;
       }
+
+      // Per-sample views for cyclic components: the base pointers are kept
+      // separately because the block's channel pointer is replaced each
+      // sample with an offset view.
+      node.inputBaseChannels.resize(static_cast<std::size_t>(inPorts));
+      node.inputSampleChannels.resize(static_cast<std::size_t>(inPorts));
+
+      for (int port = 0; port < inPorts; ++port)
+      {
+        const std::size_t channels =
+          static_cast<std::size_t>(ChannelCount(node.processor->InputLayout(port)));
+        node.inputBaseChannels[static_cast<std::size_t>(port)].resize(channels);
+        node.inputSampleChannels[static_cast<std::size_t>(port)].resize(channels);
+      }
+
+      node.outputSampleChannels.resize(static_cast<std::size_t>(outPorts));
+
+      for (int port = 0; port < outPorts; ++port)
+        node.outputSampleChannels[static_cast<std::size_t>(port)].resize(
+          static_cast<std::size_t>(ChannelCount(node.processor->OutputLayout(port))));
     }
+
+    // Feedback carries: one sample per channel, kept across blocks so the
+    // feedback edge is a true z^-1.
+    feedbackCarries.resize(feedbackCarryChannels.size());
+
+    for (int carry = 0; carry < static_cast<int>(feedbackCarryChannels.size()); ++carry)
+      feedbackCarries[static_cast<std::size_t>(carry)].assign(
+        static_cast<std::size_t>(feedbackCarryChannels[static_cast<std::size_t>(carry)]), 0.0);
 
     stats.delayLineCount = static_cast<int>(delayLines.size());
     stats.delaySamples = 0;
@@ -688,6 +1060,9 @@ public:
 
     for (std::vector<Sample>& buffer : buffers)
       std::fill(buffer.begin(), buffer.end(), 0.0);
+
+    for (std::vector<Sample>& carry : feedbackCarries)
+      std::fill(carry.begin(), carry.end(), 0.0);
   }
 
   /** Copies the parent graph's parameter range into this graph's store. */
@@ -724,6 +1099,79 @@ public:
     }
   }
 
+  /** Points one node's input blocks at their sources for the whole chunk. */
+  void SetUpInputs(Node& node, int frames)
+  {
+    for (int port = 0; port < static_cast<int>(node.inputs.size()); ++port)
+    {
+      InputSource& source = node.inputs[static_cast<std::size_t>(port)];
+      AudioBlock& block = node.inputBlocks[static_cast<std::size_t>(port)];
+      std::vector<Sample*>& base = node.inputBaseChannels[static_cast<std::size_t>(port)];
+      block.numFrames = frames;
+
+      switch (source.kind)
+      {
+        case InputSource::Kind::Silent:
+          for (int channel = 0; channel < block.numChannels; ++channel)
+            base[static_cast<std::size_t>(channel)] = silenceChannels[static_cast<std::size_t>(channel)];
+          break;
+
+        case InputSource::Kind::Wire:
+        {
+          if (source.feedbackCarry >= 0)
+            break; // Read per sample from the carry.
+
+          AudioBlock& sourceBlock = nodes[static_cast<std::size_t>(source.node)]
+                                      .outputBlocks[static_cast<std::size_t>(source.port)];
+
+          if (source.delayLine >= 0)
+          {
+            DelayLine& line = delayLines[static_cast<std::size_t>(source.delayLine)];
+            AudioBlock scratch = line.ScratchBlock(frames);
+            line.ProcessInto(sourceBlock, scratch);
+
+            for (int channel = 0; channel < block.numChannels; ++channel)
+              base[static_cast<std::size_t>(channel)] = scratch.channels[channel];
+          }
+          else
+          {
+            for (int channel = 0; channel < block.numChannels; ++channel)
+              base[static_cast<std::size_t>(channel)] = sourceBlock.channels[channel];
+          }
+
+          break;
+        }
+
+        case InputSource::Kind::ExternalInput:
+        {
+          AudioBlock sourceBlock;
+          sourceBlock.channels = externalInputChannels[static_cast<std::size_t>(source.external)].data();
+          sourceBlock.numChannels = block.numChannels;
+          sourceBlock.numFrames = frames;
+
+          if (source.delayLine >= 0)
+          {
+            DelayLine& line = delayLines[static_cast<std::size_t>(source.delayLine)];
+            AudioBlock scratch = line.ScratchBlock(frames);
+            line.ProcessInto(sourceBlock, scratch);
+
+            for (int channel = 0; channel < block.numChannels; ++channel)
+              base[static_cast<std::size_t>(channel)] = scratch.channels[channel];
+          }
+          else
+          {
+            for (int channel = 0; channel < block.numChannels; ++channel)
+              base[static_cast<std::size_t>(channel)] = sourceBlock.channels[channel];
+          }
+
+          break;
+        }
+      }
+
+      block.channels = base.data();
+    }
+  }
+
   void ProcessChunk(int frames, int offset, AudioBlock* const* inputs, AudioBlock* const* outputs)
   {
     for (int index = 0; index < static_cast<int>(externalInputs.size()); ++index)
@@ -736,69 +1184,109 @@ public:
       }
     }
 
-    for (Node& node : nodes)
+    for (const Component& component : components)
     {
-      for (int port = 0; port < static_cast<int>(node.inputs.size()); ++port)
+      if (!component.cyclic)
       {
-        InputSource& source = node.inputs[static_cast<std::size_t>(port)];
-        AudioBlock& block = node.inputBlocks[static_cast<std::size_t>(port)];
-        block.numFrames = frames;
+        Node& node = nodes[static_cast<std::size_t>(component.begin)];
+        SetUpInputs(node, frames);
 
-        switch (source.kind)
+        for (AudioBlock& block : node.outputBlocks)
+          block.numFrames = frames;
+
+        node.processor->Process(ProcessContext{frames}, node.inputPointers.data(),
+                                node.outputPointers.data());
+        continue;
+      }
+
+      for (int pos = component.begin; pos < component.begin + component.count; ++pos)
+        SetUpInputs(nodes[static_cast<std::size_t>(pos)], frames);
+
+      // A loop is evaluated sample by sample: the breaker runs first, reads the
+      // producer's previous sample through its carry, and the rest of the
+      // component runs in dependency order on the current one.
+      for (int sample = 0; sample < frames; ++sample)
+      {
+        for (int pos = component.begin; pos < component.begin + component.count; ++pos)
         {
-          case InputSource::Kind::Silent:
-            block.channels = silenceChannels.data();
-            break;
+          Node& node = nodes[static_cast<std::size_t>(pos)];
 
-          case InputSource::Kind::Wire:
+          for (int port = 0; port < static_cast<int>(node.inputs.size()); ++port)
           {
-            const AudioBlock sourceBlock = nodes[static_cast<std::size_t>(source.node)]
-                                             .outputBlocks[static_cast<std::size_t>(source.port)];
+            AudioBlock& block = node.inputBlocks[static_cast<std::size_t>(port)];
+            std::vector<Sample*>& view = node.inputSampleChannels[static_cast<std::size_t>(port)];
 
-            if (source.delayLine >= 0)
+            if (node.inputs[static_cast<std::size_t>(port)].feedbackCarry >= 0)
             {
-              DelayLine& line = delayLines[static_cast<std::size_t>(source.delayLine)];
-              AudioBlock scratch = line.ScratchBlock(frames);
-              line.ProcessInto(sourceBlock, scratch);
-              block.channels = scratch.channels;
+              std::vector<Sample>& carry = feedbackCarries[static_cast<std::size_t>(
+                node.inputs[static_cast<std::size_t>(port)].feedbackCarry)];
+
+              for (int channel = 0; channel < block.numChannels; ++channel)
+                view[static_cast<std::size_t>(channel)] = &carry[static_cast<std::size_t>(channel)];
             }
             else
             {
-              block.channels = sourceBlock.channels;
+              const std::vector<Sample*>& base =
+                node.inputBaseChannels[static_cast<std::size_t>(port)];
+
+              for (int channel = 0; channel < block.numChannels; ++channel)
+                view[static_cast<std::size_t>(channel)] =
+                  base[static_cast<std::size_t>(channel)] + sample;
             }
 
-            break;
+            block.channels = view.data();
+            block.numFrames = 1;
           }
 
-          case InputSource::Kind::ExternalInput:
+          for (int port = 0; port < static_cast<int>(node.outputBlocks.size()); ++port)
           {
-            AudioBlock sourceBlock;
-            sourceBlock.channels = externalInputChannels[static_cast<std::size_t>(source.external)].data();
-            sourceBlock.numChannels = block.numChannels;
-            sourceBlock.numFrames = frames;
+            AudioBlock& block = node.outputBlocks[static_cast<std::size_t>(port)];
+            std::vector<Sample*>& view = node.outputSampleChannels[static_cast<std::size_t>(port)];
+            const std::vector<Sample*>& base =
+              bufferChannels[static_cast<std::size_t>(node.outputBuffers[static_cast<std::size_t>(port)])];
 
-            if (source.delayLine >= 0)
-            {
-              DelayLine& line = delayLines[static_cast<std::size_t>(source.delayLine)];
-              AudioBlock scratch = line.ScratchBlock(frames);
-              line.ProcessInto(sourceBlock, scratch);
-              block.channels = scratch.channels;
-            }
-            else
-            {
-              block.channels = sourceBlock.channels;
-            }
+            for (int channel = 0; channel < block.numChannels; ++channel)
+              view[static_cast<std::size_t>(channel)] = base[static_cast<std::size_t>(channel)] + sample;
 
-            break;
+            block.channels = view.data();
+            block.numFrames = 1;
+          }
+
+          node.processor->Process(ProcessContext{1}, node.inputPointers.data(),
+                                  node.outputPointers.data());
+
+          // Latch the produced sample for the feedback consumers.
+          for (int port = 0; port < static_cast<int>(node.feedbackOut.size()); ++port)
+          {
+            const std::vector<Sample*>& produced =
+              bufferChannels[static_cast<std::size_t>(node.outputBuffers[static_cast<std::size_t>(port)])];
+
+            for (const int carry : node.feedbackOut[static_cast<std::size_t>(port)])
+            {
+              std::vector<Sample>& target = feedbackCarries[static_cast<std::size_t>(carry)];
+
+              for (int channel = 0; channel < static_cast<int>(target.size()); ++channel)
+                target[static_cast<std::size_t>(channel)] =
+                  produced[static_cast<std::size_t>(channel)][sample];
+            }
           }
         }
       }
 
-      for (AudioBlock& block : node.outputBlocks)
-        block.numFrames = frames;
+      // The per-sample views replaced the block pointers; restore them so later
+      // components and the graph outputs read the whole block.
+      for (int pos = component.begin; pos < component.begin + component.count; ++pos)
+      {
+        Node& node = nodes[static_cast<std::size_t>(pos)];
 
-      const ProcessContext context{frames};
-      node.processor->Process(context, node.inputPointers.data(), node.outputPointers.data());
+        for (int port = 0; port < static_cast<int>(node.outputBlocks.size()); ++port)
+        {
+          AudioBlock& block = node.outputBlocks[static_cast<std::size_t>(port)];
+          block.channels =
+            bufferChannels[static_cast<std::size_t>(node.outputBuffers[static_cast<std::size_t>(port)])].data();
+          block.numFrames = frames;
+        }
+      }
     }
 
     for (int index = 0; index < static_cast<int>(externalOutputs.size()); ++index)
@@ -842,6 +1330,18 @@ public:
   std::vector<std::vector<Sample>> buffers;
   std::vector<std::vector<Sample*>> bufferChannels;
   std::vector<int> bufferChannelCounts;
+  /** One strongly connected component: a contiguous run of the node order. */
+  struct Component
+  {
+    int begin = 0;
+    int count = 0;
+    bool cyclic = false;
+  };
+
+  std::vector<Component> components;
+  // One-sample carries for feedback wires; one entry per channel.
+  std::vector<std::vector<Sample>> feedbackCarries;
+  std::vector<int> feedbackCarryChannels;
   std::vector<Sample> silence;
   std::vector<Sample*> silenceChannels;
   std::vector<std::vector<Sample*>> externalInputChannels;
@@ -1012,14 +1512,18 @@ GraphDesc RuntimeGraph::CaptureState() const
 CompileResult Compile(const GraphDesc& graph, const ProcessorRegistry& registry)
 {
   CompileResult result;
-  result.errors = ValidateGraph(graph);
+  // Cycles are allowed structurally; BuildSchedule checks that a delay breaks
+  // each one, which needs the processor instances.
+  result.errors = ValidateGraph(graph, CyclePolicy::Allow);
 
   if (!result.errors.empty())
     return result;
 
   std::unique_ptr<RuntimeGraph::Impl> impl = RuntimeGraph::Impl::Build(graph, registry, result.errors);
 
-  if (impl)
+  // Build can still add errors after it has produced an implementation (the
+  // feedback schedule), so check both.
+  if (impl && result.errors.empty())
     result.graph = std::unique_ptr<RuntimeGraph>(new RuntimeGraph(std::move(impl)));
 
   return result;

@@ -1,7 +1,7 @@
 # Processor contract
 
-**Status:** G1 update, 2026-12-16. The graph runner is implemented; DSP wrapping
-starts in G2.
+**Status:** G6 update, 2026-12-18. The graph runner supports feedback cycles;
+the standalone GraphLab is next.
 **Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
 
 ## Scope
@@ -19,16 +19,17 @@ handoff are proposed here but not implemented yet.
 - `galah/Processor.h` - port declarations, parameter declarations,
   `Prepare`/`Reset`, latency and the audio-thread `Process`.
 - `galah/Graph.h` - `NodeId`, `NodeDesc`, `Wire`, `GraphEndpoint`, `GraphDesc`,
-  `GraphError` and `ValidateGraph` (endpoints, port indices, duplicate inputs,
-  cycles).
+  `GraphError`, `CyclePolicy` and `ValidateGraph` (endpoints, port indices,
+  duplicate inputs, and cycles when the policy rejects them).
 - `galah/ProcessorRegistry.h` - type id to factory mapping used by `Compile`.
 - `galah/Chain.h` - linear chain description helper.
 - `galah/Mixer.h` - summing mixer with per-input gains, the stereo-to-mono
   downmix node (averaging, per decision 8) and the mono-to-stereo upmix.
 - `galah/Smoothing.h` - linear parameter ramp used to de-click changes.
 - `galah/RuntimeGraph.h` - `Compile` diagnostics and `RuntimeGraph`, which is
-  itself a `Processor`: DAG evaluation in topological order, liveness-based
-  buffer reuse, PDC delay lines and graph-level inputs/outputs.
+  itself a `Processor`: dependency-order evaluation (strongly connected
+  components run sample by sample), liveness-based buffer reuse, PDC delay
+  lines and graph-level inputs/outputs.
 - `tests/test_processor.cpp`, `tests/test_graph.cpp` and
   `tests/test_graph_runner.cpp` - a trivial gain processor, the validation
   cases and the runner tests with gain, delay, mixer and splitter processors.
@@ -98,8 +99,10 @@ port to input port), `GraphEndpoint` (one node port used as the graph's
 external boundary) and `GraphDesc` (nodes, wires, external inputs and external
 outputs). An external input is the only source of its node input port; external
 outputs may fan out. `ValidateGraph` rejects unknown endpoints, negative port
-indices, a second source for one input port, and cycles (Kahn's algorithm
-reports one node on a cycle).
+indices, a second source for one input port, and - under the default
+`CyclePolicy::Reject` - cycles (Kahn's algorithm reports one node on a cycle).
+`Compile` passes `CyclePolicy::Allow` and validates cycles against the
+processor types instead (see Feedback below).
 
 Implemented in G1:
 
@@ -120,6 +123,27 @@ audio thread lock-free - `BeginBlock()` on the audio side, `Publish()`/
 `Collect()` on the UI side, with replaced graphs freed only after the block
 that could still use them has finished.
 
+## Feedback
+
+Implemented in G6:
+
+- `Processor::FeedbackBreakSamples()` declares the shortest delay between any
+  input and any output for the current parameter values (0 by default). It is
+  a guarantee, not an estimate: a filter with state still has a direct path,
+  while `DelayProcessor` reports its current delay.
+- A cycle is valid when it contains a processor with a non-zero break. The
+  schedule groups nodes by strongly connected component (components in
+  topological order) and, inside a cyclic component, treats the edges into
+  delay-bearing nodes as feedback.
+- A feedback edge carries one sample: the producer's output is latched and
+  read by the consumer on the next sample (z^-1). A loop's period is therefore
+  the sum of its delays plus one sample per feedback edge.
+- A cycle with no delay-bearing processor is a `Cycle` error from `Compile`;
+  a delay whose parameter is zero does not count as a break.
+- Parameters are bound before scheduling so the break can depend on values.
+  The structure is decided at compile time; changing a delay later does not
+  reorder the graph.
+
 ## Latency compensation
 
 Implemented by `RuntimeGraph::Prepare`:
@@ -133,11 +157,16 @@ Implemented by `RuntimeGraph::Prepare`:
   the graph reports to its host.
 - A processor whose latency can change needs a new `Prepare`; the compiled
   topology stays valid and the delay lines are rebuilt.
+- Feedback edges are never delay-compensated and do not contribute to path
+  latency: a delay inside a loop would change its length (a comb's pitch).
+  External inputs to a loop node are still aligned to that node's longest
+  non-feedback path.
 
 ## Invalid input
 
-- Rejected at compile time: cycles, unknown processor types, port or channel
-  mismatches, wires or external endpoints into a node that does not exist.
+- Rejected at compile time: cycles that no delay breaks, unknown processor
+  types, port or channel mismatches, wires or external endpoints into a node
+  that does not exist.
 - Unconnected inputs are allowed and read as silence (documented and tested).
 - `ValidateGraph` covers structure; `Compile` adds type, port-range and
   channel-layout checks against the processor instances.
@@ -171,5 +200,5 @@ to a UI framework. The project stays on iPlug2 for now:
 
 ## Next
 
-G2: wrap the existing DSP (`IEffect`, the band splitter, the NAM/IR chain)
-behind the contract and add golden tests against current renders.
+G7: the standalone GraphLab - a live node-graph editor over `RuntimeGraph`,
+with reusable controls growing into `galahiplug` as they settle.

@@ -74,6 +74,17 @@ public:
   virtual int LatencySamples() const { return 0; }
 
   /**
+   * Shortest delay, in samples, between any input and any output for the
+   * current parameter values (0 when audio can pass through immediately).
+   * A non-zero value means the processor can break a feedback cycle.
+   *
+   * This must be a guarantee, not an estimate: every input-to-output path is
+   * delayed by at least this many samples. A filter with internal state does
+   * not qualify (it still has a direct path); a pure delay does.
+   */
+  virtual int FeedbackBreakSamples() const { return 0; }
+
+  /**
    * Audio thread. inputs and outputs hold NumInputPorts() and NumOutputPorts()
    * blocks in port order, each with context.numFrames frames.
    */

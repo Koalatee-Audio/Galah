@@ -17,6 +17,15 @@ std::vector<ParameterDesc> DelayProcessor::GetParameterDescs() const
            ParameterFlags::Stepped}};
 }
 
+int DelayProcessor::FeedbackBreakSamples() const
+{
+  if (mParameters == nullptr)
+    return 0;
+
+  return std::clamp(static_cast<int>(mParameters[0].load(std::memory_order_relaxed)), 0,
+                    mMaxDelay);
+}
+
 void DelayProcessor::Prepare(const ProcessSetup& setup)
 {
   assert(mParameters != nullptr && "DelayProcessor needs its parameter values");

@@ -33,6 +33,7 @@ public:
 
   void Prepare(const ProcessSetup& setup) override;
   int LatencySamples() const override { return mDelay; }
+  int FeedbackBreakSamples() const override;
   void Reset() override;
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override;
