@@ -187,10 +187,9 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     whole suite.
   - **2026-12-17:** Closed. The band path runs end to end from Galah processors;
     integration into Dropbear Loader is the product repository's step.
-- [ ] **G5 - Examples.** A standalone example app in `examples/` built on
+- [x] **G5 - Examples.** A standalone example app in `examples/` built on
   `galah` + `galahnam` (input -> NAM model -> IR -> output) with a minimal
-  iPlug2 editor. Pulls iPlug2 into this repository as a real dependency and
-  makes `galahiplug` depend on it.
+  iPlug2 editor. Pulls iPlug2 into this repository as a real dependency.
   - **2026-12-17 (partial):** iPlug2 added as `external/iPlug2` and NAM kept as
     `external/NeuralAmpModelerCore`; both then bumped ahead of the product's
     pins: iPlug2 to `master` (`2171bc7`, still no release past
@@ -210,7 +209,9 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     configured per plugin target by `iplug_add_plugin`, not by a bare library.
     The dependency arrives with the first real controls in G6.
 - [ ] **G6 - Extract galahiplug.** Move reusable controls out of the product
-  into `galahiplug`, driven by what the example needs.
+  into `galahiplug`, driven by what the example needs. `galahiplug` gains its
+  iPlug2 dependency here (iPlug2's targets are configured per plugin target,
+  not by a bare library).
 - [ ] **G7 - Pedal library and product wrapper.** `galahost` plus the first
   generated product.
 
