@@ -1,10 +1,12 @@
 # Galah platform plan
 
-**Status:** in progress (G0 and G1 done; G2 next).
+**Status:** in progress (G0-G5 done; G6 is now cyclic graph support, then the
+standalone GraphLab; the galahiplug extraction moved later on 2026-12-18).
 **Created:** 2026-12-16.
+**Updated:** 2026-12-18.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
-before G1. Each later phase depends on the previous one; G3+ also depends on
-the Dropbear Loader checkout.
+before G1. Each later phase depends on the previous one; the product phases
+also depend on the Dropbear Loader checkout.
 **Basis:** architecture discussion on 2026-12-16 about splitting Dropbear
 Loader's DSP and UI into reusable libraries.
 **Rules:** root `AGENTS.md` in this repository.
@@ -29,7 +31,8 @@ Dropbear Loader keeps shipping while its internals are replaced piece by piece.
 - **Wire** - a connection from one output port to one input port.
 - **Mixer** - a transformation that combines several inputs into one output
   with gain/pan/EQ and an explicit channel policy (mono/stereo downmix).
-- **Graph** - a directed acyclic set of transformations and wires; a graph is
+- **Graph** - a directed set of transformations and wires; cycles are
+  feedback loops, supported through delay-bearing nodes (G6). A graph is
   itself a transformation (composite).
 - **Description / runtime** - the editable graph model on the UI thread versus
   the compiled graph used by the audio thread.
@@ -51,6 +54,17 @@ Dropbear Loader keeps shipping while its internals are replaced piece by piece.
   the golden render; golden tests must be justified on their own terms.
 - **No product chain classes.** Galah exposes a NAM model processor and an IR
   processor; the product chains them to recreate its old `NamChain`.
+- **The GraphLab drives the UI toolkit.** Reusable controls are built for the
+  graph editor first and extracted into `galahiplug` as they settle.
+- **UI components are responsive.** Anything in `galahiplug` must scale with
+  the editor bounds and reflow under a responsive layout; fixed pixel sizes
+  only where the design demands them.
+- **Declare parameter domains honestly.** A processor type states a finite
+  range when it knows one (audible band, dB limits) and leaves it unbounded
+  only when it truly does not; the embedding app may narrow a domain further
+  for display or safety, but never silently widens it. This is separate from
+  the no-environment-defaults rule, which is about sample rate, format and
+  block size.
 
 ## Repository split
 
@@ -75,17 +89,23 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
    compiled graph swapped atomically to the audio thread, lock-free command
    handoff for edits.
 5. **Parameter model** - stable ids, smoothing, per-block updates, and a
-   flattened parameter namespace for UI and host exposure.
-6. **State model** - a versioned graph chunk: node type ids, parameters,
-   wires and layout. Composite graphs nest their children's state.
+   flattened parameter namespace for UI and host exposure. Parameters are
+   named in the description (`{id, value}` per node) and every value is
+   finite. `Compile` validates values against the type's declared domain and
+   rejects an out-of-range one with a diagnostic naming the node and the
+   parameter; the app may narrow the domain further, never widen it.
+6. **State model** - a versioned graph chunk: node type ids, named
+   parameters, wires and layout. Composite graphs nest their children's
+   state. The binary chunk is canonical; a JSON codec with the same version
+   serves the graph editor and debugging.
 7. **Composition and recursion** - a pedal is a subgraph; a product is a
    bigger subgraph.
-8. **Invalid input** - cycles, unconnected ports and channel mismatches are
-   rejected at compile time with a diagnosable error.
+8. **Invalid input** - cycles that no delay can break (G6 settles the rule),
+   unconnected ports and channel mismatches are rejected at compile time
+   with a diagnosable error.
 
 ## Non-goals (v1)
 
-- No feedback loops (a delay node can implement one later).
 - No control-rate/CV modulation graph.
 - No plugin-host integration in `galah` (that is `galahost`).
 - No UI, drawing or geometry in `galah`.
@@ -207,13 +227,45 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     so the shim was removed.
   - **2026-12-17:** `galahiplug` does not link iPlug2 yet: iPlug2's targets are
     configured per plugin target by `iplug_add_plugin`, not by a bare library.
-    The dependency arrives with the first real controls in G6.
-- [ ] **G6 - Extract galahiplug.** Move reusable controls out of the product
-  into `galahiplug`, driven by what the example needs. `galahiplug` gains its
-  iPlug2 dependency here (iPlug2's targets are configured per plugin target,
-  not by a bare library).
-- [ ] **G7 - Pedal library and product wrapper.** `galahost` plus the first
-  generated product.
+    The dependency arrives with the first real controls in G7.
+- [ ] **G6 - Cyclic graphs (feedback).** Allow feedback loops in a graph: a
+  cycle is valid only when it contains a node that breaks it at block
+  boundaries (a delay), and the runner schedules the graph accordingly.
+  - Scope: the `ValidateGraph`/`Compile` rule, `RuntimeGraph` scheduling and
+    buffer liveness with cycles, a way for a `Processor` to declare that it
+    breaks feedback, a PDC policy inside loops, and tests (comb filter,
+    allpass, FDN reverb, a cycle without a delay rejected, a nested composite
+    with a cycle). A revision of `docs/design/processor-contract.md` is
+    required - it still records cycles as rejected at compile time.
+  - This reverses the v1 non-goal "No feedback loops" (2026-12-18).
+  - Design to settle at phase start: block-quantized feedback (the delay
+    costs at least one block) versus sample-accurate scheduling within a
+    block; how a node declares it breaks feedback; how latency compensation
+    treats a loop without shortening the feedback path.
+- [ ] **G7 - Standalone GraphLab.** A standalone-only example app for
+  designing and prototyping processor graphs live: add/remove/rewire nodes,
+  edit each node's parameters, and hear the result while playing.
+  - The node-graph canvas and inspector talk to `RuntimeGraph` directly
+    (UI-only bindings, no host parameters), so iPlug2's fixed parameter count
+    stops mattering.
+  - Live edits: debounce structural changes, transfer parameter values by
+    path into the rebuilt graph, and swap through `GraphHandoff`; a short
+    crossfade at the swap hides the click and the dropped tail.
+  - Reusable controls built for the editor go straight into `galahiplug` as
+    they settle; the library gains its iPlug2 dependency here.
+  - UI components must scale with the editor bounds and work in a
+    responsive layout, not only at a fixed pixel size.
+  - Stable node identity (an id that survives insert/remove/reorder) is part
+    of this phase: the editor bindings and value transfer need it.
+  - Acceptance: design a reverb pedal from an empty graph in the app, hear
+    edits while playing, save and reload the graph, and no audio-thread
+    allocation occurs.
+- [ ] **G8 - Extract galahiplug.** (Was G6.) Move the remaining reusable
+  controls out of the product into `galahiplug`, driven by what the product
+  and the GraphLab need. iPlug2's targets are configured per plugin target,
+  not by a bare library, so the consuming target supplies the backend.
+- [ ] **G9 - Pedal library and product wrapper.** (Was G7.) `galahost` plus
+  the first generated product.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
@@ -226,10 +278,18 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 - Does `galahiplug` stay a second target in this repository or become its own
   repository once it has a second consumer? (Current default: same repo.)
 - Sample-accurate automation or per-block parameter updates only?
+- Feedback scheduling: block-quantized (a delay breaks the loop once per
+  block) or sample-accurate within a block?
+- How does a node declare that it breaks a feedback cycle, and how does PDC
+  treat a loop without shortening the feedback path?
+- Stable node identity: a new `GraphDesc` field (state format v2 plus a
+  migration) or an editor-side map?
 
 ## Risks
 
 - PDC across parallel paths, resampling latency and per-band split alignment.
+- Feedback loops interact with PDC and buffer liveness: a wrong schedule
+  order adds an extra block of latency or leaves a cycle silent.
 - True-stereo IR handling and the stereo/mono channel policy.
 - Real-time-safety regressions when generalizing the current hand-written path.
 - Migrating state from DBLR v3 without reinterpreting old chunks.
@@ -242,6 +302,8 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
   chain, including a parallel path with different latencies.
 - Dropbear Loader can switch one FX chain to the library without a state or
   behaviour change, and can switch back by reverting one dependency version.
+- GraphLab designs a feedback reverb from an empty graph and runs it live;
+  Galah's cycle tests pass in Release and under ASan.
 
 ## Verification
 
@@ -264,3 +326,5 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-17 | ASan preset | Done | `windows-x64-asan` configure preset and `asan` build/test presets; runtime DLL copied next to the tests |
 | 2026-12-17 | G4 | Done | Band path assembled from Galah processors and tested; composite parameter nesting; lock-free `GraphHandoff`; smoothing, parameter flags, stereo gain/upmix |
 | 2026-12-17 | Plan reordered | Done | Examples seed first (standalone app), then UI extraction, then the product wrapper; iPlug2 becomes a real dependency in G5 |
+| 2026-12-18 | Plan reordered | Done | Cyclic graph support (G6) and the standalone GraphLab (G7) come first; galahiplug extraction moved to G8; feedback loops moved from non-goal to in scope; UI components must be responsive |
+| 2026-12-18 | State and parameter format | Decided | Named parameters in `NodeDesc`; binary graph chunk v2 (v1 rejected with a clear error - blank slate); JSON codec with the same version (nlohmann/json, MIT) for the GraphLab; finite values only; `Compile` hard-errors on a value outside its declared domain with a diagnostic naming the node and parameter; finite domains where a type knows them, and the app may narrow further |
