@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,8 +22,8 @@
 
 namespace
 {
-constexpr float kPanelGap = 8.f;
-constexpr float kSectionTitleHeight = 26.f;
+constexpr float kScrollbarWidth = 12.f;
+constexpr float kRowPadding = 14.f;
 
 /** A few real Galah processors so the graph canvas has something to show. */
 galah::ProcessorRegistry MakeDemoRegistry()
@@ -45,6 +46,15 @@ const std::vector<galah::iplug::NodeTypeSource>& DemoTypes()
   return types;
 }
 
+/** The shared dark theme with the font roles this gallery demonstrates. */
+galah::iplug::Theme MakeGalleryTheme()
+{
+  galah::iplug::Theme theme = galah::iplug::DefaultDarkTheme();
+  theme.fontBody = "IBMPlexSans";
+  theme.fontDisplay = "SpaceGrotesk";
+  return theme;
+}
+
 ::iplug::igraphics::IVStyle MakeButtonStyle(const galah::iplug::Theme& theme)
 {
   return ::iplug::igraphics::DEFAULT_STYLE.WithShowValue(false)
@@ -59,27 +69,252 @@ const std::vector<galah::iplug::NodeTypeSource>& DemoTypes()
     .WithDrawFrame(true);
 }
 
-/** The shared dark theme with the font roles this gallery demonstrates. */
-galah::iplug::Theme MakeGalleryTheme()
+/** Draws as many word-wrapped lines of a single text style as fit. */
+void DrawWrappedText(::iplug::igraphics::IGraphics& g,
+                     const ::iplug::igraphics::IText& text, const char* str,
+                     const ::iplug::igraphics::IRECT& bounds, float lineHeight)
 {
-  galah::iplug::Theme theme = galah::iplug::DefaultDarkTheme();
-  theme.fontBody = "IBMPlexSans";
-  theme.fontDisplay = "SpaceGrotesk";
-  return theme;
+  if (str == nullptr)
+    return;
+
+  const auto measure = [&](const std::string& value)
+  {
+    ::iplug::igraphics::IRECT measured;
+    g.MeasureText(text, value.c_str(), measured);
+    return measured.W();
+  };
+
+  std::string line;
+  std::string word;
+  std::istringstream stream(str);
+  float y = bounds.T;
+
+  const auto flush = [&]()
+  {
+    if (!line.empty() && y + lineHeight <= bounds.B + 0.5f)
+      g.DrawText(text, line.c_str(),
+                 ::iplug::igraphics::IRECT(bounds.L, y, bounds.R, y + lineHeight));
+
+    y += lineHeight;
+    line.clear();
+  };
+
+  while (stream >> word)
+  {
+    const std::string trial = line.empty() ? word : line + " " + word;
+
+    if (line.empty() || measure(trial) <= bounds.W())
+      line = trial;
+    else
+    {
+      flush();
+      line = word;
+    }
+  }
+
+  flush();
 }
 
-/** Attaches a panel with a title and returns the rect left for its content. */
-::iplug::igraphics::IRECT AttachSection(::iplug::igraphics::IGraphics* pGraphics,
-                                       const ::iplug::igraphics::IRECT& area, const char* title,
-                                       const galah::iplug::Theme& theme)
+/**
+ * Scrollable list of component rows. The row text is drawn by the viewport
+ * itself; the example controls are children added at document coordinates and
+ * translated by the scroll offset. A partially scrolled row still draws
+ * (clipped by the container), but its mouse target is intersected with the
+ * viewport: hit testing does not honor the drawing clip on its own.
+ */
+class GalleryViewport final : public ::iplug::igraphics::IContainerBase
 {
-  pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(area, theme));
-  pGraphics->AttachControl(new ::iplug::igraphics::ITextControl(
-    area.GetFromTop(kSectionTitleHeight).GetPadded(-12.f, 0.f, -12.f, 0.f), title,
-    ::iplug::igraphics::IText(theme.textNormal, ::iplug::igraphics::EAlign::Near, theme.text)
-      .WithFont(theme.fontBody)));
-  return area.GetReducedFromTop(kSectionTitleHeight).GetPadded(-12.f);
-}
+public:
+  GalleryViewport(const ::iplug::igraphics::IRECT& bounds, const galah::iplug::Theme& theme)
+  : ::iplug::igraphics::IContainerBase(bounds)
+  , mTheme(theme)
+  {
+  }
+
+  void SetContentHeight(float height) { mContentHeight = height; }
+
+  void ScrollTo(float offset)
+  {
+    mScrollY = std::clamp(offset, 0.f, MaxScroll());
+    ApplyScroll();
+  }
+
+  void AddText(std::string name, std::string description,
+               const ::iplug::igraphics::IRECT& documentBounds)
+  {
+    mTexts.push_back({std::move(name), std::move(description), documentBounds});
+  }
+
+  void AddChild(::iplug::igraphics::IControl* pControl,
+                const ::iplug::igraphics::IRECT& documentBounds)
+  {
+    AddChildControl(pControl);
+    mChildRows.push_back({pControl, documentBounds});
+    ApplyScroll();
+  }
+
+  void Draw(::iplug::igraphics::IGraphics& g) override
+  {
+    g.FillRect(mTheme.background, mRECT);
+
+    for (const TextRow& row : mTexts)
+    {
+      const ::iplug::igraphics::IRECT bounds =
+        row.bounds.GetTranslated(mRECT.L, mRECT.T - mScrollY);
+
+      if (bounds.B < mRECT.T || bounds.T > mRECT.B)
+        continue;
+
+      const ::iplug::igraphics::IText nameText =
+        ::iplug::igraphics::IText(mTheme.textLarge, ::iplug::igraphics::EAlign::Near, mTheme.text)
+          .WithFont(mTheme.fontDisplay);
+      const ::iplug::igraphics::IRECT nameBounds(bounds.L, bounds.T + 6.f, bounds.R,
+                                                 bounds.T + 32.f);
+      g.DrawText(nameText,
+                 galah::iplug::FitText(g, row.name.c_str(), nameText, nameBounds.W()).Get(),
+                 nameBounds);
+      DrawWrappedText(g,
+                      ::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Near,
+                                                mTheme.dimText)
+                        .WithFont(mTheme.fontBody),
+                      row.description.c_str(),
+                      ::iplug::igraphics::IRECT(bounds.L, bounds.T + 36.f, bounds.R,
+                                                bounds.B - 8.f),
+                      18.f);
+      g.DrawLine(mTheme.panelBorder, bounds.L, bounds.B, bounds.R, bounds.B, nullptr, 1.f);
+    }
+
+    DrawScrollbar(g);
+  }
+
+  void OnMouseWheel(float, float, const ::iplug::igraphics::IMouseMod&, float d) override
+  {
+    ScrollBy(-d * 60.f);
+  }
+
+  void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
+  {
+    const ::iplug::igraphics::IRECT track = TrackRect();
+    const ::iplug::igraphics::IRECT thumb = ThumbRect();
+
+    if (!mod.L || !track.Contains(x, y))
+      return;
+
+    if (thumb.Contains(x, y))
+      mDragOffset = y - thumb.T;
+    else
+      mDragOffset = thumb.H() * 0.5f;
+
+    mDragging = true;
+    ScrollToThumb(y - mDragOffset);
+  }
+
+  void OnMouseDrag(float, float y, float, float, const ::iplug::igraphics::IMouseMod&) override
+  {
+    if (mDragging)
+      ScrollToThumb(y - mDragOffset);
+  }
+
+  void OnMouseUp(float, float, const ::iplug::igraphics::IMouseMod&) override
+  {
+    mDragging = false;
+  }
+
+private:
+  struct TextRow
+  {
+    std::string name;
+    std::string description;
+    ::iplug::igraphics::IRECT bounds;
+  };
+
+  struct ChildRow
+  {
+    ::iplug::igraphics::IControl* pControl;
+    ::iplug::igraphics::IRECT documentBounds;
+  };
+
+  float MaxScroll() const { return std::max(0.f, mContentHeight - mRECT.H()); }
+
+  void ScrollBy(float delta)
+  {
+    mScrollY = std::clamp(mScrollY + delta, 0.f, MaxScroll());
+    ApplyScroll();
+  }
+
+  void ApplyScroll()
+  {
+    mScrollY = std::clamp(mScrollY, 0.f, MaxScroll());
+
+    for (ChildRow& row : mChildRows)
+    {
+      const ::iplug::igraphics::IRECT visible =
+        row.documentBounds.GetTranslated(mRECT.L, mRECT.T - mScrollY);
+
+      if (visible.B <= mRECT.T || visible.T >= mRECT.B)
+      {
+        row.pControl->Hide(true);
+        continue;
+      }
+
+      // Draw at the true position (the container clips the drawing), but let
+      // only the visible part receive the mouse: hit testing does not honor
+      // the drawing clip.
+      row.pControl->Hide(false);
+      row.pControl->SetRECT(visible);
+      row.pControl->SetTargetRECT(visible.Intersect(mRECT));
+      row.pControl->SetDirty(false);
+    }
+
+    SetDirty(false);
+  }
+
+  ::iplug::igraphics::IRECT TrackRect() const
+  {
+    return mRECT.GetFromRight(kScrollbarWidth).GetPadded(-2.f, 4.f, -2.f, 4.f);
+  }
+
+  ::iplug::igraphics::IRECT ThumbRect() const
+  {
+    const ::iplug::igraphics::IRECT track = TrackRect();
+    const float maxScroll = MaxScroll();
+
+    if (maxScroll <= 0.f || mContentHeight <= 0.f)
+      return ::iplug::igraphics::IRECT();
+
+    const float thumbHeight = std::max(30.f, track.H() * mRECT.H() / mContentHeight);
+    const float position = (track.H() - thumbHeight) * (mScrollY / maxScroll);
+    return ::iplug::igraphics::IRECT(track.L, track.T + position, track.R,
+                                     track.T + position + thumbHeight);
+  }
+
+  void ScrollToThumb(float thumbTop)
+  {
+    const ::iplug::igraphics::IRECT track = TrackRect();
+    const float thumbHeight = ThumbRect().H();
+    const float span = std::max(1.f, track.H() - thumbHeight);
+    mScrollY = std::clamp((thumbTop - track.T) / span, 0.f, 1.f) * MaxScroll();
+    ApplyScroll();
+  }
+
+  void DrawScrollbar(::iplug::igraphics::IGraphics& g)
+  {
+    if (MaxScroll() <= 0.f)
+      return;
+
+    const ::iplug::igraphics::IRECT track = TrackRect();
+    g.FillRoundRect(mTheme.nodeFill, track, 3.f);
+    g.FillRoundRect(mTheme.dimText, ThumbRect(), 3.f);
+  }
+
+  const galah::iplug::Theme& mTheme;
+  std::vector<TextRow> mTexts;
+  std::vector<ChildRow> mChildRows;
+  float mContentHeight = 0.f;
+  float mScrollY = 0.f;
+  float mDragOffset = 0.f;
+  bool mDragging = false;
+};
 
 /** Every theme color as a labeled swatch, plus the typography scale. */
 class PaletteControl final : public ::iplug::igraphics::IControl
@@ -93,7 +328,7 @@ public:
   }
 
   /** Height the swatch grid and type samples need, so the owner can size the
-   *  panel from the current theme values instead of a hard-coded number. */
+   *  row from the current theme values instead of a hard-coded number. */
   static float PreferredHeight(const galah::iplug::Theme& theme)
   {
     return static_cast<float>(kSwatchCount / kColumns) * kCellHeight + 8.f +
@@ -506,43 +741,62 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                            IText(theme.textSmall, EAlign::Far, theme.dimText)
                                              .WithFont(theme.fontBody)));
 
-  const float columnWidth = body.W() * 0.5f - kPanelGap * 0.5f;
-  IRECT left = body.GetFromLeft(columnWidth);
-  IRECT right = body.GetReducedFromLeft(columnWidth + kPanelGap);
+  const float textWidth = std::clamp(body.W() * 0.42f, 280.f, 680.f);
+  // Document coordinates are relative to the viewport's top-left corner.
+  const float exampleLeft = textWidth + kRowPadding;
+  const float exampleRight = body.W() - kScrollbarWidth - kRowPadding;
 
-  const float paletteHeight =
-    PaletteControl::PreferredHeight(theme) + kSectionTitleHeight + 24.f + 8.f;
-  const IRECT paletteArea = left.GetFromTop(paletteHeight);
-  left = left.GetReducedFromTop(paletteHeight + kPanelGap);
-  const IRECT textArea = left.GetFromTop(190.f);
-  left = left.GetReducedFromTop(190.f + kPanelGap);
-  const IRECT fieldsArea = left.GetFromTop(198.f);
-  left = left.GetReducedFromTop(198.f + kPanelGap);
-  const IRECT buttonsArea = left;
+  auto* pViewport = new GalleryViewport(body, theme);
+  pGraphics->AttachControl(pViewport);
 
-  const IRECT knobsArea = right.GetFromTop(146.f);
-  right = right.GetReducedFromTop(146.f + kPanelGap);
-  const IRECT tabsArea = right.GetFromTop(190.f);
-  right = right.GetReducedFromTop(190.f + kPanelGap);
-  const IRECT modalArea = right.GetFromTop(96.f);
-  right = right.GetReducedFromTop(96.f + kPanelGap);
-  const IRECT canvasArea = right;
+  // Row heights are explicit per component; the text column wraps to fit.
+  const float themeRowHeight = PaletteControl::PreferredHeight(theme) + 24.f;
+  const float rowsHeight = themeRowHeight + 150.f + 180.f + 90.f + 90.f + 90.f + 70.f + 130.f +
+                           140.f + 120.f + 80.f + 80.f + 90.f + 300.f;
+  pViewport->SetContentHeight(rowsHeight);
+
+  float y = 0.f;
+
+  const auto nextRow = [&](float height, const char* name, const char* description) -> IRECT
+  {
+    const IRECT document(0.f, y, body.W(), y + height);
+    pViewport->AddText(
+      name, description,
+      IRECT(document.L + kRowPadding, document.T, document.L + textWidth, document.B));
+    y += height;
+    return IRECT(exampleLeft, document.T + 10.f, exampleRight, document.B - 10.f);
+  };
 
   // Theme palette and typography.
   {
-    const IRECT content = AttachSection(pGraphics, paletteArea, "Theme", theme);
-    pGraphics->AttachControl(new PaletteControl(content, theme));
+    const IRECT area = nextRow(
+      themeRowHeight, "galah::iplug::Theme",
+      "The shared style for every Galah control. Colors: background, backdrop, panel, "
+      "panelBorder, header, text, dimText, accent, danger, inputFill, inputText, nodeFill, "
+      "nodeHeader, nodeBorder, wire, selection. Type scale: textSmall, textNormal, textLarge, "
+      "textTitle. Font roles: fontBody, fontDisplay - load them with IGraphics::LoadFont "
+      "before use.");
+    pViewport->AddChild(new PaletteControl(area, theme), area);
   }
 
   // Draw and text helpers.
   {
-    const IRECT content = AttachSection(pGraphics, textArea, "Draw & text helpers", theme);
-    pGraphics->AttachControl(new TextHelpersControl(content, theme));
+    const IRECT area = nextRow(
+      150.f, "Text and draw helpers",
+      "FitText(g, value, text, maxWidth) ellipsizes text to fit; Utf8PrefixBytes(text, "
+      "maxBytes) keeps the longest valid prefix; FramedButtonRect(bounds, thickness) insets a "
+      "1 px frame so it lands on the nominal rect; InsetTextEntryRect(bounds, xInset, yInset) "
+      "keeps an entry inside its field; WithTextEntryColors(text, theme) styles the entry.");
+    pViewport->AddChild(new TextHelpersControl(area, theme), area);
   }
 
   // Parameter fields: continuous, stepped enum, unit, display scale, unbounded.
   {
-    const IRECT content = AttachSection(pGraphics, fieldsArea, "Parameter fields", theme);
+    const IRECT area = nextRow(
+      180.f, "galah::iplug::ParameterField",
+      "(ParameterDesc desc, const Theme& theme). Draw(g, bounds); ValueBounds(bounds); "
+      "OpenEditor(IControl& owner, bounds) opens a text entry or an enum menu; "
+      "CompleteText(str) and CompleteMenu(menu) handle the result; OnChange callback.");
     std::vector<galah::ParameterDesc> descs;
 
     galah::ParameterDesc gain;
@@ -587,65 +841,99 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     drive.defaultValue = 1.0;
     descs.push_back(drive);
 
-    pGraphics->AttachControl(new FieldInspectorControl(content, theme, std::move(descs)));
+    pViewport->AddChild(new FieldInspectorControl(area, theme, std::move(descs)), area);
   }
 
-  // Button family: action, flag toggle and mode toggle, side by side.
+  // Action button.
   {
-    const IRECT content = AttachSection(pGraphics, buttonsArea, "Buttons", theme);
-    const IText buttonText =
-      IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody);
-    const IText iconText =
-      IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody);
+    const IRECT area = nextRow(
+      90.f, "galah::iplug::ActionButtonControl",
+      "(bounds, action, label, theme, color, textStyle, ellipsize = true, corners = All). A "
+      "flat action button; corners can square the inner sides when buttons are joined into a "
+      "strip.");
+    const IRECT buttonRect = area.GetFromTop(34.f).GetFromLeft(std::min(220.f, area.W()));
+    pViewport->AddChild(
+      new galah::iplug::ActionButtonControl(
+        buttonRect, [this](IControl*) { mModalStack.Open(mModal); }, "action", theme,
+        theme.accent,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
+      buttonRect);
+  }
 
-    const float height = std::min(34.f, content.H());
-    const float width = (content.W() - 2.f * 6.f) / 3.f;
-    const IRECT actionRect(content.L, content.T, content.L + width, content.T + height);
-    const IRECT flagRect(actionRect.R + 6.f, content.T, actionRect.R + 6.f + width,
-                         content.T + height);
-    const IRECT modeRect(flagRect.R + 6.f, content.T, flagRect.R + 6.f + width,
-                         content.T + height);
+  // Flag button.
+  {
+    const IRECT area = nextRow(
+      90.f, "galah::iplug::FlagButtonControl",
+      "(bounds, paramIdx, label, theme, onColor, offColor, textStyle). Parameter-bound toggle "
+      "drawn as a filled rounded flag; kNoParameter makes it toggle itself.");
+    const IRECT buttonRect = area.GetFromTop(34.f).GetFromLeft(std::min(220.f, area.W()));
+    pViewport->AddChild(
+      new galah::iplug::FlagButtonControl(
+        buttonRect, kNoParameter, "flag", theme, theme.accent, theme.nodeFill,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
+      buttonRect);
+  }
 
-    pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
-      actionRect, [this](IControl*) { mModalStack.Open(mModal); }, "action", theme,
-      theme.accent, buttonText));
-    pGraphics->AttachControl(new galah::iplug::FlagButtonControl(
-      flagRect, kNoParameter, "flag", theme, theme.accent, theme.nodeFill, buttonText));
-    pGraphics->AttachControl(new galah::iplug::ModeToggleControl(
-      modeRect, kNoParameter, "M", "S", "MONO", "STEREO", theme, theme.accent, theme.nodeFill,
-      buttonText, iconText));
+  // Mode toggle.
+  {
+    const IRECT area = nextRow(
+      90.f, "galah::iplug::ModeToggleControl",
+      "(bounds, paramIdx, offIcon, onIcon, offLabel, onLabel, theme, onColor, offColor, "
+      "textStyle, iconStyle). A toggle where the icon and the label both switch with the "
+      "state.");
+    const IRECT buttonRect = area.GetFromTop(34.f).GetFromLeft(std::min(220.f, area.W()));
+    pViewport->AddChild(
+      new galah::iplug::ModeToggleControl(
+        buttonRect, kNoParameter, "M", "S", "MONO", "STEREO", theme, theme.accent,
+        theme.nodeFill,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody),
+        IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody)),
+      buttonRect);
+  }
 
-    // Icon-font rows: the same glyphs the kit exposes as constants.
-    IRECT iconRow(content.L, content.T + 40.f, content.R, content.T + 58.f);
-    const auto attachIcons = [&](const std::vector<const char*>& icons, const char* font,
-                                 const IColor& color)
+  // Icon fonts.
+  {
+    const IRECT area = nextRow(
+      70.f, "Icon fonts (kRemixIconFont, kFontaudioFont)",
+      "Every glyph of both fonts is exposed as a constant (IconsRemix.h, "
+      "IconsFontaudio.h); load the TTFs with IGraphics::LoadFont before drawing them.");
+
+    IRECT iconRow = area.GetFromTop(24.f);
+    const auto addIcons = [&](const std::vector<const char*>& icons, const char* font,
+                             const IColor& color)
     {
       constexpr float kIconWidth = 24.f;
 
       for (const char* icon : icons)
       {
-        pGraphics->AttachControl(new ITextControl(
-          iconRow.GetFromLeft(kIconWidth), icon,
-          IText(theme.textNormal, EAlign::Center, color).WithFont(font)));
+        const IRECT iconRect = iconRow.GetFromLeft(kIconWidth);
+        pViewport->AddChild(
+          new ITextControl(iconRect, icon,
+                           IText(theme.textNormal, EAlign::Center, color).WithFont(font)),
+          iconRect);
         iconRow = iconRow.GetReducedFromLeft(kIconWidth + 2.f);
       }
 
       iconRow = iconRow.GetReducedFromLeft(10.f);
     };
 
-    attachIcons({galah::iplug::kIconRiSettings3Line, galah::iplug::kIconRiPencilLine,
-                 galah::iplug::kIconRiDeleteBinLine, galah::iplug::kIconRiFolderAddLine,
-                 galah::iplug::kIconRiMagicLine},
-                galah::iplug::kRemixIconFont, theme.text);
-    attachIcons({galah::iplug::kIconFauCaretLeft, galah::iplug::kIconFauCaretRight,
-                 galah::iplug::kIconFauPlay, galah::iplug::kIconFauPowerswitch,
-                 galah::iplug::kIconFauWaveform},
-                galah::iplug::kFontaudioFont, theme.dimText);
+    addIcons({galah::iplug::kIconRiSettings3Line, galah::iplug::kIconRiPencilLine,
+              galah::iplug::kIconRiDeleteBinLine, galah::iplug::kIconRiFolderAddLine,
+              galah::iplug::kIconRiMagicLine},
+             galah::iplug::kRemixIconFont, theme.text);
+    addIcons({galah::iplug::kIconFauCaretLeft, galah::iplug::kIconFauCaretRight,
+              galah::iplug::kIconFauPlay, galah::iplug::kIconFauPowerswitch,
+              galah::iplug::kIconFauWaveform},
+             galah::iplug::kFontaudioFont, theme.dimText);
   }
 
-  // Dial knobs bound to real parameters, with a live gain meter beside them.
+  // Dial knob.
   {
-    const IRECT content = AttachSection(pGraphics, knobsArea, "Knobs and meter", theme);
+    const IRECT area = nextRow(
+      130.f, "galah::iplug::DialKnobControl",
+      "(bounds, paramIdx, theme, label = \"\", style = DEFAULT_STYLE, valueIsEditable = "
+      "false, valueInWidget = false, direction = Vertical). Outline knob face with a dot "
+      "pointer; an action-based overload takes an IActionFunction instead of a parameter.");
     const IVStyle knobStyle = DEFAULT_STYLE.WithShowLabel(true)
                                 .WithShowValue(true)
                                 .WithLabelText(IText(theme.textSmall, EAlign::Center,
@@ -655,29 +943,39 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                                      theme.text)
                                                  .WithFont(theme.fontBody))
                                 .WithColor(kX1, theme.wire);
-    const IVStyle meterStyle = DEFAULT_STYLE.WithShowValue(false).WithLabelText(
-      IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody));
 
-    mMeter = new galah::iplug::GainMeterControl(content.GetFromRight(78.f), "OUT", meterStyle,
-                                               theme);
-    pGraphics->AttachControl(mMeter);
-
-    const IRECT knobArea = content.GetReducedFromRight(88.f);
-    const float width = knobArea.W() / 3.f;
-    const IRECT knobGain(knobArea.L, knobArea.T, knobArea.L + width, knobArea.B);
-    const IRECT knobMix(knobArea.L + width, knobArea.T, knobArea.L + 2.f * width, knobArea.B);
-    const IRECT knobTone(knobArea.L + 2.f * width, knobArea.T, knobArea.R, knobArea.B);
-    pGraphics->AttachControl(
-      new galah::iplug::DialKnobControl(knobGain, kKnobGain, theme, "Gain", knobStyle));
-    pGraphics->AttachControl(
-      new galah::iplug::DialKnobControl(knobMix, kKnobMix, theme, "Mix", knobStyle));
-    pGraphics->AttachControl(
-      new galah::iplug::DialKnobControl(knobTone, kKnobTone, theme, "Tone", knobStyle));
+    const float width = area.W() / 3.f;
+    const IRECT knobGain(area.L, area.T, area.L + width, area.B);
+    const IRECT knobMix(area.L + width, area.T, area.L + 2.f * width, area.B);
+    const IRECT knobTone(area.L + 2.f * width, area.T, area.R, area.B);
+    pViewport->AddChild(
+      new galah::iplug::DialKnobControl(knobGain, kKnobGain, theme, "Gain", knobStyle), knobGain);
+    pViewport->AddChild(
+      new galah::iplug::DialKnobControl(knobMix, kKnobMix, theme, "Mix", knobStyle), knobMix);
+    pViewport->AddChild(
+      new galah::iplug::DialKnobControl(knobTone, kKnobTone, theme, "Tone", knobStyle), knobTone);
   }
 
-  // Switch controls: tab switch, segment strip and split button.
+  // Gain meter.
   {
-    const IRECT content = AttachSection(pGraphics, tabsArea, "Switches", theme);
+    const IRECT area = nextRow(
+      140.f, "galah::iplug::GainMeterControl",
+      "(bounds, label, style, theme, scaleSide = Left, lowRangeDb, highRangeDb, idealLowDb, "
+      "idealHighDb). Stereo meter with a dB scale, ideal band, target line and timed clip "
+      "indicator. It animates from the idle timer here; a product feeds it from a sender.");
+    const IVStyle meterStyle = DEFAULT_STYLE.WithShowValue(false).WithLabelText(
+      IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody));
+    const IRECT meterRect(area.L, area.T, area.L + 78.f, area.B);
+    mMeter = new galah::iplug::GainMeterControl(meterRect, "OUT", meterStyle, theme);
+    pViewport->AddChild(mMeter, meterRect);
+  }
+
+  // Rounded tab switch.
+  {
+    const IRECT area = nextRow(
+      120.f, "galah::iplug::OuterRoundedTabSwitchControl",
+      "(bounds, action or paramIdx, options, label, style, shape, direction). Rounds both "
+      "corners of the outer segments so a tab group matches the other Galah controls.");
     const IVStyle tabStyle = DEFAULT_STYLE.WithShowLabel(false)
                                .WithShowValue(false)
                                .WithValueText(IText(theme.textNormal, EAlign::Center,
@@ -689,58 +987,84 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                .WithDrawFrame(true)
                                .WithRoundness(0.4f);
 
-    IRECT column = content;
-    const IRECT tabRow = column.GetFromTop(36.f);
-    column = column.GetReducedFromTop(40.f);
-    const IRECT captionRow = column.GetFromTop(18.f);
-    column = column.GetReducedFromTop(22.f);
-    const IRECT stripRow = column.GetFromTop(30.f);
-    column = column.GetReducedFromTop(36.f);
-    const IRECT splitRow = column.GetFromTop(30.f);
-
+    const IRECT tabRow = area.GetFromTop(36.f);
+    const IRECT captionRow = area.GetFromTop(36.f).GetReducedFromTop(40.f).GetFromTop(18.f);
     auto* pCaption = new ITextControl(captionRow, "selected: AMP",
-                                     IText(theme.textSmall, EAlign::Center, theme.dimText)
-                                       .WithFont(theme.fontBody));
-    pGraphics->AttachControl(pCaption);
-    pGraphics->AttachControl(new galah::iplug::OuterRoundedTabSwitchControl(
-      tabRow,
-      [pCaption](IControl* pControl)
-      {
-        static const char* kNames[] = {"AMP", "SPLIT", "BYPASS"};
-        const int index = static_cast<galah::iplug::OuterRoundedTabSwitchControl*>(pControl)
-                            ->GetSelectedIdx();
-        pCaption->SetStr(kNames[std::clamp(index, 0, 2)]);
-        pCaption->SetDirty(false);
-      },
-      {"AMP", "SPLIT", "BYPASS"}, "", tabStyle));
+                                      IText(theme.textSmall, EAlign::Center, theme.dimText)
+                                        .WithFont(theme.fontBody));
+    pViewport->AddChild(pCaption, captionRow);
+    pViewport->AddChild(
+      new galah::iplug::OuterRoundedTabSwitchControl(
+        tabRow,
+        [pCaption](IControl* pControl)
+        {
+          static const char* kNames[] = {"AMP", "SPLIT", "BYPASS"};
+          const int index = static_cast<galah::iplug::OuterRoundedTabSwitchControl*>(pControl)
+                              ->GetSelectedIdx();
+          pCaption->SetStr(kNames[std::clamp(index, 0, 2)]);
+          pCaption->SetDirty(false);
+        },
+        {"AMP", "SPLIT", "BYPASS"}, "", tabStyle),
+      tabRow);
+  }
 
-    pGraphics->AttachControl(new DemoSegmentStrip(
-      stripRow, theme, IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)));
+  // Segment strip.
+  {
+    const IRECT area = nextRow(
+      80.f, "galah::iplug::SegmentStripControl",
+      "(bounds, paramIdx, textStyle, theme, onColor, offColor). Abstract base: a label plus "
+      "joined segments. Subclass it and provide NumSegments, StripLabel, SegmentLabel, "
+      "IsSegmentActive and ActivateSegment.");
+    const IRECT stripRect = area.GetFromTop(30.f).GetFromLeft(std::min(260.f, area.W()));
+    pViewport->AddChild(
+      new DemoSegmentStrip(stripRect, theme,
+                           IText(theme.textSmall, EAlign::Center, theme.text)
+                             .WithFont(theme.fontBody)),
+      stripRect);
+  }
 
-    pGraphics->AttachControl(new galah::iplug::SplitButtonControl(
-      splitRow, kNoParameter, "split", theme, theme.accent, theme.nodeFill,
-      IText(theme.textSmall, EAlign::Near, theme.text).WithFont(theme.fontBody),
-      IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody), "E",
-      [this](IControl*) { mModalStack.Open(mModal); }));
+  // Split button.
+  {
+    const IRECT area = nextRow(
+      80.f, "galah::iplug::SplitButtonControl",
+      "(bounds, paramIdx, label, theme, onColor, offColor, textStyle, iconStyle, editIcon, "
+      "settingsFunc, toggleFunc = nullptr). A label half plus a narrow edit half; the edit "
+      "half opens the settings.");
+    const IRECT splitRect = area.GetFromTop(30.f).GetFromLeft(std::min(320.f, area.W()));
+    pViewport->AddChild(
+      new galah::iplug::SplitButtonControl(
+        splitRect, kNoParameter, "split", theme, theme.accent, theme.nodeFill,
+        IText(theme.textSmall, EAlign::Near, theme.text).WithFont(theme.fontBody),
+        IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody), "E",
+        [this](IControl*) { mModalStack.Open(mModal); }),
+      splitRect);
   }
 
   // Modal stack.
   {
-    const IRECT content = AttachSection(pGraphics, modalArea, "Modal stack", theme);
-    pGraphics->AttachControl(new IVButtonControl(
-      content.GetFromTop(30.f).GetFromLeft(std::min(160.f, content.W())),
-      [this](IControl*) { mModalStack.Open(mModal); }, "open modal", MakeButtonStyle(theme)));
-    pGraphics->AttachControl(new ITextControl(
-      content.GetReducedFromTop(34.f),
-      "Theme-colored backdrop, panel, border and focus ring.", 
-      IText(theme.textSmall, EAlign::Near, theme.dimText)));
+    const IRECT area = nextRow(
+      90.f, "galah::iplug::ModalPopupControl",
+      "(bounds, panelBounds, theme = DefaultDarkTheme()); SetEscapeAction(fn); "
+      "SetDefaultAction(fn); SetModalStack(&stack). ModalStack owns the layer order: "
+      "Open(modal), Close(modal), Toggle(modal), CloseAll(). Children are added from the "
+      "attach callback, once the container is attached.");
+    const IRECT buttonRect = area.GetFromTop(30.f).GetFromLeft(std::min(160.f, area.W()));
+    pViewport->AddChild(
+      new IVButtonControl(buttonRect, [this](IControl*) { mModalStack.Open(mModal); },
+                          "open modal", MakeButtonStyle(theme)),
+      buttonRect);
   }
 
   // Graph canvas over the demo document.
   {
-    const IRECT content = AttachSection(pGraphics, canvasArea, "Graph canvas", theme);
-    pGraphics->AttachControl(
-      new galah::iplug::GraphCanvasControl(content, mDemoDocument, *mDemoCatalog, theme));
+    const IRECT area = nextRow(
+      300.f, "GraphCanvasControl",
+      "(bounds, GraphDocument& document, const NodeCatalog& catalog, const Theme& theme). "
+      "Callbacks: OnStructureChanged, OnParameterChanged(node, parameter, value), "
+      "OnRequestFile(node, stateKey, extension). NodeCatalog(registry, types) resolves ports "
+      "and parameters per type. Requires the Remix Icon font.");
+    pViewport->AddChild(
+      new galah::iplug::GraphCanvasControl(area, mDemoDocument, *mDemoCatalog, theme), area);
   }
 
   // The modal is attached last so it draws above everything else.

@@ -317,6 +317,11 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `Icons.h`), not the product's used subset. The graph canvas trash/folder
     icons and the gallery modal close button now draw from Remix Icon
     instead of hand-drawn vectors.
+  - **2026-12-19:** The control gallery is a scrollable component list now:
+    one row per control with its class name, a constructor/parameter summary
+    and a live example side by side. The viewport scrolls by wheel and
+    scrollbar and clips a partially visible row's mouse target to the visible
+    area; the window grew to 1400x900 so names are not ellipsized.
 - [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists.
   - Processor list: search/filter, and a list or tree instead of a flat row of
