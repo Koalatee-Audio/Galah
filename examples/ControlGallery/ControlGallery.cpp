@@ -387,6 +387,8 @@ ControlGallery::ControlGallery(const InstanceInfo& info)
   mDemoDocument.SetGraphOutput(delay, 0);
   mDemoDocument.Select(filter);
 
+  CreateTimer();
+
 #if IPLUG_EDITOR
   mMakeGraphicsFunc = [&]()
   { return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS, GetScaleForScreen(PLUG_WIDTH, PLUG_HEIGHT)); };
@@ -411,6 +413,19 @@ void ControlGallery::ProcessBlock(sample** inputs, sample** outputs, int nFrames
 }
 #endif
 
+void ControlGallery::OnIdle()
+{
+  if (mMeter == nullptr)
+    return;
+
+  // A slow breathing level so the meter demo moves without any audio.
+  mPhase += 0.08;
+  const double level = 0.5 + 0.5 * std::sin(mPhase);
+  mMeter->SetValue(level, 0);
+  mMeter->SetValue(level * 0.75, 1);
+  mMeter->SetDirty(false);
+}
+
 void ControlGallery::Layout(IGraphics* pGraphics)
 {
   // Layout re-runs on every resize: keep the resizer from the first call and
@@ -422,6 +437,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
 
   mModalStack.Clear();
   mModal = nullptr;
+  mMeter = nullptr;
 
   const galah::iplug::Theme& theme = mTheme;
 
@@ -562,9 +578,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       buttonText, iconText));
   }
 
-  // Dial knobs bound to real parameters.
+  // Dial knobs bound to real parameters, with a live gain meter beside them.
   {
-    const IRECT content = AttachSection(pGraphics, knobsArea, "Dial knobs", theme);
+    const IRECT content = AttachSection(pGraphics, knobsArea, "Knobs and meter", theme);
     const IVStyle knobStyle = DEFAULT_STYLE.WithShowLabel(true)
                                 .WithShowValue(true)
                                 .WithLabelText(IText(theme.textSmall, EAlign::Center,
@@ -574,10 +590,18 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                                      theme.text)
                                                  .WithFont(theme.fontBody))
                                 .WithColor(kX1, theme.wire);
-    const float width = content.W() / 3.f;
-    const IRECT knobGain(content.L, content.T, content.L + width, content.B);
-    const IRECT knobMix(content.L + width, content.T, content.L + 2.f * width, content.B);
-    const IRECT knobTone(content.L + 2.f * width, content.T, content.R, content.B);
+    const IVStyle meterStyle = DEFAULT_STYLE.WithShowValue(false).WithLabelText(
+      IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody));
+
+    mMeter = new galah::iplug::GainMeterControl(content.GetFromRight(78.f), "OUT", meterStyle,
+                                               theme);
+    pGraphics->AttachControl(mMeter);
+
+    const IRECT knobArea = content.GetReducedFromRight(88.f);
+    const float width = knobArea.W() / 3.f;
+    const IRECT knobGain(knobArea.L, knobArea.T, knobArea.L + width, knobArea.B);
+    const IRECT knobMix(knobArea.L + width, knobArea.T, knobArea.L + 2.f * width, knobArea.B);
+    const IRECT knobTone(knobArea.L + 2.f * width, knobArea.T, knobArea.R, knobArea.B);
     pGraphics->AttachControl(
       new galah::iplug::DialKnobControl(knobGain, kKnobGain, theme, "Gain", knobStyle));
     pGraphics->AttachControl(

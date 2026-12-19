@@ -7,6 +7,8 @@
 #include "galahiplug/ChromeControls.h"
 #include "galahiplug/DialKnobControl.h"
 #include "galahiplug/DrawHelpers.h"
+#include "galahiplug/GainMeterControl.h"
+#include "galahiplug/MeterMath.h"
 #include "galahiplug/Modal.h"
 #include "galahiplug/ParameterField.h"
 #include "galahiplug/TabSwitchControl.h"

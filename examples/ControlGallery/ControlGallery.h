@@ -36,6 +36,8 @@ public:
   void ProcessBlock(sample** inputs, sample** outputs, int nFrames) override;
 #endif
 
+  void OnIdle() override;
+
 private:
   void Layout(IGraphics* pGraphics);
 
@@ -45,4 +47,7 @@ private:
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ModalPopupControl* mModal = nullptr;
+  galah::iplug::GainMeterControl* mMeter = nullptr;
+  // Drives the meter demo; there is no audio in the gallery.
+  double mPhase = 0.0;
 };

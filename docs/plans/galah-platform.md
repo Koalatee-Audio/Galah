@@ -304,6 +304,9 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `ActionButtonControl`, `FlagButtonControl` and `ModeToggleControl` in
     `galahiplug/Buttons.h`, demoed in the gallery; the toggle clicks and the
     action-opened modal were verified in the running app.
+  - **2026-12-19:** Gain meter extracted (`GainMeterControl` plus
+    `MeterMath`'s dB mapping and clip latch), Theme-colored and animated in
+    the gallery from the idle timer.
 - [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists.
   - Processor list: search/filter, and a list or tree instead of a flat row of
