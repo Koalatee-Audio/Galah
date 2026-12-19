@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -9,6 +11,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "galah/GraphState.h"
 
 #include "IPlug_include_in_plug_src.h"
 #include "IControls.h"
@@ -51,6 +55,16 @@ constexpr int kMaxBlockSize = 1024;
 
 constexpr int kCanvasTag = 9000;
 constexpr int kStatusTag = 9001;
+
+// Messages from the Wasm UI module to the DSP module.
+constexpr int kGraphMessage = 1001;
+constexpr int kParameterMessage = 1002;
+
+struct ParameterMessage
+{
+  double value = 0.0;
+  char path[96] = {};
+};
 
 /** iPlug returns the full path in fileName on Windows; elsewhere join them. */
 std::filesystem::path ResolvePath(const WDL_String& fileName, const WDL_String& path)
@@ -194,7 +208,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
 void GalahLab::OnReset()
 {
   mSampleRate.store(GetSampleRate(), std::memory_order_relaxed);
-  RebuildGraph();
+  mFadeLength = static_cast<int>(GetSampleRate() * 0.02); // 20 ms
+  RebuildGraph(false);
 }
 
 void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
@@ -207,9 +222,15 @@ void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
   {
     mInputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
     mOutputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+    mFadeScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
   }
 
   galah::RuntimeGraph* graph = mHandoff.BeginBlock();
+  // The fading graph is retired but not collected until the fade ends, so it
+  // stays valid here.
+  galah::RuntimeGraph* fading = mFadingGraph.load(std::memory_order_acquire);
+  const int fadeRemaining = mFadeRemaining.load(std::memory_order_acquire);
+  int fadePosition = mFadeLength - fadeRemaining;
   int offset = 0;
 
   while (offset < nFrames)
@@ -220,19 +241,43 @@ void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
       mInputScratch[static_cast<std::size_t>(frame)] =
         hasInput ? static_cast<double>(inputs[0][offset + frame]) : 0.0;
 
+    double* inputChannels[1] = {mInputScratch.data()};
+    galah::AudioBlock inputBlock{inputChannels, 1, chunk};
+    galah::AudioBlock* inputBlocks[1] = {&inputBlock};
+
     if (graph != nullptr)
     {
-      double* inputChannels[1] = {mInputScratch.data()};
       double* outputChannels[1] = {mOutputScratch.data()};
-      galah::AudioBlock inputBlock{inputChannels, 1, chunk};
       galah::AudioBlock outputBlock{outputChannels, 1, chunk};
-      galah::AudioBlock* inputBlocks[1] = {&inputBlock};
       galah::AudioBlock* outputBlocks[1] = {&outputBlock};
       graph->Process(galah::ProcessContext{chunk}, inputBlocks, outputBlocks);
     }
     else
     {
       std::copy(mInputScratch.begin(), mInputScratch.begin() + chunk, mOutputScratch.begin());
+    }
+
+    // Equal-power crossfade from the graph this one replaced. Latency
+    // differences between the two graphs are not compensated during the fade.
+    if (fading != nullptr && mFadeLength > 0 && fadePosition < mFadeLength)
+    {
+      double* fadeChannels[1] = {mFadeScratch.data()};
+      galah::AudioBlock fadeBlock{fadeChannels, 1, chunk};
+      galah::AudioBlock* fadeBlocks[1] = {&fadeBlock};
+      fading->Process(galah::ProcessContext{chunk}, inputBlocks, fadeBlocks);
+
+      constexpr double kHalfPi = 1.5707963267948966;
+
+      for (int frame = 0; frame < chunk; ++frame)
+      {
+        const double t = std::min(1.0, static_cast<double>(fadePosition) / mFadeLength);
+        const double oldGain = std::cos(t * kHalfPi);
+        const double newGain = std::sin(t * kHalfPi);
+        mOutputScratch[static_cast<std::size_t>(frame)] =
+          mOutputScratch[static_cast<std::size_t>(frame)] * newGain +
+          mFadeScratch[static_cast<std::size_t>(frame)] * oldGain;
+        ++fadePosition;
+      }
     }
 
     for (int channel = 0; channel < numOut; ++channel)
@@ -244,6 +289,10 @@ void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
 
     offset += chunk;
   }
+
+  // Store after processing: seeing zero means the last faded block is done.
+  if (fadeRemaining > 0)
+    mFadeRemaining.store(std::max(0, mFadeLength - fadePosition), std::memory_order_release);
 }
 #endif
 
@@ -251,10 +300,73 @@ void GalahLab::OnIdle()
 {
 #if IPLUG_EDITOR
   if (mGraphDirty.exchange(false))
-    RebuildGraph();
-
-  mHandoff.Collect();
+  {
+#if IPLUG_DSP
+    // Standalone: the editor and the audio graph share one instance.
+    RebuildGraph(true);
+#else
+    // Split Wasm build: the audio graph lives in the DSP module.
+    SendGraphToDSP();
 #endif
+  }
+
+#if IPLUG_DSP
+  // A retired graph may still be fading out; collect only once it is done.
+  if (mFadeRemaining.load(std::memory_order_acquire) == 0)
+    mHandoff.Collect();
+#endif
+#endif
+}
+
+void GalahLab::SendGraphToDSP()
+{
+#if IPLUG_EDITOR && !IPLUG_DSP
+  const std::vector<unsigned char> chunk = galah::SaveGraphState(mDocument.Description());
+  SendArbitraryMsgFromUI(kGraphMessage, kNoTag, static_cast<int>(chunk.size()), chunk.data());
+#endif
+}
+
+bool GalahLab::OnMessage(int msgTag, int /*ctrlTag*/, int dataSize, const void* pData)
+{
+#if IPLUG_DSP
+  // The DSP worklet delivers these between process calls. Rebuilding allocates
+  // there; the lab accepts that, a shipping product would defer it.
+  if (msgTag == kGraphMessage && dataSize > 0 && pData != nullptr)
+  {
+    const auto* bytes = static_cast<const unsigned char*>(pData);
+    galah::GraphDesc description;
+    galah::GraphStateError error;
+
+    if (!galah::LoadGraphState(std::vector<unsigned char>(bytes, bytes + dataSize), description,
+                               error))
+      return false;
+
+    mDocument.ReplaceGraph(std::move(description));
+    RebuildGraph(false);
+    return true;
+  }
+
+  if (msgTag == kParameterMessage && dataSize == sizeof(ParameterMessage) && pData != nullptr)
+  {
+    ParameterMessage message;
+    std::memcpy(&message, pData, sizeof(message));
+
+    if (mActiveGraph != nullptr)
+    {
+      for (const galah::ParameterInfo& info : mParameters)
+      {
+        if (info.path == message.path)
+        {
+          mActiveGraph->SetParameter(info.index, message.value);
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+#endif
+  return false;
 }
 
 void GalahLab::OnParamChange(int paramIdx)
@@ -392,7 +504,7 @@ void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& state
 #endif
 }
 
-void GalahLab::RebuildGraph()
+void GalahLab::RebuildGraph(bool fade)
 {
 #if IPLUG_DSP
   galah::CompileResult compiled = galah::Compile(mDocument.Description(), galah::lab::MakeLabRegistry());
@@ -411,9 +523,23 @@ void GalahLab::RebuildGraph()
   const double sampleRate = mSampleRate.load(std::memory_order_relaxed);
   compiled.graph->Prepare({sampleRate > 0.0 ? sampleRate : 48000.0, kMaxBlockSize});
   mParameters = compiled.graph->GetParameters();
+
+  // Keep the old graph running for a short crossfade. Its pointer stays valid
+  // because Collect() is deferred until the fade is over.
+  const bool crossfade = fade && mActiveGraph != nullptr && mFadeLength > 0;
+
+  if (crossfade)
+  {
+    mFadingGraph.store(mActiveGraph, std::memory_order_release);
+    mFadeRemaining.store(mFadeLength, std::memory_order_release);
+  }
+
   mActiveGraph = compiled.graph.get();
   mHandoff.Publish(std::move(compiled.graph));
-  mHandoff.Collect();
+
+  if (!crossfade)
+    mHandoff.Collect();
+
   SetLatency(mActiveGraph->LatencySamples());
   mStatus = "ok";
 #else
@@ -427,10 +553,14 @@ void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& pa
 {
   const int index = mDocument.IndexOf(nodeId);
 
-  if (index < 0 || mActiveGraph == nullptr)
+  if (index < 0)
     return;
 
   const std::string path = "n" + std::to_string(index) + "/" + parameterId;
+
+#if IPLUG_DSP
+  if (mActiveGraph == nullptr)
+    return;
 
   for (const galah::ParameterInfo& info : mParameters)
   {
@@ -440,6 +570,13 @@ void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& pa
       return;
     }
   }
+#else
+  // Split Wasm build: the parameter store lives in the DSP module.
+  ParameterMessage message;
+  message.value = value;
+  std::snprintf(message.path, sizeof(message.path), "%s", path.c_str());
+  SendArbitraryMsgFromUI(kParameterMessage, kNoTag, sizeof(message), &message);
+#endif
 }
 
 void GalahLab::RefreshCanvas()

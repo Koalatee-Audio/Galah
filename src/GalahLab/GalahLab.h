@@ -44,15 +44,22 @@ public:
 
   void OnIdle() override;
   void OnParamChange(int paramIdx) override;
+  /** Receives graph chunks and parameter writes from the Wasm UI module. */
+  bool OnMessage(int msgTag, int ctrlTag, int dataSize, const void* pData) override;
 
 private:
   void ApplyOutputGain();
   void AddNode(const std::string& typeId);
   void SaveDocument();
   void LoadDocument();
+  /** Sends the current graph to the DSP module (split Wasm builds). */
+  void SendGraphToDSP();
   void RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,
                           const std::string& extension);
-  void RebuildGraph();
+  /** Compiles the document and hands it to the audio thread. When fade is set
+   *  and a graph is already running, the old one keeps playing for a short
+   *  equal-power crossfade. */
+  void RebuildGraph(bool fade);
   void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
   void RefreshCanvas();
   void RefreshStatus();
@@ -66,7 +73,13 @@ private:
   std::atomic<bool> mGraphDirty{false};
   std::atomic<double> mSampleRate{0.0};
   std::atomic<double> mOutputGain{1.0};
+  // Crossfade from the previous graph: the pointer stays valid because the
+  // handoff only collects retired graphs once the fade is over.
+  std::atomic<galah::RuntimeGraph*> mFadingGraph{nullptr};
+  std::atomic<int> mFadeRemaining{0};
+  int mFadeLength = 0;
   // iPlug's sample type depends on the format, while galah::Sample is double.
   std::vector<double> mInputScratch;
   std::vector<double> mOutputScratch;
+  std::vector<double> mFadeScratch;
 };

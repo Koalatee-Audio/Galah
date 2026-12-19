@@ -219,6 +219,17 @@ bool GraphDocument::SetState(std::uint64_t id, const std::string& key, const std
   return true;
 }
 
+void GraphDocument::ReplaceGraph(GraphDesc description)
+{
+  mDescription = std::move(description);
+
+  for (const NodeDesc& node : mDescription.nodes)
+    mNextId = std::max(mNextId, node.id + 1);
+
+  mSelected = 0;
+  ++mRevision;
+}
+
 int GraphDocument::IndexOf(std::uint64_t id) const
 {
   for (int index = 0; index < static_cast<int>(mDescription.nodes.size()); ++index)

@@ -77,6 +77,10 @@ public:
   /** Replaces the document; keeps it on failure and reports why. */
   bool LoadDocumentJson(const std::string& json, std::string& error);
 
+  /** Replaces the graph description (used when the DSP module receives one
+   *  from the UI); existing positions for surviving ids are kept. */
+  void ReplaceGraph(GraphDesc description);
+
 private:
   GraphDesc mDescription;
   std::map<std::uint64_t, Position> mPositions;
