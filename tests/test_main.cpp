@@ -1,9 +1,5 @@
 #include "galah/Version.h"
 
-#ifdef GALAH_TESTS_HAVE_IPLUG
-#include "galahiplug/Version.h"
-#endif
-
 #include "test_harness.h"
 
 void RunBandSplitterChecks();
@@ -26,10 +22,6 @@ void RunNamChecks();
 int main()
 {
   CHECK(!galah::VersionString().empty());
-
-#ifdef GALAH_TESTS_HAVE_IPLUG
-  CHECK(!galah::iplug::VersionString().empty());
-#endif
 
   RunBandSplitterChecks();
   RunChainChecks();

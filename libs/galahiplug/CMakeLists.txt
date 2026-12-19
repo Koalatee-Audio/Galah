@@ -1,20 +1,24 @@
-add_library(galahiplug STATIC
-  src/Version.cpp)
+# INTERFACE on purpose: iPlug2's targets carry their sources (IGraphics and
+# the platform backends are compiled into the consuming plugin target, which
+# iplug_add_plugin configures per format). A static library linking them would
+# compile a second copy and fail at link time.
+add_library(galahiplug INTERFACE)
 
 add_library(Galah::galahiplug ALIAS galahiplug)
 
-target_include_directories(galahiplug PUBLIC
+target_include_directories(galahiplug INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
-target_link_libraries(galahiplug PUBLIC Galah::galah)
+target_sources(galahiplug INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/Version.cpp)
 
-# iPlug2 is wired in when this library gains actual iPlug/IGraphics code: its
-# targets are configured per plugin target by iplug_add_plugin, not by a bare
-# library. The example app in examples/ shows the working setup.
+target_link_libraries(galahiplug INTERFACE Galah::galah)
 
-target_compile_features(galahiplug PUBLIC cxx_std_20)
+# iPlug2 is optional at configure time so a headless checkout can still build
+# the DSP libraries; anything that includes a galahiplug header needs it.
+if(TARGET iPlug2::IPlug)
+  target_link_libraries(galahiplug INTERFACE iPlug2::IPlug iPlug2::IGraphics)
+endif()
 
-set_target_properties(galahiplug PROPERTIES
-  CXX_EXTENSIONS OFF
-  CXX_STANDARD 20
-  CXX_STANDARD_REQUIRED ON)
+target_compile_features(galahiplug INTERFACE cxx_std_20)

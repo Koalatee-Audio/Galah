@@ -36,11 +36,6 @@ target_compile_features(galah_tests PRIVATE cxx_std_20)
 target_compile_definitions(galah_tests PRIVATE
   GALAH_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
-if(TARGET Galah::galahiplug)
-  target_link_libraries(galah_tests PRIVATE Galah::galahiplug)
-  target_compile_definitions(galah_tests PRIVATE GALAH_TESTS_HAVE_IPLUG=1)
-endif()
-
 if(TARGET Galah::nam)
   target_link_libraries(galah_tests PRIVATE Galah::nam)
   target_compile_definitions(galah_tests PRIVATE

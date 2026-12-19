@@ -11,6 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(GALAH_BUILD_IPLUG "Build the GalahIPlug library" ON)
 option(GALAH_BUILD_EXAMPLES "Build the Galah examples (requires external/iPlug2)" ON)
+option(GALAH_BUILD_TOOLS "Build the Galah tools (requires external/iPlug2)" ON)
 option(GALAH_BUILD_TESTS "Build Galah tests" ON)
 
 if(MSVC)
@@ -45,6 +46,14 @@ if(GALAH_BUILD_EXAMPLES)
     add_subdirectory(examples)
   else()
     message(STATUS "Galah: external/iPlug2 not found; skipping examples")
+  endif()
+endif()
+
+if(GALAH_BUILD_TOOLS)
+  if(GALAH_HAVE_IPLUG2)
+    add_subdirectory(src)
+  else()
+    message(STATUS "Galah: external/iPlug2 not found; skipping tools")
   endif()
 endif()
 

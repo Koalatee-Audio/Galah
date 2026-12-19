@@ -1,0 +1,79 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+
+#include "galah/Graph.h"
+
+namespace galah::lab
+{
+/**
+ * Editable graph plus editor-only state: stable node ids, node positions and
+ * the current selection.
+ *
+ * Structural edits (add/remove/connect/disconnect) bump Revision() so the
+ * owner can rebuild the runtime graph; moving a node or changing a parameter
+ * does not, because neither changes the DSP structure.
+ */
+class GraphDocument
+{
+public:
+  struct Position
+  {
+    float x = 0.f;
+    float y = 0.f;
+  };
+
+  /** Editor-only boundary nodes, not part of GraphDesc::nodes. */
+  static constexpr std::uint64_t kGraphInputId = 1;
+  static constexpr std::uint64_t kGraphOutputId = 2;
+
+  GraphDocument();
+
+  /** Adds a node and returns its stable id. */
+  std::uint64_t AddNode(std::string typeId, Position position);
+
+  /** Replaces the graph's external input with this node port. */
+  bool SetGraphInput(std::uint64_t node, int port);
+  /** Replaces the graph's external output with this node port. */
+  bool SetGraphOutput(std::uint64_t node, int port);
+  bool ClearGraphInput();
+  bool ClearGraphOutput();
+
+  /** Removes the node and every wire or endpoint that references it. */
+  bool RemoveNode(std::uint64_t id);
+
+  /** Connects an output port to an input port, replacing what fed it. */
+  bool Connect(std::uint64_t from, int fromPort, std::uint64_t to, int toPort);
+
+  /** Removes the wire feeding an input port, if any. */
+  bool Disconnect(std::uint64_t to, int toPort);
+
+  /** Sets a named parameter value; creates the entry when missing. */
+  bool SetParameter(std::uint64_t id, const std::string& parameterId, double value);
+
+  /** Position of the node in GraphDesc::nodes, or -1. */
+  int IndexOf(std::uint64_t id) const;
+
+  const GraphDesc& Description() const { return mDescription; }
+  int Revision() const { return mRevision; }
+
+  std::uint64_t Selected() const { return mSelected; }
+  void Select(std::uint64_t id) { mSelected = id; }
+
+  Position NodePosition(std::uint64_t id) const;
+  void SetNodePosition(std::uint64_t id, Position position);
+
+  /** Node id of a wire's source or target, 0 when the index is invalid. */
+  std::uint64_t NodeIdAt(int index) const;
+
+private:
+  GraphDesc mDescription;
+  std::map<std::uint64_t, Position> mPositions;
+  // 1 and 2 are the editor's boundary nodes.
+  std::uint64_t mNextId = 3;
+  std::uint64_t mSelected = 0;
+  int mRevision = 0;
+};
+} // namespace galah::lab

@@ -43,6 +43,7 @@ rules, stop and ask instead of guessing.
 - **`libs/galahost`** - (later) generic product wrapper that turns a graph
   preset plus a UI skin into an app/VST3.
 - **`docs/plans/`** - long-lived plans.
+- **`src/`** - tools: whole applications built on the platform (GalahLab).
 - **`tests/`** - first-party tests for the libraries.
 
 Product-specific code (pedal skins, presets, the Dropbear Loader shell) stays
