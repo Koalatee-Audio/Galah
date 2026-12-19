@@ -11,10 +11,18 @@
 #include "galah/Processor.h"
 #include "galah/ProcessorRegistry.h"
 
-#include "LabRegistry.h"
-
-namespace galah::lab
+namespace galah::iplug
 {
+/** One processor type an editor offers, with its file-loading metadata. */
+struct NodeTypeSource
+{
+  std::string typeId;
+  /** Opaque node state key that holds a file path; empty when none. */
+  std::string fileStateKey;
+  /** File extension for the open dialog (e.g. "nam" or "wav"). */
+  std::string fileExtension;
+};
+
 /** What the editor needs to know about one processor type. */
 struct NodeTypeInfo
 {
@@ -34,9 +42,9 @@ struct NodeTypeInfo
 class NodeCatalog
 {
 public:
-  NodeCatalog(const ProcessorRegistry& registry, const std::vector<LabTypeInfo>& types)
+  NodeCatalog(const ProcessorRegistry& registry, const std::vector<NodeTypeSource>& types)
   {
-    for (const LabTypeInfo& type : types)
+    for (const NodeTypeSource& type : types)
     {
       NodeDesc desc;
       desc.typeId = type.typeId;
@@ -71,4 +79,4 @@ public:
 private:
   std::map<std::string, NodeTypeInfo> mTypes;
 };
-} // namespace galah::lab
+} // namespace galah::iplug

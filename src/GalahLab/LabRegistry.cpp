@@ -60,9 +60,9 @@ ProcessorRegistry MakeLabRegistry()
   return registry;
 }
 
-const std::vector<LabTypeInfo>& LabTypes()
+const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
 {
-  static const std::vector<LabTypeInfo> types = {
+  static const std::vector<galah::iplug::NodeTypeSource> types = {
     {"gain", "", ""},        {"svf", "", ""},        {"delay", "", ""},
     {"mixer2", "", ""},      {"mixer4", "", ""},     {"downmix", "", ""},
     {"upmix", "", ""},       {"nam_model", "model", "nam"},

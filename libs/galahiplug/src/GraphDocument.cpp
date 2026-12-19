@@ -1,4 +1,4 @@
-#include "GraphDocument.h"
+#include "galahiplug/GraphDocument.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -9,7 +9,7 @@
 
 #include "galah/GraphJson.h"
 
-namespace galah::lab
+namespace galah::iplug
 {
 namespace
 {
@@ -360,4 +360,4 @@ bool GraphDocument::LoadDocumentJson(const std::string& json, std::string& error
   ++mRevision;
   return true;
 }
-} // namespace galah::lab
+} // namespace galah::iplug

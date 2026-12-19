@@ -3,7 +3,7 @@
 **Status:** in progress (G0-G7 done; G8 is the remaining galahiplug
 extraction, then GalahLab usability and the product wrapper).
 **Created:** 2026-12-16.
-**Updated:** 2026-12-18.
+**Updated:** 2026-12-19.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
 before G1. Each later phase depends on the previous one; the product phases
 also depend on the Dropbear Loader checkout.
@@ -280,6 +280,17 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   controls out of the product into `galahiplug`, driven by what the product
   and the GraphLab need. iPlug2's targets are configured per plugin target,
   not by a bare library, so the consuming target supplies the backend.
+  - **2026-12-19 (partial):** The graph editor stack moved from
+    `src/GalahLab` into `galahiplug`: `GraphDocument` (editable graph plus
+    editor state and its JSON document codec), `NodeCatalog` (now taking a
+    `NodeTypeSource` list instead of the lab's own type info) and
+    `GraphCanvasControl`. GalahLab keeps only its processor registry. Also
+    extracted from the lab: `ThemePopupMenu`, `ApplyDarkTitleBar` and
+    `ResolveDialogPath`.
+  - **2026-12-19 (partial):** First Dropbear-driven control kit in
+    `galahiplug`: `ModalPopupControl`/`ModalStack` (theme-colored),
+    `DialKnobControl`, `OuterRoundedTabSwitchControl` and the draw/text
+    helpers, adapted from Dropbear Loader's UI to the shared Theme.
 - [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists.
   - Processor list: search/filter, and a list or tree instead of a flat row of
@@ -357,3 +368,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-19 | G7 (partial) | In progress | `galahiplug` converted to an INTERFACE library (iPlug2 sources compile in the consuming plugin target); first reusable chrome controls in `galahiplug/ChromeControls.h`; new `src/GalahLab` tool builds standalone (APP) and as Wasm DSP/UI modules; live graph editor added (`GraphDocument`, `NodeCatalog`, canvas with add/remove/wire/move, parameter inspector, `GraphHandoff` rebuild) |
 | 2026-12-19 | G7 (partial) | In progress | GalahLab graph editor: live canvas (add/remove/wire/move/pan, in/out boundary nodes), themed two-column parameter fields in `galahiplug`, save/load document JSON, NAM/IR nodes with file-backed opaque state; standalone and Wasm targets build |
 | 2026-12-19 | G7 closed, G9 added | Done | G7 closed as a test case; crossfade and Wasm UI to DSP transport landed. A GalahLab usability phase is inserted as G9 (processor list search/tree with categories, save/load buttons moved out of the list, canvas navigation limits/scrollbars, unambiguous delete affordances); the product wrapper becomes G10 |
+| 2026-12-19 | G8 (partial) | In progress | Graph editor stack moved to `galahiplug` (`GraphDocument`, `NodeCatalog`, `GraphCanvasControl`) plus `ThemePopupMenu`, `ApplyDarkTitleBar` and `ResolveDialogPath`; first Dropbear-driven kit (`Modal`/`ModalStack`, `DialKnobControl`, `OuterRoundedTabSwitchControl`, draw/text helpers) adapted to `Theme`. GalahLab-app builds in Release and `galah_tests` passes; product adoption and the remaining product controls are still open |

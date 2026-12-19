@@ -9,10 +9,18 @@ add_library(Galah::galahiplug ALIAS galahiplug)
 target_include_directories(galahiplug INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
+# nlohmann/json backs the graph document codec; it is a vendored dependency,
+# not part of this library's public API.
+target_include_directories(galahiplug INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../external/json)
+
 target_sources(galahiplug INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/GraphCanvasControl.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/GraphDocument.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ParameterField.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/Version.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/Version.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/WindowChrome.cpp)
 
 target_link_libraries(galahiplug INTERFACE Galah::galah)
 

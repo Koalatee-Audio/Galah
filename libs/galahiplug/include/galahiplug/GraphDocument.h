@@ -6,7 +6,7 @@
 
 #include "galah/Graph.h"
 
-namespace galah::lab
+namespace galah::iplug
 {
 /**
  * Editable graph plus editor-only state: stable node ids, node positions and
@@ -89,4 +89,4 @@ private:
   std::uint64_t mSelected = 0;
   int mRevision = 0;
 };
-} // namespace galah::lab
+} // namespace galah::iplug

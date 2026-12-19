@@ -1,0 +1,13 @@
+#pragma once
+
+// Umbrella for the reusable Galah control kit. Include it from a plugin's
+// layout code instead of every control header one by one.
+
+#include "galahiplug/ChromeControls.h"
+#include "galahiplug/DialKnobControl.h"
+#include "galahiplug/DrawHelpers.h"
+#include "galahiplug/Modal.h"
+#include "galahiplug/ParameterField.h"
+#include "galahiplug/TabSwitchControl.h"
+#include "galahiplug/TextHelpers.h"
+#include "galahiplug/Theme.h"

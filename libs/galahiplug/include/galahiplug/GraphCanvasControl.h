@@ -7,13 +7,12 @@
 #include <string>
 #include <utility>
 
+#include "galahiplug/GraphDocument.h"
+#include "galahiplug/NodeCatalog.h"
 #include "galahiplug/ParameterField.h"
 #include "galahiplug/Theme.h"
 
-#include "GraphDocument.h"
-#include "NodeCatalog.h"
-
-namespace galah::lab
+namespace galah::iplug
 {
 /**
  * Node-graph editor surface: draws the document and edits it with the mouse.
@@ -108,4 +107,4 @@ private:
   int mFieldsRevision = -1;
   ::galah::iplug::ParameterField* mActiveField = nullptr;
 };
-} // namespace galah::lab
+} // namespace galah::iplug

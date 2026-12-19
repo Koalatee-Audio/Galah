@@ -18,36 +18,12 @@
 #include "IControls.h"
 
 #include "galah/ProcessorRegistry.h"
-#include "galahiplug/ChromeControls.h"
+#include "galahiplug/Controls.h"
+#include "galahiplug/FileDialogPath.h"
+#include "galahiplug/GraphCanvasControl.h"
+#include "galahiplug/WindowChrome.h"
 
-#include "GraphCanvasControl.h"
 #include "LabRegistry.h"
-
-#ifdef OS_WIN
-#include <windows.h>
-#include <dwmapi.h>
-#pragma comment(lib, "dwmapi.lib")
-
-namespace
-{
-/** Asks DWM for a dark title bar; the native menu bar stays light. */
-void ApplyDarkTitleBar(void* view)
-{
-  if (view == nullptr)
-    return;
-
-  HWND topLevel = GetAncestor(static_cast<HWND>(view), GA_ROOT);
-
-  if (topLevel == nullptr)
-    return;
-
-  const BOOL dark = TRUE;
-  // DWMWA_USE_IMMERSIVE_DARK_MODE: 20 on current Windows, 19 on Windows 10.
-  DwmSetWindowAttribute(topLevel, 20, &dark, sizeof(dark));
-  DwmSetWindowAttribute(topLevel, 19, &dark, sizeof(dark));
-}
-} // namespace
-#endif
 
 namespace
 {
@@ -65,17 +41,6 @@ struct ParameterMessage
   double value = 0.0;
   char path[96] = {};
 };
-
-/** iPlug returns the full path in fileName on Windows; elsewhere join them. */
-std::filesystem::path ResolvePath(const WDL_String& fileName, const WDL_String& path)
-{
-  const std::filesystem::path file(fileName.Get());
-
-  if (file.is_absolute())
-    return file;
-
-  return std::filesystem::path(path.Get()) / file;
-}
 } // namespace
 
 GalahLab::GalahLab(const InstanceInfo& info)
@@ -83,8 +48,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
 {
   GetParam(kOutputGain)->InitDouble("Output", 0.0, -60.0, 12.0, 0.1, "dB");
 
-  mCatalog = std::make_unique<galah::lab::NodeCatalog>(galah::lab::MakeLabRegistry(),
-                                                       galah::lab::LabTypes());
+  mCatalog = std::make_unique<galah::iplug::NodeCatalog>(galah::lab::MakeLabRegistry(),
+                                                        galah::lab::LabTypes());
 
   // Start with a playable in -> gain -> out chain.
   const std::uint64_t initial = mDocument.AddNode("gain", {180.f, 120.f});
@@ -114,7 +79,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
 #ifdef OS_WIN
     // The system theme is light; at least match the title bar to the UI.
-    ApplyDarkTitleBar(pGraphics->GetWindow());
+    galah::iplug::ApplyDarkTitleBar(pGraphics->GetWindow());
 #endif
 
     pGraphics->AttachPanelBackground(theme.background);
@@ -124,15 +89,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachPopupMenuControl();
 
     if (IPopupMenuControl* popup = pGraphics->GetPopupMenuControl())
-    {
-      popup->SetPanelColor(theme.nodeFill);
-      popup->SetPanelBorderColor(theme.panelBorder);
-      popup->SetCellBackgroundColor(theme.selection);
-      popup->SetItemColor(theme.text);
-      popup->SetItemMouseoverColor(theme.text);
-      popup->SetDisabledItemColor(theme.dimText);
-      popup->SetSeparatorColor(theme.dimText);
-    }
+      galah::iplug::ThemePopupMenu(*popup, theme);
 
     const IRECT bounds = pGraphics->GetBounds();
     const IRECT header = bounds.GetFromTop(44.f);
@@ -151,8 +108,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
                        IText(theme.textSmall, EAlign::Far, theme.dimText)),
       kStatusTag);
 
-    auto* canvasControl = new galah::lab::GraphCanvasControl(canvas.GetPadded(-1.f), mDocument,
-                                                            *mCatalog, theme);
+    auto* canvasControl = new galah::iplug::GraphCanvasControl(canvas.GetPadded(-1.f), mDocument,
+                                                               *mCatalog, theme);
     canvasControl->OnStructureChanged = [this]() { mGraphDirty = true; };
     canvasControl->OnParameterChanged =
       [this](std::uint64_t nodeId, const std::string& parameterId, double value)
@@ -163,7 +120,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachControl(canvasControl, kCanvasTag);
 
     // Controls on the left, canvas fills the rest.
-    const std::vector<galah::lab::LabTypeInfo>& types = galah::lab::LabTypes();
+    const std::vector<galah::iplug::NodeTypeSource>& types = galah::lab::LabTypes();
     const IVStyle paletteStyle = DEFAULT_STYLE.WithShowValue(false)
                                    .WithShowLabel(true)
                                    .WithLabelText(IText(theme.textNormal, EAlign::Center, theme.text))
@@ -177,7 +134,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     IRECT column = sidebar.GetPadded(-10.f);
     const float buttonHeight = 30.f;
 
-    for (const galah::lab::LabTypeInfo& type : types)
+    for (const galah::iplug::NodeTypeSource& type : types)
     {
       pGraphics->AttachControl(new IVButtonControl(
         column.GetFromTop(buttonHeight),
@@ -408,7 +365,7 @@ void GalahLab::SaveDocument()
       if (chosenName.GetLength() == 0)
         return;
 
-      const std::filesystem::path file = ResolvePath(chosenName, chosenPath);
+      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
       std::ofstream output(file, std::ios::binary);
 
       if (output)
@@ -443,7 +400,7 @@ void GalahLab::LoadDocument()
       if (chosenName.GetLength() == 0)
         return;
 
-      const std::filesystem::path file = ResolvePath(chosenName, chosenPath);
+      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
       std::ifstream input(file, std::ios::binary);
 
       if (!input)
@@ -491,7 +448,7 @@ void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& state
       if (chosenName.GetLength() == 0)
         return;
 
-      const std::filesystem::path file = ResolvePath(chosenName, chosenPath);
+      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
 
       if (mDocument.SetState(nodeId, stateKey, file.string()))
       {

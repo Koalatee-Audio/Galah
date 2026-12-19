@@ -8,6 +8,7 @@ const Theme& DefaultDarkTheme()
     Theme value;
     value.mode = Theme::Mode::Dark;
     value.background = ::iplug::igraphics::IColor(255, 18, 20, 24);
+    value.backdrop = ::iplug::igraphics::IColor(150, 8, 10, 14);
     value.panel = ::iplug::igraphics::IColor(255, 30, 33, 40);
     value.panelBorder = ::iplug::igraphics::IColor(190, 10, 12, 16);
     value.header = ::iplug::igraphics::IColor(255, 26, 29, 35);
@@ -34,6 +35,7 @@ const Theme& DefaultLightTheme()
     Theme value;
     value.mode = Theme::Mode::Light;
     value.background = ::iplug::igraphics::IColor(255, 236, 238, 242);
+    value.backdrop = ::iplug::igraphics::IColor(130, 20, 22, 26);
     value.panel = ::iplug::igraphics::IColor(255, 255, 255, 255);
     value.panelBorder = ::iplug::igraphics::IColor(255, 180, 185, 195);
     value.header = ::iplug::igraphics::IColor(255, 222, 226, 232);
@@ -52,5 +54,16 @@ const Theme& DefaultLightTheme()
   }();
 
   return theme;
+}
+
+void ThemePopupMenu(::iplug::igraphics::IPopupMenuControl& menu, const Theme& theme)
+{
+  menu.SetPanelColor(theme.nodeFill);
+  menu.SetPanelBorderColor(theme.panelBorder);
+  menu.SetCellBackgroundColor(theme.selection);
+  menu.SetItemColor(theme.text);
+  menu.SetItemMouseoverColor(theme.text);
+  menu.SetDisabledItemColor(theme.dimText);
+  menu.SetSeparatorColor(theme.dimText);
 }
 } // namespace galah::iplug

@@ -11,8 +11,8 @@
 #include "galah/GraphHandoff.h"
 #include "galah/RuntimeGraph.h"
 
-#include "GraphDocument.h"
-#include "NodeCatalog.h"
+#include "galahiplug/GraphDocument.h"
+#include "galahiplug/NodeCatalog.h"
 
 const int kNumPresets = 1;
 
@@ -64,8 +64,8 @@ private:
   void RefreshCanvas();
   void RefreshStatus();
 
-  galah::lab::GraphDocument mDocument;
-  std::unique_ptr<galah::lab::NodeCatalog> mCatalog;
+  galah::iplug::GraphDocument mDocument;
+  std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
   galah::GraphHandoff mHandoff;
   galah::RuntimeGraph* mActiveGraph = nullptr; // Owned by mHandoff.
   std::vector<galah::ParameterInfo> mParameters;

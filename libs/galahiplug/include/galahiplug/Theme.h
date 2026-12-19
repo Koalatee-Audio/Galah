@@ -20,6 +20,8 @@ struct Theme
   Mode mode = Mode::Dark;
 
   ::iplug::igraphics::IColor background;
+  /** Dimmed layer behind a modal popup. */
+  ::iplug::igraphics::IColor backdrop;
   ::iplug::igraphics::IColor panel;
   ::iplug::igraphics::IColor panelBorder;
   ::iplug::igraphics::IColor header;
@@ -46,4 +48,7 @@ const Theme& DefaultDarkTheme();
 
 /** The standard light theme. */
 const Theme& DefaultLightTheme();
+
+/** Applies the theme to iPlug's in-app popup menu control. */
+void ThemePopupMenu(::iplug::igraphics::IPopupMenuControl& menu, const Theme& theme);
 } // namespace galah::iplug

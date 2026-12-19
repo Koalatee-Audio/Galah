@@ -1,4 +1,4 @@
-#include "GraphCanvasControl.h"
+#include "galahiplug/GraphCanvasControl.h"
 
 #include <algorithm>
 #include <cctype>
@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 
-namespace galah::lab
+namespace galah::iplug
 {
 namespace
 {
@@ -605,4 +605,4 @@ void GraphCanvasControl::OnPopupMenuSelection(IPopupMenu* pSelectedMenu, int /*v
 
   SetDirty(false);
 }
-} // namespace galah::lab
+} // namespace galah::iplug
