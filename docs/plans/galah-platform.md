@@ -1,7 +1,7 @@
 # Galah platform plan
 
-**Status:** in progress (G0-G5 done; G6 is now cyclic graph support, then the
-standalone GraphLab; the galahiplug extraction moved later on 2026-12-18).
+**Status:** in progress (G0-G7 done; G8 is the remaining galahiplug
+extraction, then GalahLab usability and the product wrapper).
 **Created:** 2026-12-16.
 **Updated:** 2026-12-18.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
@@ -251,7 +251,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     costs at least one block) versus sample-accurate scheduling within a
     block; how a node declares it breaks feedback; how latency compensation
     treats a loop without shortening the feedback path.
-- [ ] **G7 - GalahLab.** A standalone tool for designing and prototyping
+- [x] **G7 - GalahLab.** A standalone tool for designing and prototyping
   processor graphs live: add/remove/rewire nodes, edit each node's
   parameters, and hear the result while playing. It lives in a new top-level
   `src/GalahLab` (it is a tool, not an example) and builds for standalone and
@@ -273,12 +273,28 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - Acceptance: design a reverb pedal from an empty graph in the app, hear
     edits while playing, save and reload the graph, and no audio-thread
     allocation occurs.
+  - **2026-12-19:** Closed as a test case: live canvas editing, boundary
+    nodes, themed parameter fields, NAM/IR nodes, save/load, crossfade and the
+    Wasm transport all build and run. The usability pass moved to G9.
 - [ ] **G8 - Extract galahiplug.** (Was G6.) Move the remaining reusable
   controls out of the product into `galahiplug`, driven by what the product
   and the GraphLab need. iPlug2's targets are configured per plugin target,
   not by a bare library, so the consuming target supplies the backend.
-- [ ] **G9 - Pedal library and product wrapper.** (Was G7.) `galahost` plus
-  the first generated product.
+- [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
+  work now that the live-edit loop exists.
+  - Processor list: search/filter, and a list or tree instead of a flat row of
+    buttons - processor types get categories in the library so the list can
+    group them.
+  - Save/load: move the buttons out of the processor list column into a
+    proper place (header or footer toolbar).
+  - Canvas navigation: it is easy to get lost - start by unbinding plain mouse
+    scroll (scroll and drag together can lose the graph), then consider
+    horizontal/vertical pan limits that expand when a node is dragged against
+    the edge, and scrollbars.
+  - Nodes and wires: make the delete target unambiguous - a delete button on
+    the wire instead of the click action, and clearer node affordances.
+- [ ] **G10 - Pedal library and product wrapper.** (Was G9, and G7 before
+  that.) `galahost` plus the first generated product.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
@@ -340,3 +356,4 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-18 | State and parameter format | Decided | Named parameters in `NodeDesc`; binary graph chunk v2 (v1 rejected with a clear error - blank slate); JSON codec with the same version (nlohmann/json, MIT) for the GraphLab; finite values only; `Compile` hard-errors on a value outside its declared domain with a diagnostic naming the node and parameter; finite domains where a type knows them, and the app may narrow further |
 | 2026-12-19 | G7 (partial) | In progress | `galahiplug` converted to an INTERFACE library (iPlug2 sources compile in the consuming plugin target); first reusable chrome controls in `galahiplug/ChromeControls.h`; new `src/GalahLab` tool builds standalone (APP) and as Wasm DSP/UI modules; live graph editor added (`GraphDocument`, `NodeCatalog`, canvas with add/remove/wire/move, parameter inspector, `GraphHandoff` rebuild) |
 | 2026-12-19 | G7 (partial) | In progress | GalahLab graph editor: live canvas (add/remove/wire/move/pan, in/out boundary nodes), themed two-column parameter fields in `galahiplug`, save/load document JSON, NAM/IR nodes with file-backed opaque state; standalone and Wasm targets build |
+| 2026-12-19 | G7 closed, G9 added | Done | G7 closed as a test case; crossfade and Wasm UI to DSP transport landed. A GalahLab usability phase is inserted as G9 (processor list search/tree with categories, save/load buttons moved out of the list, canvas navigation limits/scrollbars, unambiguous delete affordances); the product wrapper becomes G10 |
