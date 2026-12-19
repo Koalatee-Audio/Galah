@@ -280,6 +280,15 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   controls out of the product into `galahiplug`, driven by what the product
   and the GraphLab need. iPlug2's targets are configured per plugin target,
   not by a bare library, so the consuming target supplies the backend.
+  - **Control gallery.** Before extracting more controls: a preview
+    application that shows each `galahiplug` control in isolation, the way a
+    UI framework's component gallery does, so a new control lands together
+    with its demo. It lives in `examples/ControlGallery` and grows with the
+    kit.
+  - **2026-12-19:** `examples/ControlGallery` is in: one APP window previewing
+    the theme palette and type scale, the chrome strips, parameter fields,
+    dial knobs, the rounded tab switch, the modal stack and the graph canvas,
+    all driven by the shared `Theme`.
   - **2026-12-19 (partial):** The graph editor stack moved from
     `src/GalahLab` into `galahiplug`: `GraphDocument` (editable graph plus
     editor state and its JSON document codec), `NodeCatalog` (now taking a
@@ -369,3 +378,5 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-19 | G7 (partial) | In progress | GalahLab graph editor: live canvas (add/remove/wire/move/pan, in/out boundary nodes), themed two-column parameter fields in `galahiplug`, save/load document JSON, NAM/IR nodes with file-backed opaque state; standalone and Wasm targets build |
 | 2026-12-19 | G7 closed, G9 added | Done | G7 closed as a test case; crossfade and Wasm UI to DSP transport landed. A GalahLab usability phase is inserted as G9 (processor list search/tree with categories, save/load buttons moved out of the list, canvas navigation limits/scrollbars, unambiguous delete affordances); the product wrapper becomes G10 |
 | 2026-12-19 | G8 (partial) | In progress | Graph editor stack moved to `galahiplug` (`GraphDocument`, `NodeCatalog`, `GraphCanvasControl`) plus `ThemePopupMenu`, `ApplyDarkTitleBar` and `ResolveDialogPath`; first Dropbear-driven kit (`Modal`/`ModalStack`, `DialKnobControl`, `OuterRoundedTabSwitchControl`, draw/text helpers) adapted to `Theme`. GalahLab-app builds in Release and `galah_tests` passes; product adoption and the remaining product controls are still open |
+| 2026-12-19 | Control gallery | Done | `examples/ControlGallery` previews the `galahiplug` kit (theme palette, chrome, parameter fields, dial knobs, tab switch, modal stack, graph canvas) as a standalone APP; builds and runs, `galah_tests` passes |
+| 2026-12-19 | Theme fonts + gallery | Done | `Theme::fontBody`/`fontDisplay`; IBM Plex Sans Medium and Space Grotesk bundled in the gallery with a root `THIRD_PARTY_NOTICES.md` and `LICENSES/`; the palette panel height now derives from the theme so the type samples never clip |

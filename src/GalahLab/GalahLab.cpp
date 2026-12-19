@@ -102,10 +102,12 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(canvas, theme));
 
     pGraphics->AttachControl(new ITextControl(header.GetPadded(-12.f, 0.f, -12.f, 0.f), "GalahLab",
-                                             IText(theme.textTitle, EAlign::Near, theme.text)));
+                                             IText(theme.textTitle, EAlign::Near, theme.text)
+                                               .WithFont(theme.fontDisplay)));
     pGraphics->AttachControl(
       new ITextControl(header.GetPadded(-12.f, 0.f, -12.f, 0.f), "",
-                       IText(theme.textSmall, EAlign::Far, theme.dimText)),
+                       IText(theme.textSmall, EAlign::Far, theme.dimText)
+                         .WithFont(theme.fontBody)),
       kStatusTag);
 
     auto* canvasControl = new galah::iplug::GraphCanvasControl(canvas.GetPadded(-1.f), mDocument,
@@ -123,8 +125,10 @@ GalahLab::GalahLab(const InstanceInfo& info)
     const std::vector<galah::iplug::NodeTypeSource>& types = galah::lab::LabTypes();
     const IVStyle paletteStyle = DEFAULT_STYLE.WithShowValue(false)
                                    .WithShowLabel(true)
-                                   .WithLabelText(IText(theme.textNormal, EAlign::Center, theme.text))
-                                   .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText))
+                                   .WithLabelText(IText(theme.textNormal, EAlign::Center, theme.text)
+                                                    .WithFont(theme.fontBody))
+                                   .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText)
+                                                    .WithFont(theme.fontBody))
                                    .WithColor(kFG, theme.nodeFill)
                                    .WithColor(kX1, theme.nodeBorder)
                                    .WithColor(kPR, theme.nodeBorder)
@@ -154,8 +158,10 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
     pGraphics->AttachControl(new IVSliderControl(
       sidebar.GetPadded(-10.f).GetFromBottom(30.f), kOutputGain, "Output",
-      DEFAULT_STYLE.WithLabelText(IText(theme.textSmall, EAlign::Near, theme.dimText))
-        .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText)),
+      DEFAULT_STYLE.WithLabelText(IText(theme.textSmall, EAlign::Near, theme.dimText)
+                                    .WithFont(theme.fontBody))
+        .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText)
+                         .WithFont(theme.fontBody)),
       false, EDirection::Horizontal));
   };
 #endif

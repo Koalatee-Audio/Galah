@@ -343,7 +343,8 @@ void GraphCanvasControl::Draw(IGraphics& g)
                     selected ? 2.f : 1.f);
 
     const std::string title = UpperCase(node.typeId);
-    g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.text), title.c_str(), headerBounds);
+    g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
+               title.c_str(), headerBounds);
 
     if (info == nullptr)
       continue;
@@ -386,8 +387,8 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
       const auto fileIt = node.state.find(info->fileStateKey);
       const std::string name = fileIt != node.state.end() ? FileName(fileIt->second) : "(no file)";
-      g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText), name.c_str(),
-                 IRECT(folder.R + 4.f, folder.T, trash.L - 6.f, folder.B));
+      g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody),
+                 name.c_str(), IRECT(folder.R + 4.f, folder.T, trash.L - 6.f, folder.B));
     }
 
     const float centerX = 0.5f * (trash.L + trash.R);
@@ -405,7 +406,8 @@ void GraphCanvasControl::Draw(IGraphics& g)
     const bool selected = mDocument.Selected() == id;
     g.FillRoundRect(mTheme.nodeFill, bounds, 5.f);
     g.DrawRoundRect(selected ? mTheme.selection : mTheme.accent, bounds, 5.f, nullptr, 2.f);
-    g.DrawText(IText(mTheme.textLarge, EAlign::Center, mTheme.accent), title, bounds);
+    g.DrawText(IText(mTheme.textLarge, EAlign::Center, mTheme.accent).WithFont(mTheme.fontBody),
+               title, bounds);
   };
 
   drawBoundary(GraphDocument::kGraphInputId, "in");

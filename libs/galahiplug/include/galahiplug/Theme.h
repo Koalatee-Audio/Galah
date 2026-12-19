@@ -37,10 +37,17 @@ struct Theme
   ::iplug::igraphics::IColor wire;
   ::iplug::igraphics::IColor selection;
 
-  float textSmall = 12.f;
-  float textNormal = 14.f;
-  float textLarge = 18.f;
-  float textTitle = 24.f;
+  float textSmall = 14.f;
+  float textNormal = 16.f;
+  float textLarge = 20.f;
+  float textTitle = 26.f;
+
+  /** Font family for general UI text, loaded by the consumer with
+   *  IGraphics::LoadFont(). Unset falls back to iPlug's default font. */
+  const char* fontBody = nullptr;
+  /** Font family for titles and the app wordmark. Unset falls back to
+   *  iPlug's default font. */
+  const char* fontDisplay = nullptr;
 };
 
 /** The standard dark theme. */

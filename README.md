@@ -1,8 +1,7 @@
 # Galah
 
 Galah is the shared audio platform for Koalatee Audio: a modular graph of
-sound transformations plus a reusable iPlug2 UI toolkit. Products such as
-Dropbear Loader are built on it.
+sound transformations plus a reusable iPlug2 UI toolkit.
 
 | Library | Purpose |
 |---|---|

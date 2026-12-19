@@ -59,6 +59,12 @@ in the product repository.
 - Description (UI thread) and runtime (audio thread) graphs are separate;
   edits move one way through a handoff.
 - Geometry and drawing live in `galahiplug`, never in `galah`.
+- Keep the control gallery current: `examples/ControlGallery` is the visual
+  reference for the `galahiplug` kit, so a change that adds, removes or
+  restyles a UI component updates the gallery in the same change set. After a
+  theme or style change, rebuild and look at it: layout that clips text is a
+  bug, so derive panel sizes from the controls' preferred size instead of
+  hard-coding them.
 
 ## Code style
 

@@ -73,11 +73,11 @@ std::string ParameterField::Format() const
 void ParameterField::Draw(IGraphics& g, const IRECT& bounds) const
 {
   const IRECT valueBounds = ValueBounds(bounds);
-  g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText), mDesc.id.c_str(),
-             bounds.GetReducedFromRight(valueBounds.W() + 6.f));
+  g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody),
+             mDesc.id.c_str(), bounds.GetReducedFromRight(valueBounds.W() + 6.f));
   g.FillRoundRect(mTheme.inputFill, valueBounds, 3.f);
-  g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.inputText), Format().c_str(),
-             valueBounds);
+  g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.inputText).WithFont(mTheme.fontBody),
+             Format().c_str(), valueBounds);
 }
 
 void ParameterField::OpenEditor(::iplug::igraphics::IControl& control, const IRECT& bounds)
@@ -104,7 +104,8 @@ void ParameterField::OpenEditor(::iplug::igraphics::IControl& control, const IRE
   }
 
   const IText entryText = IText(mTheme.textSmall, EAlign::Near, mTheme.inputText)
-                            .WithTEColors(mTheme.inputFill, mTheme.inputText);
+                            .WithTEColors(mTheme.inputFill, mTheme.inputText)
+                            .WithFont(mTheme.fontBody);
   char text[64];
   std::snprintf(text, sizeof(text), "%g", mValue);
   control.GetUI()->CreateTextEntry(control, entryText, valueBounds, text, 0);
