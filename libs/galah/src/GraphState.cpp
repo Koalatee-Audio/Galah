@@ -194,6 +194,14 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
       writer.String(value.id);
       writer.F64(value.value);
     }
+
+    writer.U32(static_cast<std::uint32_t>(node.state.size()));
+
+    for (const auto& [key, value] : node.state)
+    {
+      writer.String(key);
+      writer.String(value);
+    }
   }
 
   writer.U32(static_cast<std::uint32_t>(graph.wires.size()));
@@ -293,6 +301,28 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
         error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
         return false;
       }
+    }
+
+    std::uint32_t stateCount = 0;
+
+    if (!reader.U32(stateCount) || stateCount > reader.Remaining())
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
+    }
+
+    for (std::uint32_t entry = 0; entry < stateCount; ++entry)
+    {
+      std::string key;
+      std::string value;
+
+      if (!reader.String(key) || !reader.String(value))
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+
+      node.state[key] = std::move(value);
     }
   }
 

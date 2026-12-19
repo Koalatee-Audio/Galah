@@ -16,8 +16,17 @@ GainProcessor::GainProcessor(ChannelLayout layout) : mLayout(layout) {}
 
 std::vector<ParameterDesc> GainProcessor::GetParameterDescs() const
 {
-  return {{"gain", "Gain", -std::numeric_limits<double>::infinity(),
-           std::numeric_limits<double>::infinity(), 1.0, ""}};
+  // Linear amplitude, shown as a percentage (1.0 = 100%) so it cannot be
+  // mistaken for decibels.
+  ParameterDesc gain;
+  gain.id = "gain";
+  gain.name = "Gain";
+  gain.minValue = -std::numeric_limits<double>::infinity();
+  gain.maxValue = std::numeric_limits<double>::infinity();
+  gain.defaultValue = 1.0;
+  gain.unit = "%";
+  gain.displayScale = 100.0;
+  return {gain};
 }
 
 void GainProcessor::Prepare(const ProcessSetup& setup)

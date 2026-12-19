@@ -84,12 +84,14 @@ Implemented in `galah/Parameter.h` and `RuntimeGraph`:
 
 Implemented in `galah/GraphState.h`:
 
-- The graph's own state is the `GraphDesc`: node type ids, parameter values,
-  wires and external endpoints. `RuntimeGraph::CaptureState()` snapshots the
-  live parameter values into it.
+- The graph's own state is the `GraphDesc`: node type ids, stable node ids,
+  named parameter values, opaque per-node state (file paths, names - the
+  processor interprets the keys, Galah only stores them), wires and external
+  endpoints. `RuntimeGraph::CaptureState()` snapshots the live parameter
+  values into it.
 - `SaveGraphState`/`LoadGraphState` encode it as a versioned little-endian
-  binary chunk. Version 2 stores each node's stable id and named parameter
-  values; a newer version is rejected and an older one is migrated, never
+  binary chunk. Version 2 stores each node's stable id, named parameter values
+  and opaque state; a newer version is rejected and an older one is migrated, never
   reinterpreted. Version 1 (positional values, no ids) is rejected: the project
   is pre-release and has no v1 documents.
 - `SaveGraphJson`/`LoadGraphJson` carry the same model as versioned JSON

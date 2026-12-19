@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,11 @@ struct NodeDesc
   std::string typeId;
   /** Values by parameter id; a missing id takes the declared default. */
   std::vector<ParameterValue> parameters;
+  /**
+   * Opaque per-node state that the processor interprets (file paths, names).
+   * Galah only stores and versions it; it never reads the keys.
+   */
+  std::map<std::string, std::string> state;
 };
 
 /** A connection from one output port to one input port. */

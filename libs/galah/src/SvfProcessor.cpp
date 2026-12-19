@@ -8,9 +8,17 @@ namespace galah
 {
 std::vector<ParameterDesc> SvfProcessor::GetParameterDescs() const
 {
+  ParameterDesc mode;
+  mode.id = "mode";
+  mode.name = "Mode";
+  mode.minValue = 0.0;
+  mode.maxValue = static_cast<double>(Svf::Mode::HighPassShelf);
+  mode.defaultValue = static_cast<double>(Svf::Mode::LowPass);
+  mode.flags = ParameterFlags::Stepped;
+  mode.valueLabels = {"LP", "HP", "BP", "Notch", "Peak", "Bell", "LP Shelf", "HP Shelf"};
+
   return {
-    {"mode", "Mode", 0.0, static_cast<double>(Svf::Mode::HighPassShelf),
-     static_cast<double>(Svf::Mode::LowPass), "", ParameterFlags::Stepped},
+    mode,
     {"frequency", "Frequency", 0.0, std::numeric_limits<double>::infinity(), 1000.0, "Hz"},
     {"q", "Q", 0.0, std::numeric_limits<double>::infinity(), 0.7071067811865476, ""},
     {"gain", "Gain", -std::numeric_limits<double>::infinity(),

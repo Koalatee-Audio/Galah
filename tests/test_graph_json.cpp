@@ -17,6 +17,7 @@ void RunGraphJsonChecks()
     graph.nodes[1].id = 9;
     graph.nodes[1].typeId = "svf";
     graph.nodes[1].parameters = {{"frequency", 500.0}, {"q", 0.707}};
+    graph.nodes[1].state["ir"] = "cab.wav";
     graph.wires = {{0, 0, 1, 0}};
     graph.inputs = {{0, 0}};
     graph.outputs = {{1, 0}};
@@ -36,6 +37,7 @@ void RunGraphJsonChecks()
     CHECK_EQ(loaded.nodes[1].parameters.size(), 2u);
     CHECK_EQ(loaded.nodes[1].parameters[0].id, std::string("frequency"));
     CHECK_EQ(loaded.nodes[1].parameters[0].value, 500.0);
+    CHECK_EQ(loaded.nodes[1].state.at("ir"), std::string("cab.wav"));
     CHECK_EQ(loaded.wires.size(), 1u);
     CHECK_EQ(loaded.wires[0].toPort, 0);
     CHECK_EQ(loaded.inputs.size(), 1u);

@@ -30,6 +30,8 @@ void RunGraphStateChecks()
                    Node("svf", {{"mode", 2.0}, {"frequency", 500.0}, {"q", 0.707}})};
     graph.nodes[0].id = 7;
     graph.nodes[1].id = 3;
+    graph.nodes[1].state["ir"] = "cab.wav";
+    graph.nodes[1].state["name"] = "Shared IR";
     graph.wires = {{0, 0, 1, 2}};
     graph.inputs = {{0, 0}};
     graph.outputs = {{1, 0}};
@@ -51,6 +53,9 @@ void RunGraphStateChecks()
     CHECK_EQ(loaded.nodes[1].typeId, std::string("svf"));
     CHECK_EQ(loaded.nodes[1].parameters.size(), 3u);
     CHECK_EQ(loaded.nodes[1].parameters[1].value, 500.0);
+    CHECK_EQ(loaded.nodes[1].state.size(), 2u);
+    CHECK_EQ(loaded.nodes[1].state.at("ir"), std::string("cab.wav"));
+    CHECK_EQ(loaded.nodes[1].state.at("name"), std::string("Shared IR"));
 
     CHECK_EQ(loaded.wires.size(), 1u);
     CHECK_EQ(loaded.wires[0].fromNode, 0);

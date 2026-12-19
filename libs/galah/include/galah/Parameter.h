@@ -6,6 +6,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace galah
 {
@@ -50,6 +51,10 @@ struct ParameterDesc
   /** Display unit ("Hz", "dB", ...), empty when there is none. */
   std::string unit;
   ParameterFlags flags = ParameterFlags::None;
+  /** Optional display names for stepped values, indexed by value - minValue. */
+  std::vector<std::string> valueLabels;
+  /** Multiplier applied when the value is displayed (e.g. 100 for percent). */
+  double displayScale = 1.0;
 };
 
 /** One parameter in a graph's flattened namespace. */

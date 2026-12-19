@@ -96,7 +96,15 @@ std::string SaveGraphJson(const GraphDesc& graph)
       parameters[value.id] = value.value;
     }
 
-    nodes.push_back(Json{{"id", node.id}, {"type", node.typeId}, {"parameters", std::move(parameters)}});
+    Json state = Json::object();
+
+    for (const auto& [key, value] : node.state)
+      state[key] = value;
+
+    nodes.push_back(Json{{"id", node.id},
+                         {"type", node.typeId},
+                         {"parameters", std::move(parameters)},
+                         {"state", std::move(state)}});
   }
 
   root["nodes"] = std::move(nodes);
@@ -230,6 +238,31 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
         }
 
         node.parameters.push_back({id, number});
+      }
+    }
+
+    const auto stateIt = entry.find("state");
+
+    if (stateIt != entry.end())
+    {
+      if (!stateIt->is_object())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          "nodes[" + std::to_string(index) + "].state must be an object");
+        return false;
+      }
+
+      for (const auto& [key, value] : stateIt->items())
+      {
+        if (!value.is_string())
+        {
+          error = MakeError(GraphStateErrorCode::InvalidData,
+                            "nodes[" + std::to_string(index) + "].state." + key +
+                              " must be a string");
+          return false;
+        }
+
+        node.state[key] = value.get<std::string>();
       }
     }
   }

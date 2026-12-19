@@ -20,6 +20,9 @@ std::vector<ParameterDesc> MixerProcessor::GetParameterDescs() const
     desc.id = "gain" + std::to_string(input);
     desc.name = "Gain " + std::to_string(input + 1);
     desc.defaultValue = 1.0;
+    // Linear amplitude, shown as a percentage (1.0 = 100%).
+    desc.unit = "%";
+    desc.displayScale = 100.0;
     descs.push_back(std::move(desc));
   }
 
