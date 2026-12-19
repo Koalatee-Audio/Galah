@@ -12,7 +12,7 @@ set(GALAH_TEST_SOURCES
   test_parameters.cpp
   test_processor.cpp)
 
-if(TARGET Galah::nam)
+if(TARGET galah_nam_runtime)
   list(APPEND GALAH_TEST_SOURCES test_band_path.cpp test_nam.cpp)
 endif()
 
@@ -36,8 +36,8 @@ target_compile_features(galah_tests PRIVATE cxx_std_20)
 target_compile_definitions(galah_tests PRIVATE
   GALAH_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
-if(TARGET Galah::nam)
-  target_link_libraries(galah_tests PRIVATE Galah::nam)
+# The galah aggregate already carries the NAM runtime when it exists.
+if(TARGET galah_nam_runtime)
   target_compile_definitions(galah_tests PRIVATE
     GALAH_TESTS_HAVE_NAM=1
     GALAH_NAM_MODELS_DIR="${CMAKE_SOURCE_DIR}/external/NeuralAmpModelerCore/example_models")

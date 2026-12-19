@@ -1,7 +1,9 @@
 # ---------------------------------------------------------------------------
 # Core library
 # ---------------------------------------------------------------------------
-add_library(galah STATIC
+# The core DSP library. Consumers link the `galah` aggregate (defined at the
+# repository root), which adds the NAM nodes when they are available.
+add_library(galah_core STATIC
   src/BandSplitter.cpp
   src/Chain.cpp
   src/Delay.cpp
@@ -15,18 +17,19 @@ add_library(galah STATIC
   src/SvfProcessor.cpp
   src/Version.cpp)
 
-add_library(Galah::galah ALIAS galah)
+add_library(Galah::galah_core ALIAS galah_core)
 
-target_include_directories(galah PUBLIC
+target_include_directories(galah_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
 # nlohmann/json is a private implementation detail of the JSON codec.
-target_include_directories(galah PRIVATE
+target_include_directories(galah_core PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../../external/json)
 
-target_compile_features(galah PUBLIC cxx_std_20)
+target_compile_features(galah_core PUBLIC cxx_std_20)
 
-set_target_properties(galah PROPERTIES
+set_target_properties(galah_core PROPERTIES
+  OUTPUT_NAME galah
   CXX_EXTENSIONS OFF
   CXX_STANDARD 20
   CXX_STANDARD_REQUIRED ON)

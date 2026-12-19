@@ -41,7 +41,7 @@ add_library(Galah::galahnam ALIAS galahnam)
 
 target_include_directories(galahnam PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
-target_link_libraries(galahnam PUBLIC Galah::galah)
+target_link_libraries(galahnam PUBLIC Galah::galah_core)
 target_link_libraries(galahnam PRIVATE galah_nam_headers)
 target_compile_features(galahnam PUBLIC cxx_std_20)
 target_compile_definitions(galahnam PUBLIC GALAH_HAVE_NAM=1)
@@ -53,8 +53,8 @@ set_target_properties(galahnam PROPERTIES
 
 # The complete NAM runtime for executables: the processor nodes plus the
 # registered architecture parsers, delivered as object files so the linker
-# cannot drop them.
+# cannot drop them. The `galah` aggregate (repository root) carries this, so
+# consumers link one target and never see the split.
 add_library(galah_nam_runtime INTERFACE)
 target_link_libraries(galah_nam_runtime INTERFACE galahnam galah_nam_headers)
 target_sources(galah_nam_runtime INTERFACE $<TARGET_OBJECTS:galah_nam_core>)
-add_library(Galah::nam ALIAS galah_nam_runtime)

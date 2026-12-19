@@ -70,7 +70,7 @@ Dropbear Loader keeps shipping while its internals are replaced piece by piece.
 
 | Project | Contents | Depends on |
 |---|---|---|
-| `Koalatee-Audio/Galah` | `galah`, `galahnam`, `galahiplug`, later `galahost` | NeuralAmpModelerCore (NAM only), iPlug2 (UI only) |
+| `Koalatee-Audio/Galah` | `galah` (core plus the NAM nodes behind one target), `galahiplug`, later `galahost` | NeuralAmpModelerCore (NAM only), iPlug2 (UI only) |
 | `Koalatee-Audio/Dropbear-Loader` | product shell, state, presets, editor, pedals | Galah |
 
 Rule: product code never leaks back into Galah. The DSP library stays

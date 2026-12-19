@@ -10,7 +10,6 @@ iplug_add_plugin(SimpleAmp
     resources/fonts/Roboto-Regular.ttf
   LINK
     Galah::galah
-    Galah::nam
   FORMATS DESKTOP VST2 WASM)
 
 # The model and IR are plain data files next to the standalone executable.

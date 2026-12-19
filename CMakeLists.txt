@@ -37,6 +37,17 @@ endif()
 add_subdirectory(libs/galah)
 add_subdirectory(libs/galahnam)
 
+# One public library target: the core plus the NAM nodes and runtime when the
+# external NAM checkout is present. The NAM core stays object files internally
+# so its self-registering architecture parsers cannot be dropped by the linker.
+add_library(galah INTERFACE)
+add_library(Galah::galah ALIAS galah)
+target_link_libraries(galah INTERFACE Galah::galah_core)
+
+if(TARGET galah_nam_runtime)
+  target_link_libraries(galah INTERFACE galah_nam_runtime)
+endif()
+
 if(GALAH_BUILD_IPLUG)
   add_subdirectory(libs/galahiplug)
 endif()
