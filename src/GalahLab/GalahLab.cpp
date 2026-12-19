@@ -20,6 +20,26 @@
 #include <windows.h>
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
+
+namespace
+{
+/** Asks DWM for a dark title bar; the native menu bar stays light. */
+void ApplyDarkTitleBar(void* view)
+{
+  if (view == nullptr)
+    return;
+
+  HWND topLevel = GetAncestor(static_cast<HWND>(view), GA_ROOT);
+
+  if (topLevel == nullptr)
+    return;
+
+  const BOOL dark = TRUE;
+  // DWMWA_USE_IMMERSIVE_DARK_MODE: 20 on current Windows, 19 on Windows 10.
+  DwmSetWindowAttribute(topLevel, 20, &dark, sizeof(dark));
+  DwmSetWindowAttribute(topLevel, 19, &dark, sizeof(dark));
+}
+} // namespace
 #endif
 
 namespace
@@ -65,17 +85,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
     const galah::iplug::Theme& theme = galah::iplug::DefaultDarkTheme();
 
 #ifdef OS_WIN
-    // The system theme is light; ask DWM for a dark title bar to match the UI.
-    if (void* view = pGraphics->GetWindow())
-    {
-      if (HWND topLevel = GetAncestor(static_cast<HWND>(view), GA_ROOT))
-      {
-        const BOOL dark = TRUE;
-        // 20 on current Windows, 19 on Windows 10 builds.
-        DwmSetWindowAttribute(topLevel, 20, &dark, sizeof(dark));
-        DwmSetWindowAttribute(topLevel, 19, &dark, sizeof(dark));
-      }
-    }
+    // The system theme is light; at least match the title bar to the UI.
+    ApplyDarkTitleBar(pGraphics->GetWindow());
 #endif
 
     pGraphics->AttachPanelBackground(theme.background);
