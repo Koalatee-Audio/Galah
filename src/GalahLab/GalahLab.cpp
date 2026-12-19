@@ -84,6 +84,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
     pGraphics->AttachPanelBackground(theme.background);
     pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
+    pGraphics->LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
 
     // In-app pop-up menus, styled to the theme instead of iPlug's white default.
     pGraphics->AttachPopupMenuControl();

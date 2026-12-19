@@ -307,6 +307,16 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - **2026-12-19:** Gain meter extracted (`GainMeterControl` plus
     `MeterMath`'s dB mapping and clip latch), Theme-colored and animated in
     the gallery from the idle timer.
+  - **2026-12-19:** Segment strip and split button extracted
+    (`SegmentStripControl`, `SplitButtonControl`); the strip measures its own
+    labels and takes border/label colors from the Theme, the split button
+    takes its edit icon as data and toggles itself when no parameter is
+    linked. Both are demoed in the gallery's Switches panel.
+  - **2026-12-19:** Icon fonts extracted: the complete Remix Icon and
+    Fontaudio glyph sets as constants (`IconsRemix.h`, `IconsFontaudio.h`,
+    `Icons.h`), not the product's used subset. The graph canvas trash/folder
+    icons and the gallery modal close button now draw from Remix Icon
+    instead of hand-drawn vectors.
 - [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists.
   - Processor list: search/filter, and a list or tree instead of a flat row of

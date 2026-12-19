@@ -39,3 +39,5 @@
 #define ROBOTO_FN "Roboto-Regular.ttf"
 #define IBMPLEXSANS_FN "ibm-plex-sans-medium.ttf"
 #define SPACEGROTESK_FN "space-grotesk-medium.ttf"
+#define REMIXICON_FN "remixicon.ttf"
+#define FONTAUDIO_FN "fontaudio.ttf"

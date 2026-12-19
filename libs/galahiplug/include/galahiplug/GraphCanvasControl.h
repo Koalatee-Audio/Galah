@@ -25,6 +25,9 @@ namespace galah::iplug
  * - click an input port to disconnect what feeds it
  * - click a parameter value to edit it (text entry, or a menu for enums)
  * - click the trash can in a node's footer to remove it
+ *
+ * Icons are drawn with the Remix Icon font (`kRemixIconFont`), so the editor
+ * that attaches this control must load `remixicon.ttf` first.
  */
 class GraphCanvasControl final : public ::iplug::igraphics::IControl
 {

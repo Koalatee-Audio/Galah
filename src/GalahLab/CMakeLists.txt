@@ -8,6 +8,7 @@ iplug_add_plugin(GalahLab
     resources/resource.h
   RESOURCES
     resources/fonts/Roboto-Regular.ttf
+    resources/fonts/remixicon.ttf
   LINK
     Galah::galah
     Galah::galahiplug

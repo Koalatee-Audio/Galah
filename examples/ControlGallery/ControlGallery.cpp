@@ -298,6 +298,38 @@ private:
   galah::iplug::ParameterField* mActive = nullptr;
 };
 
+/** A three-segment strip with an internal selection, no host parameter. */
+class DemoSegmentStrip final : public galah::iplug::SegmentStripControl
+{
+public:
+  DemoSegmentStrip(const ::iplug::igraphics::IRECT& bounds, const galah::iplug::Theme& theme,
+                   const ::iplug::igraphics::IText& textStyle)
+  : SegmentStripControl(bounds, {kNoParameter}, textStyle, theme, theme.accent, theme.nodeFill)
+  {
+  }
+
+protected:
+  int NumSegments() const override { return 3; }
+  const char* StripLabel() const override { return "band"; }
+
+  const char* SegmentLabel(int segment) const override
+  {
+    static const char* kLabels[] = {"LP", "BP", "HP"};
+    return kLabels[std::clamp(segment, 0, 2)];
+  }
+
+  bool IsSegmentActive(int segment) const override { return segment == mSelected; }
+
+  void ActivateSegment(int segment) override
+  {
+    mSelected = segment;
+    SetDirty(false);
+  }
+
+private:
+  int mSelected = 0;
+};
+
 /** A modal with a title, a body line and a close button on the shared stack. */
 class GalleryModalControl final : public galah::iplug::ModalPopupControl
 {
@@ -315,8 +347,12 @@ public:
       [this](::iplug::igraphics::IContainerBase*, const ::iplug::igraphics::IRECT&)
       {
         AddChildControl(new ::iplug::igraphics::IVButtonControl(
-          CloseButtonRect(), [this](::iplug::igraphics::IControl*) { Hide(true); }, "close",
-          MakeButtonStyle(mTheme)));
+          CloseButtonRect(), [this](::iplug::igraphics::IControl*) { Hide(true); },
+          galah::iplug::kIconRiCloseFill,
+          MakeButtonStyle(mTheme).WithLabelText(
+            ::iplug::igraphics::IText(mTheme.textLarge, ::iplug::igraphics::EAlign::Center,
+                                     mTheme.text)
+              .WithFont(galah::iplug::kRemixIconFont))));
       });
     SetEscapeAction([this]() { Hide(true); });
     SetDefaultAction([this]() { Hide(true); });
@@ -378,9 +414,9 @@ ControlGallery::ControlGallery(const InstanceInfo& info)
   mDemoCatalog = std::make_unique<galah::iplug::NodeCatalog>(MakeDemoRegistry(), DemoTypes());
 
   // A small graph for the canvas: input -> gain -> filter -> delay -> output.
-  const std::uint64_t gain = mDemoDocument.AddNode("gain", {120.f, 24.f});
-  const std::uint64_t filter = mDemoDocument.AddNode("svf", {120.f, 140.f});
-  const std::uint64_t delay = mDemoDocument.AddNode("delay", {320.f, 280.f});
+  const std::uint64_t gain = mDemoDocument.AddNode("gain", {120.f, 10.f});
+  const std::uint64_t filter = mDemoDocument.AddNode("svf", {120.f, 104.f});
+  const std::uint64_t delay = mDemoDocument.AddNode("delay", {330.f, 10.f});
   mDemoDocument.SetGraphInput(gain, 0);
   mDemoDocument.Connect(gain, 0, filter, 0);
   mDemoDocument.Connect(filter, 0, delay, 0);
@@ -449,6 +485,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
   pGraphics->LoadFont("IBMPlexSans", IBMPLEXSANS_FN);
   pGraphics->LoadFont("SpaceGrotesk", SPACEGROTESK_FN);
+  pGraphics->LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
+  pGraphics->LoadFont(galah::iplug::kFontaudioFont, FONTAUDIO_FN);
   pGraphics->AttachPopupMenuControl();
 
   if (IPopupMenuControl* pPopup = pGraphics->GetPopupMenuControl())
@@ -484,8 +522,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
 
   const IRECT knobsArea = right.GetFromTop(146.f);
   right = right.GetReducedFromTop(146.f + kPanelGap);
-  const IRECT tabsArea = right.GetFromTop(104.f);
-  right = right.GetReducedFromTop(104.f + kPanelGap);
+  const IRECT tabsArea = right.GetFromTop(190.f);
+  right = right.GetReducedFromTop(190.f + kPanelGap);
   const IRECT modalArea = right.GetFromTop(96.f);
   right = right.GetReducedFromTop(96.f + kPanelGap);
   const IRECT canvasArea = right;
@@ -576,6 +614,33 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     pGraphics->AttachControl(new galah::iplug::ModeToggleControl(
       modeRect, kNoParameter, "M", "S", "MONO", "STEREO", theme, theme.accent, theme.nodeFill,
       buttonText, iconText));
+
+    // Icon-font rows: the same glyphs the kit exposes as constants.
+    IRECT iconRow(content.L, content.T + 40.f, content.R, content.T + 58.f);
+    const auto attachIcons = [&](const std::vector<const char*>& icons, const char* font,
+                                 const IColor& color)
+    {
+      constexpr float kIconWidth = 24.f;
+
+      for (const char* icon : icons)
+      {
+        pGraphics->AttachControl(new ITextControl(
+          iconRow.GetFromLeft(kIconWidth), icon,
+          IText(theme.textNormal, EAlign::Center, color).WithFont(font)));
+        iconRow = iconRow.GetReducedFromLeft(kIconWidth + 2.f);
+      }
+
+      iconRow = iconRow.GetReducedFromLeft(10.f);
+    };
+
+    attachIcons({galah::iplug::kIconRiSettings3Line, galah::iplug::kIconRiPencilLine,
+                 galah::iplug::kIconRiDeleteBinLine, galah::iplug::kIconRiFolderAddLine,
+                 galah::iplug::kIconRiMagicLine},
+                galah::iplug::kRemixIconFont, theme.text);
+    attachIcons({galah::iplug::kIconFauCaretLeft, galah::iplug::kIconFauCaretRight,
+                 galah::iplug::kIconFauPlay, galah::iplug::kIconFauPowerswitch,
+                 galah::iplug::kIconFauWaveform},
+                galah::iplug::kFontaudioFont, theme.dimText);
   }
 
   // Dial knobs bound to real parameters, with a live gain meter beside them.
@@ -610,9 +675,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       new galah::iplug::DialKnobControl(knobTone, kKnobTone, theme, "Tone", knobStyle));
   }
 
-  // Rounded tab switch with a caption that follows the selection.
+  // Switch controls: tab switch, segment strip and split button.
   {
-    const IRECT content = AttachSection(pGraphics, tabsArea, "Tab switch", theme);
+    const IRECT content = AttachSection(pGraphics, tabsArea, "Switches", theme);
     const IVStyle tabStyle = DEFAULT_STYLE.WithShowLabel(false)
                                .WithShowValue(false)
                                .WithValueText(IText(theme.textNormal, EAlign::Center,
@@ -624,12 +689,21 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                .WithDrawFrame(true)
                                .WithRoundness(0.4f);
 
-    auto* pCaption = new ITextControl(content.GetFromBottom(18.f), "selected: AMP",
+    IRECT column = content;
+    const IRECT tabRow = column.GetFromTop(36.f);
+    column = column.GetReducedFromTop(40.f);
+    const IRECT captionRow = column.GetFromTop(18.f);
+    column = column.GetReducedFromTop(22.f);
+    const IRECT stripRow = column.GetFromTop(30.f);
+    column = column.GetReducedFromTop(36.f);
+    const IRECT splitRow = column.GetFromTop(30.f);
+
+    auto* pCaption = new ITextControl(captionRow, "selected: AMP",
                                      IText(theme.textSmall, EAlign::Center, theme.dimText)
                                        .WithFont(theme.fontBody));
     pGraphics->AttachControl(pCaption);
     pGraphics->AttachControl(new galah::iplug::OuterRoundedTabSwitchControl(
-      content.GetReducedFromBottom(22.f),
+      tabRow,
       [pCaption](IControl* pControl)
       {
         static const char* kNames[] = {"AMP", "SPLIT", "BYPASS"};
@@ -639,6 +713,15 @@ void ControlGallery::Layout(IGraphics* pGraphics)
         pCaption->SetDirty(false);
       },
       {"AMP", "SPLIT", "BYPASS"}, "", tabStyle));
+
+    pGraphics->AttachControl(new DemoSegmentStrip(
+      stripRow, theme, IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)));
+
+    pGraphics->AttachControl(new galah::iplug::SplitButtonControl(
+      splitRow, kNoParameter, "split", theme, theme.accent, theme.nodeFill,
+      IText(theme.textSmall, EAlign::Near, theme.text).WithFont(theme.fontBody),
+      IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody), "E",
+      [this](IControl*) { mModalStack.Open(mModal); }));
   }
 
   // Modal stack.

@@ -142,5 +142,6 @@ END
 //
 #include "..\config.h"
 ROBOTO_FN TTF ROBOTO_FN
+REMIXICON_FN TTF REMIXICON_FN
 /////////////////////////////////////////////////////////////////////////////
 #endif    // not APSTUDIO_INVOKED

@@ -8,6 +8,8 @@
 #include <memory>
 #include <string>
 
+#include "galahiplug/Icons.h"
+
 namespace galah::iplug
 {
 namespace
@@ -379,11 +381,10 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     if (!info->fileStateKey.empty())
     {
-      // Folder icon plus the loaded file name (the state the factory reads).
+      // File icon plus the loaded file name (the state the factory reads).
       const IRECT folder = FileIconBounds(node.id).GetTranslated(offsetX, offsetY);
-      g.FillRect(mTheme.accent, IRECT(folder.L, folder.T + 3.f, folder.R, folder.B));
-      g.FillRect(mTheme.accent,
-                 IRECT(folder.L, folder.T, folder.L + folder.W() * 0.45f, folder.T + 3.f));
+      g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.accent).WithFont(kRemixIconFont),
+                 kIconRiFolderAddLine, folder);
 
       const auto fileIt = node.state.find(info->fileStateKey);
       const std::string name = fileIt != node.state.end() ? FileName(fileIt->second) : "(no file)";
@@ -391,13 +392,8 @@ void GraphCanvasControl::Draw(IGraphics& g)
                  name.c_str(), IRECT(folder.R + 4.f, folder.T, trash.L - 6.f, folder.B));
     }
 
-    const float centerX = 0.5f * (trash.L + trash.R);
-    g.DrawLine(mTheme.danger, centerX - 3.f, trash.T + 1.f, centerX + 3.f, trash.T + 1.f, nullptr,
-               1.5f);
-    g.DrawLine(mTheme.danger, trash.L, trash.T + 3.f, trash.R, trash.T + 3.f, nullptr, 1.5f);
-    g.DrawRect(mTheme.danger, IRECT(trash.L + 2.f, trash.T + 5.f, trash.R - 2.f, trash.B), nullptr,
-               1.f);
-    g.DrawLine(mTheme.danger, centerX, trash.T + 7.f, centerX, trash.B - 2.f, nullptr, 1.f);
+    g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
+               kIconRiDeleteBinLine, trash);
   }
 
   // Boundary nodes on top.
