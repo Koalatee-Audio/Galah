@@ -48,6 +48,8 @@ public:
 private:
   void ApplyOutputGain();
   void AddNode(const std::string& typeId);
+  void SaveDocument();
+  void LoadDocument();
   void RebuildGraph();
   void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
   void RefreshCanvas();

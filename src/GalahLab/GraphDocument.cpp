@@ -1,11 +1,20 @@
 #include "GraphDocument.h"
 
+#include <algorithm>
+#include <cstdlib>
+#include <string>
 #include <utility>
+
+#include <nlohmann/json.hpp>
+
+#include "galah/GraphJson.h"
 
 namespace galah::lab
 {
 namespace
 {
+constexpr int kDocumentVersion = 1;
+
 /** Drops a node index from a wire list and shifts the ones after it. */
 void RemoveNodeFromWires(std::vector<Wire>& wires, int index)
 {
@@ -225,5 +234,106 @@ std::uint64_t GraphDocument::NodeIdAt(int index) const
     return 0;
 
   return mDescription.nodes[static_cast<std::size_t>(index)].id;
+}
+
+std::string GraphDocument::SaveDocumentJson() const
+{
+  nlohmann::json root;
+  root["version"] = kDocumentVersion;
+  root["nextId"] = mNextId;
+  // The graph itself uses the shared Galah JSON model.
+  root["graph"] = nlohmann::json::parse(galah::SaveGraphJson(mDescription));
+
+  nlohmann::json positions = nlohmann::json::object();
+
+  for (const auto& [id, position] : mPositions)
+    positions[std::to_string(id)] = nlohmann::json{{"x", position.x}, {"y", position.y}};
+
+  root["positions"] = std::move(positions);
+  return root.dump(2);
+}
+
+bool GraphDocument::LoadDocumentJson(const std::string& json, std::string& error)
+{
+  error.clear();
+  const nlohmann::json root = nlohmann::json::parse(json, nullptr, false);
+
+  if (root.is_discarded() || !root.is_object())
+  {
+    error = "not a GalahLab document";
+    return false;
+  }
+
+  const auto versionIt = root.find("version");
+
+  if (versionIt == root.end() || !versionIt->is_number_integer() ||
+      versionIt->get<int>() != kDocumentVersion)
+  {
+    error = "unsupported document version";
+    return false;
+  }
+
+  const auto graphIt = root.find("graph");
+
+  if (graphIt == root.end())
+  {
+    error = "missing graph";
+    return false;
+  }
+
+  GraphDesc description;
+  galah::GraphStateError stateError;
+
+  if (!galah::LoadGraphJson(graphIt->dump(), description, stateError))
+  {
+    error = stateError.message;
+    return false;
+  }
+
+  std::map<std::uint64_t, Position> positions;
+  positions[kGraphInputId] = {24.f, 150.f};
+  positions[kGraphOutputId] = {520.f, 150.f};
+
+  const auto positionsIt = root.find("positions");
+
+  if (positionsIt != root.end())
+  {
+    if (!positionsIt->is_object())
+    {
+      error = "positions must be an object";
+      return false;
+    }
+
+    for (const auto& [key, value] : positionsIt->items())
+    {
+      if (!value.is_object() || !value.contains("x") || !value.contains("y") ||
+          !value["x"].is_number() || !value["y"].is_number())
+      {
+        error = "position " + key + " must be {x, y}";
+        return false;
+      }
+
+      positions[std::strtoull(key.c_str(), nullptr, 10)] = {value["x"].get<float>(),
+                                                           value["y"].get<float>()};
+    }
+  }
+
+  std::uint64_t nextId = 3;
+  const auto nextIt = root.find("nextId");
+
+  if (nextIt != root.end() && nextIt->is_number_unsigned())
+    nextId = nextIt->get<std::uint64_t>();
+
+  for (const NodeDesc& node : description.nodes)
+    nextId = std::max(nextId, node.id + 1);
+
+  nextId = std::max(nextId, std::uint64_t{3});
+
+  mDescription = std::move(description);
+  mPositions = std::move(positions);
+  mNextId = nextId;
+  mSelected = 0;
+  ++mRevision;
+  return true;
 }
 } // namespace galah::lab

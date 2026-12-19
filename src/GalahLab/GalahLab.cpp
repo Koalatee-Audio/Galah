@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -48,6 +51,17 @@ constexpr int kMaxBlockSize = 1024;
 
 constexpr int kCanvasTag = 9000;
 constexpr int kStatusTag = 9001;
+
+/** iPlug returns the full path in fileName on Windows; elsewhere join them. */
+std::filesystem::path ResolvePath(const WDL_String& fileName, const WDL_String& path)
+{
+  const std::filesystem::path file(fileName.Get());
+
+  if (file.is_absolute())
+    return file;
+
+  return std::filesystem::path(path.Get()) / file;
+}
 } // namespace
 
 GalahLab::GalahLab(const InstanceInfo& info)
@@ -154,6 +168,15 @@ GalahLab::GalahLab(const InstanceInfo& info)
       column = column.GetReducedFromTop(buttonHeight + 4.f);
     }
 
+    column = column.GetReducedFromTop(8.f);
+    pGraphics->AttachControl(new IVButtonControl(
+      column.GetFromTop(buttonHeight), [this](IControl*) { SaveDocument(); }, "save graph",
+      paletteStyle, true, false));
+    column = column.GetReducedFromTop(buttonHeight + 4.f);
+    pGraphics->AttachControl(new IVButtonControl(
+      column.GetFromTop(buttonHeight), [this](IControl*) { LoadDocument(); }, "load graph",
+      paletteStyle, true, false));
+
     pGraphics->AttachControl(new IVSliderControl(
       sidebar.GetPadded(-10.f).GetFromBottom(30.f), kOutputGain, "Output",
       DEFAULT_STYLE.WithLabelText(IText(theme.textSmall, EAlign::Near, theme.dimText))
@@ -250,6 +273,88 @@ void GalahLab::AddNode(const std::string& typeId)
   mGraphDirty = true;
   RefreshCanvas();
   RefreshStatus();
+}
+
+void GalahLab::SaveDocument()
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  WDL_String fileName("graph.galahlab.json");
+  WDL_String path;
+  pGraphics->PromptForFile(
+    fileName, path, EFileAction::Save, "json",
+    [this](const WDL_String& chosenName, const WDL_String& chosenPath)
+    {
+      if (chosenName.GetLength() == 0)
+        return;
+
+      const std::filesystem::path file = ResolvePath(chosenName, chosenPath);
+      std::ofstream output(file, std::ios::binary);
+
+      if (output)
+      {
+        output << mDocument.SaveDocumentJson();
+        mStatus = "saved " + file.filename().string();
+      }
+      else
+      {
+        mStatus = "cannot write " + file.string();
+      }
+
+      RefreshStatus();
+    });
+#endif
+}
+
+void GalahLab::LoadDocument()
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  WDL_String fileName;
+  WDL_String path;
+  pGraphics->PromptForFile(
+    fileName, path, EFileAction::Open, "json",
+    [this](const WDL_String& chosenName, const WDL_String& chosenPath)
+    {
+      if (chosenName.GetLength() == 0)
+        return;
+
+      const std::filesystem::path file = ResolvePath(chosenName, chosenPath);
+      std::ifstream input(file, std::ios::binary);
+
+      if (!input)
+      {
+        mStatus = "cannot read " + file.string();
+        RefreshStatus();
+        return;
+      }
+
+      const std::string json{std::istreambuf_iterator<char>(input),
+                             std::istreambuf_iterator<char>()};
+      std::string error;
+
+      if (mDocument.LoadDocumentJson(json, error))
+      {
+        mGraphDirty = true;
+        mStatus = "loaded " + file.filename().string();
+        RefreshCanvas();
+      }
+      else
+      {
+        mStatus = "load failed: " + error;
+      }
+
+      RefreshStatus();
+    });
+#endif
 }
 
 void GalahLab::RebuildGraph()

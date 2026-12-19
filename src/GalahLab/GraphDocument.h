@@ -68,6 +68,12 @@ public:
   /** Node id of a wire's source or target, 0 when the index is invalid. */
   std::uint64_t NodeIdAt(int index) const;
 
+  /** Serializes the graph plus editor state (node positions, next id). */
+  std::string SaveDocumentJson() const;
+
+  /** Replaces the document; keeps it on failure and reports why. */
+  bool LoadDocumentJson(const std::string& json, std::string& error);
+
 private:
   GraphDesc mDescription;
   std::map<std::uint64_t, Position> mPositions;

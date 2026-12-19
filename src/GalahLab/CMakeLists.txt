@@ -1,3 +1,8 @@
+# The lab's document format uses the same vendored JSON as galah's codec.
+add_library(galah_lab_json INTERFACE)
+target_include_directories(galah_lab_json INTERFACE
+  ${CMAKE_SOURCE_DIR}/external/json)
+
 # GalahLab is a tool: standalone application plus the Wasm UI/DSP modules.
 iplug_add_plugin(GalahLab
   SOURCES
@@ -16,4 +21,5 @@ iplug_add_plugin(GalahLab
   LINK
     Galah::galah
     Galah::galahiplug
+    galah_lab_json
   FORMATS APP WASM)
