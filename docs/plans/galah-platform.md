@@ -300,6 +300,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `galahiplug`: `ModalPopupControl`/`ModalStack` (theme-colored),
     `DialKnobControl`, `OuterRoundedTabSwitchControl` and the draw/text
     helpers, adapted from Dropbear Loader's UI to the shared Theme.
+  - **2026-12-19:** Button family extracted from the product:
+    `ActionButtonControl`, `FlagButtonControl` and `ModeToggleControl` in
+    `galahiplug/Buttons.h`, demoed in the gallery; the toggle clicks and the
+    action-opened modal were verified in the running app.
 - [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists.
   - Processor list: search/filter, and a list or tree instead of a flat row of

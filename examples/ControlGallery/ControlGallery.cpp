@@ -289,7 +289,7 @@ public:
 private:
   ::iplug::igraphics::IRECT RowBounds(int row) const
   {
-    constexpr float kRowHeight = 30.f;
+    constexpr float kRowHeight = 28.f;
     const float top = mRECT.T + kRowHeight * static_cast<float>(row);
     return ::iplug::igraphics::IRECT(mRECT.L, top, mRECT.R, top + kRowHeight);
   }
@@ -462,7 +462,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   left = left.GetReducedFromTop(paletteHeight + kPanelGap);
   const IRECT textArea = left.GetFromTop(190.f);
   left = left.GetReducedFromTop(190.f + kPanelGap);
-  const IRECT fieldsArea = left;
+  const IRECT fieldsArea = left.GetFromTop(198.f);
+  left = left.GetReducedFromTop(198.f + kPanelGap);
+  const IRECT buttonsArea = left;
 
   const IRECT knobsArea = right.GetFromTop(146.f);
   right = right.GetReducedFromTop(146.f + kPanelGap);
@@ -532,6 +534,32 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     descs.push_back(drive);
 
     pGraphics->AttachControl(new FieldInspectorControl(content, theme, std::move(descs)));
+  }
+
+  // Button family: action, flag toggle and mode toggle, side by side.
+  {
+    const IRECT content = AttachSection(pGraphics, buttonsArea, "Buttons", theme);
+    const IText buttonText =
+      IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody);
+    const IText iconText =
+      IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody);
+
+    const float height = std::min(34.f, content.H());
+    const float width = (content.W() - 2.f * 6.f) / 3.f;
+    const IRECT actionRect(content.L, content.T, content.L + width, content.T + height);
+    const IRECT flagRect(actionRect.R + 6.f, content.T, actionRect.R + 6.f + width,
+                         content.T + height);
+    const IRECT modeRect(flagRect.R + 6.f, content.T, flagRect.R + 6.f + width,
+                         content.T + height);
+
+    pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+      actionRect, [this](IControl*) { mModalStack.Open(mModal); }, "action", theme,
+      theme.accent, buttonText));
+    pGraphics->AttachControl(new galah::iplug::FlagButtonControl(
+      flagRect, kNoParameter, "flag", theme, theme.accent, theme.nodeFill, buttonText));
+    pGraphics->AttachControl(new galah::iplug::ModeToggleControl(
+      modeRect, kNoParameter, "M", "S", "MONO", "STEREO", theme, theme.accent, theme.nodeFill,
+      buttonText, iconText));
   }
 
   // Dial knobs bound to real parameters.
