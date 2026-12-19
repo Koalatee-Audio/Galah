@@ -223,7 +223,7 @@ public:
 
 // ---- Helpers ----
 
-galah::NodeDesc Node(const char* type, std::vector<double> parameters = {})
+galah::NodeDesc Node(const char* type, std::vector<galah::ParameterValue> parameters = {})
 {
   galah::NodeDesc node;
   node.typeId = type;
@@ -342,7 +342,7 @@ void RunGraphRunnerChecks()
   // Two gains in series.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {0.5}), Node("test.gain", {0.5})};
+    desc.nodes = {Node("test.gain", {{"gain", 0.5}}), Node("test.gain", {{"gain", 0.5}})};
     desc.wires = {{0, 0, 1, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{1, 0}};
@@ -372,7 +372,7 @@ void RunGraphRunnerChecks()
   // A delay reports its latency and keeps state across blocks.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.delay", {3.0})};
+    desc.nodes = {Node("test.delay", {{"delay", 3.0}})};
     desc.inputs = {{0, 0}};
     desc.outputs = {{0, 0}};
 
@@ -400,7 +400,7 @@ void RunGraphRunnerChecks()
   // mixer and the result is bit-identical to the hand-written chain.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.splitter"), Node("test.delay", {5.0}), Node("test.gain", {1.0}),
+    desc.nodes = {Node("test.splitter"), Node("test.delay", {{"delay", 5.0}}), Node("test.gain", {{"gain", 1.0}}),
                   Node("test.mixer")};
     desc.wires = {{0, 0, 1, 0}, {0, 1, 2, 0}, {1, 0, 3, 0}, {2, 0, 3, 1}};
     desc.inputs = {{0, 0}};
@@ -431,7 +431,7 @@ void RunGraphRunnerChecks()
   // Splitter fan-out through two gains.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.splitter"), Node("test.gain", {0.5}), Node("test.gain", {0.25}),
+    desc.nodes = {Node("test.splitter"), Node("test.gain", {{"gain", 0.5}}), Node("test.gain", {{"gain", 0.25}}),
                   Node("test.mixer")};
     desc.wires = {{0, 0, 1, 0}, {0, 1, 2, 0}, {1, 0, 3, 0}, {2, 0, 3, 1}};
     desc.inputs = {{0, 0}};
@@ -454,7 +454,7 @@ void RunGraphRunnerChecks()
   // An unconnected input port reads as silence.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {1.0}), Node("test.mixer")};
+    desc.nodes = {Node("test.gain", {{"gain", 1.0}}), Node("test.mixer")};
     desc.wires = {{0, 0, 1, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{1, 0}};
@@ -476,7 +476,7 @@ void RunGraphRunnerChecks()
   // Two graph outputs with different path latencies are aligned at the boundary.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {1.0}), Node("test.delay", {4.0})};
+    desc.nodes = {Node("test.gain", {{"gain", 1.0}}), Node("test.delay", {{"delay", 4.0}})};
     desc.wires = {{0, 0, 1, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{0, 0}, {1, 0}};
@@ -505,7 +505,7 @@ void RunGraphRunnerChecks()
   // delayed, so both contributions stay aligned.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.delay", {2.0}), Node("test.mixer")};
+    desc.nodes = {Node("test.delay", {{"delay", 2.0}}), Node("test.mixer")};
     desc.wires = {{0, 0, 1, 1}};
     desc.inputs = {{1, 0}, {0, 0}};
     desc.outputs = {{1, 0}};
@@ -533,8 +533,8 @@ void RunGraphRunnerChecks()
   // Liveness reuse: a four-gain chain needs two buffers, not four.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {1.0}), Node("test.gain", {1.0}), Node("test.gain", {1.0}),
-                  Node("test.gain", {1.0})};
+    desc.nodes = {Node("test.gain", {{"gain", 1.0}}), Node("test.gain", {{"gain", 1.0}}), Node("test.gain", {{"gain", 1.0}}),
+                  Node("test.gain", {{"gain", 1.0}})};
     desc.wires = {{0, 0, 1, 0}, {1, 0, 2, 0}, {2, 0, 3, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{3, 0}};
@@ -549,7 +549,7 @@ void RunGraphRunnerChecks()
   // A compiled graph is a processor itself: a subgraph node keeps working.
   {
     galah::GraphDesc inner;
-    inner.nodes = {Node("test.delay", {2.0})};
+    inner.nodes = {Node("test.delay", {{"delay", 2.0}})};
     inner.inputs = {{0, 0}};
     inner.outputs = {{0, 0}};
 
@@ -582,7 +582,7 @@ void RunGraphRunnerChecks()
   // Stereo path: both channels reach the output.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.stereo.gain", {0.5})};
+    desc.nodes = {Node("test.stereo.gain", {{"gain", 0.5}})};
     desc.inputs = {{0, 0}};
     desc.outputs = {{0, 0}};
 
@@ -628,7 +628,7 @@ void RunGraphRunnerChecks()
   // the result.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.delay", {3.0})};
+    desc.nodes = {Node("test.delay", {{"delay", 3.0}})};
     desc.inputs = {{0, 0}};
     desc.outputs = {{0, 0}};
 
@@ -649,7 +649,7 @@ void RunGraphRunnerChecks()
   // Reset clears processor tails and PDC delay lines.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.delay", {2.0})};
+    desc.nodes = {Node("test.delay", {{"delay", 2.0}})};
     desc.inputs = {{0, 0}};
     desc.outputs = {{0, 0}};
 
@@ -702,7 +702,7 @@ void RunGraphRunnerChecks()
   {
     // Wire to a port the processor does not have.
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {1.0}), Node("test.gain", {1.0})};
+    desc.nodes = {Node("test.gain", {{"gain", 1.0}}), Node("test.gain", {{"gain", 1.0}})};
     desc.wires = {{0, 0, 1, 3}};
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
@@ -712,7 +712,7 @@ void RunGraphRunnerChecks()
   {
     // Layout mismatch: stereo output into a mono input.
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.stereo.gain", {1.0}), Node("test.gain", {1.0})};
+    desc.nodes = {Node("test.stereo.gain", {{"gain", 1.0}}), Node("test.gain", {{"gain", 1.0}})};
     desc.wires = {{0, 0, 1, 0}};
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
@@ -722,7 +722,7 @@ void RunGraphRunnerChecks()
   {
     // Graph input endpoint references a missing node.
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {1.0})};
+    desc.nodes = {Node("test.gain", {{"gain", 1.0}})};
     desc.inputs = {{7, 0}};
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
@@ -732,7 +732,7 @@ void RunGraphRunnerChecks()
   {
     // Two external inputs into one port.
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {1.0})};
+    desc.nodes = {Node("test.gain", {{"gain", 1.0}})};
     desc.inputs = {{0, 0}, {0, 0}};
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
@@ -742,7 +742,7 @@ void RunGraphRunnerChecks()
   {
     // Graph output port out of range.
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.gain", {1.0})};
+    desc.nodes = {Node("test.gain", {{"gain", 1.0}})};
     desc.outputs = {{0, 2}};
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
@@ -754,7 +754,7 @@ void RunGraphRunnerChecks()
   // frames also prove the carry survives across blocks.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.mixer"), Node("test.delay", {2.0})};
+    desc.nodes = {Node("test.mixer"), Node("test.delay", {{"delay", 2.0}})};
     desc.wires = {{0, 0, 1, 0}, {1, 0, 0, 1}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{1, 0}};
@@ -797,7 +797,7 @@ void RunGraphRunnerChecks()
   // buffer reuse inside it, and echoes scaled by the loop gain.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.mixer"), Node("test.delay", {2.0}), Node("test.gain", {0.5})};
+    desc.nodes = {Node("test.mixer"), Node("test.delay", {{"delay", 2.0}}), Node("test.gain", {{"gain", 0.5}})};
     desc.wires = {{0, 0, 1, 0}, {1, 0, 2, 0}, {2, 0, 0, 1}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{2, 0}};
@@ -844,7 +844,7 @@ void RunGraphRunnerChecks()
   // zero: the break is decided from live parameter values at compile time.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.mixer"), Node("test.gain", {1.0})};
+    desc.nodes = {Node("test.mixer"), Node("test.gain", {{"gain", 1.0}})};
     desc.wires = {{0, 0, 1, 0}, {1, 0, 0, 1}};
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
@@ -853,7 +853,7 @@ void RunGraphRunnerChecks()
 
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.mixer"), Node("test.delay", {0.0})};
+    desc.nodes = {Node("test.mixer"), Node("test.delay", {{"delay", 0.0}})};
     desc.wires = {{0, 0, 1, 0}, {1, 0, 0, 1}};
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
@@ -863,7 +863,7 @@ void RunGraphRunnerChecks()
   // A delay feeding itself is a valid (silent) loop.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("test.delay", {4.0})};
+    desc.nodes = {Node("test.delay", {{"delay", 4.0}})};
     desc.wires = {{0, 0, 0, 0}};
     desc.outputs = {{0, 0}};
 
@@ -884,7 +884,7 @@ void RunGraphRunnerChecks()
   // A composite node hides its own cycle: the outer graph stays acyclic.
   {
     galah::GraphDesc inner;
-    inner.nodes = {Node("test.mixer"), Node("test.delay", {1.0})};
+    inner.nodes = {Node("test.mixer"), Node("test.delay", {{"delay", 1.0}})};
     inner.wires = {{0, 0, 1, 0}, {1, 0, 0, 1}};
     inner.inputs = {{0, 0}};
     inner.outputs = {{1, 0}};

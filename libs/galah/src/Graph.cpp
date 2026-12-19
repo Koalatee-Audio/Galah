@@ -29,6 +29,27 @@ std::vector<GraphError> ValidateGraph(const GraphDesc& graph, CyclePolicy cycles
 {
   std::vector<GraphError> errors;
 
+  // Stable ids are optional (0 = unassigned) but must be unique when present.
+  for (int index = 0; index < static_cast<int>(graph.nodes.size()); ++index)
+  {
+    const NodeDesc& node = graph.nodes[static_cast<std::size_t>(index)];
+
+    if (node.id == 0)
+      continue;
+
+    for (int previous = 0; previous < index; ++previous)
+    {
+      if (graph.nodes[static_cast<std::size_t>(previous)].id == node.id)
+      {
+        errors.push_back(MakeError(GraphErrorCode::DuplicateNodeId, index, -1, -1,
+                                   "node " + std::to_string(index) + ": id " +
+                                     std::to_string(node.id) + " is already used by node " +
+                                     std::to_string(previous)));
+        break;
+      }
+    }
+  }
+
   // Wire endpoints and ports.
   for (int index = 0; index < static_cast<int>(graph.wires.size()); ++index)
   {

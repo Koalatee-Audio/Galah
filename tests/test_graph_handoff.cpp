@@ -11,7 +11,7 @@
 
 namespace
 {
-galah::NodeDesc Node(const char* type, std::vector<double> parameters = {})
+galah::NodeDesc Node(const char* type, std::vector<galah::ParameterValue> parameters = {})
 {
   galah::NodeDesc node;
   node.typeId = type;
@@ -31,7 +31,7 @@ std::unique_ptr<galah::RuntimeGraph> MakeGainGraph(const galah::ProcessorRegistr
                                                   double gain)
 {
   galah::GraphDesc desc;
-  desc.nodes = {Node("gain", {gain})};
+  desc.nodes = {Node("gain", {{"gain", gain}})};
   desc.inputs = {{0, 0}};
   desc.outputs = {{0, 0}};
 

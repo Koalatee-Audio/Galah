@@ -59,6 +59,13 @@ Implemented in `galah/Parameter.h` and `RuntimeGraph`:
 - Each processor type declares `ParameterDesc` entries: stable string id,
   display name, domain (unbounded unless the type knows better), default, unit
   and flags (`Stepped`, `Boolean`, `Hidden`).
+- `NodeDesc` values are named (`{id, value}`): a missing id takes the declared
+  default, while an unknown id, a duplicate, a non-finite value or one outside
+  the declared domain is an `InvalidParameter` error from `Compile`.
+- `NodeDesc::id` is a stable identity (a small per-graph counter, 0 when
+  unassigned) used by editor bindings and saved state. `NodeId` remains the
+  node's position in the description, which is what wires and endpoints
+  reference; the editor remaps them when it edits the graph.
 - Values live in a graph-owned store (`std::atomic<double>` per parameter
   instance, `ParameterStore`). `SetParameterValues` binds a node's range before
   `Prepare`, so latency and allocation can depend on parameters; processors
@@ -81,8 +88,13 @@ Implemented in `galah/GraphState.h`:
   wires and external endpoints. `RuntimeGraph::CaptureState()` snapshots the
   live parameter values into it.
 - `SaveGraphState`/`LoadGraphState` encode it as a versioned little-endian
-  binary chunk. A newer version is rejected and an older one is migrated,
-  never reinterpreted.
+  binary chunk. Version 2 stores each node's stable id and named parameter
+  values; a newer version is rejected and an older one is migrated, never
+  reinterpreted. Version 1 (positional values, no ids) is rejected: the project
+  is pre-release and has no v1 documents.
+- `SaveGraphJson`/`LoadGraphJson` carry the same model as versioned JSON
+  (nlohmann/json, MIT) for the graph editor and hand edits. The binary chunk
+  remains the product state format.
 - The consuming application owns its state document and embeds this chunk
   (Dropbear keeps its DBLR chunk around it).
 

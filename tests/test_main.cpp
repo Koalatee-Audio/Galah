@@ -11,6 +11,7 @@ void RunChainChecks();
 void RunDelayChecks();
 void RunGraphChecks();
 void RunGraphHandoffChecks();
+void RunGraphJsonChecks();
 void RunGraphRunnerChecks();
 void RunGraphStateChecks();
 void RunMixerChecks();
@@ -35,6 +36,7 @@ int main()
   RunDelayChecks();
   RunGraphChecks();
   RunGraphHandoffChecks();
+  RunGraphJsonChecks();
   RunGraphRunnerChecks();
   RunGraphStateChecks();
   RunMixerChecks();

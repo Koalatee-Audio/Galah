@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -7,17 +8,33 @@
 
 namespace galah
 {
+/** Index of a node in GraphDesc::nodes; wires and endpoints reference it. */
 using NodeId = int;
 
 inline constexpr NodeId kInvalidNode = -1;
 
+/** One named parameter value of a node. */
+struct ParameterValue
+{
+  /** ParameterDesc::id of the processor type. */
+  std::string id;
+  double value = 0.0;
+};
+
 /** One processor instance in a graph description. */
 struct NodeDesc
 {
+  /**
+   * Stable identity for editor bindings and saved state, assigned by the
+   * editor with a small per-graph counter; it survives insert, remove and
+   * reorder. Zero means unassigned. Wires keep referencing NodeId (position),
+   * and the editor remaps them when it edits the graph.
+   */
+  std::uint64_t id = 0;
   /** Registered processor type ("gain", "nam", ...). */
   std::string typeId;
-  /** Values indexed by the type's ParameterDesc order. */
-  std::vector<double> parameters;
+  /** Values by parameter id; a missing id takes the declared default. */
+  std::vector<ParameterValue> parameters;
 };
 
 /** A connection from one output port to one input port. */
@@ -61,6 +78,7 @@ struct GraphDesc
 enum class GraphErrorCode
 {
   UnknownNode,
+  DuplicateNodeId,
   InvalidPort,
   DuplicateInput,
   Cycle,

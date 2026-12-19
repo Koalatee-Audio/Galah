@@ -4,6 +4,7 @@
 #include "galah/Smoothing.h"
 #include "galah/SvfProcessor.h"
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -13,7 +14,7 @@
 
 namespace
 {
-galah::NodeDesc Node(const char* type, std::vector<double> parameters = {})
+galah::NodeDesc Node(const char* type, std::vector<galah::ParameterValue> parameters = {})
 {
   galah::NodeDesc node;
   node.typeId = type;
@@ -57,7 +58,7 @@ void RunParameterChecks()
   // come from NodeDesc or fall back to the declared default.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("gain", {0.5}), Node("gain")};
+    desc.nodes = {Node("gain", {{"gain", 0.5}}), Node("gain")};
     desc.wires = {{0, 0, 1, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{1, 0}};
@@ -84,7 +85,7 @@ void RunParameterChecks()
   // changes are ramped over 10 ms instead of clicking.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("gain", {0.5}), Node("gain")};
+    desc.nodes = {Node("gain", {{"gain", 0.5}}), Node("gain")};
     desc.wires = {{0, 0, 1, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{1, 0}};
@@ -130,7 +131,7 @@ void RunParameterChecks()
   // An SVF node declares its four parameters in order.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("svf", {2.0, 500.0, 0.5, 6.0})};
+    desc.nodes = {Node("svf", {{"mode", 2.0}, {"frequency", 500.0}, {"q", 0.5}, {"gain", 6.0}})};
     desc.inputs = {{0, 0}};
     desc.outputs = {{0, 0}};
 
@@ -157,8 +158,65 @@ void RunParameterChecks()
   // More values than the node declares is a compile error.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("gain", {1.0, 2.0})};
+    desc.nodes = {Node("gain", {{"gain", 1.0}, {"gain", 2.0}})};
 
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(!result.Succeeded());
+
+    bool found = false;
+
+    for (const galah::GraphError& error : result.errors)
+    {
+      if (error.code == galah::GraphErrorCode::InvalidParameter)
+        found = true;
+    }
+
+    CHECK(found);
+  }
+
+  // Unknown parameter ids are a compile error.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("gain", {{"nope", 1.0}})};
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(!result.Succeeded());
+
+    bool found = false;
+
+    for (const galah::GraphError& error : result.errors)
+    {
+      if (error.code == galah::GraphErrorCode::InvalidParameter &&
+          error.message.find("nope") != std::string::npos)
+        found = true;
+    }
+
+    CHECK(found);
+  }
+
+  // Values outside the type's declared domain are a compile error naming the
+  // node and the parameter.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("svf", {{"frequency", -1.0}})};
+    const galah::CompileResult result = galah::Compile(desc, registry);
+    CHECK(!result.Succeeded());
+
+    bool found = false;
+
+    for (const galah::GraphError& error : result.errors)
+    {
+      if (error.code == galah::GraphErrorCode::InvalidParameter &&
+          error.message.find("frequency") != std::string::npos)
+        found = true;
+    }
+
+    CHECK(found);
+  }
+
+  // Non-finite values are rejected even when the domain is unbounded.
+  {
+    galah::GraphDesc desc;
+    desc.nodes = {Node("gain", {{"gain", std::numeric_limits<double>::quiet_NaN()}})};
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
 
@@ -213,6 +271,6 @@ void RunParameterChecks()
     // The nested value is part of the captured state.
     const galah::GraphDesc captured = graph.CaptureState();
     CHECK_EQ(captured.nodes[0].parameters.size(), 1u);
-    CHECK_EQ(captured.nodes[0].parameters[0], 0.5);
+    CHECK_EQ(captured.nodes[0].parameters[0].value, 0.5);
   }
 }

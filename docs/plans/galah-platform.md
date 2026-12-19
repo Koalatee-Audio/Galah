@@ -251,9 +251,11 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     costs at least one block) versus sample-accurate scheduling within a
     block; how a node declares it breaks feedback; how latency compensation
     treats a loop without shortening the feedback path.
-- [ ] **G7 - Standalone GraphLab.** A standalone-only example app for
-  designing and prototyping processor graphs live: add/remove/rewire nodes,
-  edit each node's parameters, and hear the result while playing.
+- [ ] **G7 - GalahLab.** A standalone tool for designing and prototyping
+  processor graphs live: add/remove/rewire nodes, edit each node's
+  parameters, and hear the result while playing. It lives in a new top-level
+  `src/GalahLab` (it is a tool, not an example) and builds for standalone and
+  Wasm; SimpleAmp stays the plugin example.
   - The node-graph canvas and inspector talk to `RuntimeGraph` directly
     (UI-only bindings, no host parameters), so iPlug2's fixed parameter count
     stops mattering.
@@ -264,8 +266,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     they settle; the library gains its iPlug2 dependency here.
   - UI components must scale with the editor bounds and work in a
     responsive layout, not only at a fixed pixel size.
-  - Stable node identity (an id that survives insert/remove/reorder) is part
-    of this phase: the editor bindings and value transfer need it.
+  - Model prerequisites: a stable numeric node id (`uint64`, small
+    per-graph counter) that survives insert/remove/reorder, named node
+    parameters, graph chunk v2, and a JSON codec for editor files and quick
+    hand edits.
   - Acceptance: design a reverb pedal from an empty graph in the app, hear
     edits while playing, save and reload the graph, and no audio-thread
     allocation occurs.
@@ -287,12 +291,6 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 - Does `galahiplug` stay a second target in this repository or become its own
   repository once it has a second consumer? (Current default: same repo.)
 - Sample-accurate automation or per-block parameter updates only?
-- Feedback scheduling: block-quantized (a delay breaks the loop once per
-  block) or sample-accurate within a block?
-- How does a node declare that it breaks a feedback cycle, and how does PDC
-  treat a loop without shortening the feedback path?
-- Stable node identity: a new `GraphDesc` field (state format v2 plus a
-  migration) or an editor-side map?
 
 ## Risks
 
@@ -337,4 +335,6 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 | 2026-12-17 | Plan reordered | Done | Examples seed first (standalone app), then UI extraction, then the product wrapper; iPlug2 becomes a real dependency in G5 |
 | 2026-12-18 | Plan reordered | Done | Cyclic graph support (G6) and the standalone GraphLab (G7) come first; galahiplug extraction moved to G8; feedback loops moved from non-goal to in scope; UI components must be responsive |
 | 2026-12-18 | G6 | Done | Feedback cycles: `FeedbackBreakSamples`, SCC scheduling, sample-accurate loop evaluation, no PDC or buffer reuse inside a loop; `Cycle` errors for breaker-less loops; contract revised |
+| 2026-12-18 | Named parameters and node ids | Done | `NodeDesc` carries a stable id and named values; `Compile` validates unknown/duplicate/non-finite/out-of-range values; graph chunk v2; JSON codec (nlohmann/json 3.12.0) with tests |
+| 2026-12-18 | G7 naming and home | Decided | The tool is **GalahLab**, under a new top-level `src/`, standalone + Wasm; stable node ids are small numeric (`uint64` counter), not GUIDs |
 | 2026-12-18 | State and parameter format | Decided | Named parameters in `NodeDesc`; binary graph chunk v2 (v1 rejected with a clear error - blank slate); JSON codec with the same version (nlohmann/json, MIT) for the GraphLab; finite values only; `Compile` hard-errors on a value outside its declared domain with a diagnostic naming the node and parameter; finite domains where a type knows them, and the app may narrow further |

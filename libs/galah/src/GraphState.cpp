@@ -31,6 +31,12 @@ public:
 
   void I32(int value) { U32(static_cast<std::uint32_t>(value)); }
 
+  void U64(std::uint64_t value)
+  {
+    for (int shift = 0; shift < 64; shift += 8)
+      mBytes.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+  }
+
   void F64(double value)
   {
     std::uint64_t bits = 0;
@@ -90,6 +96,19 @@ public:
       return false;
 
     value = static_cast<int>(static_cast<std::int32_t>(raw));
+    return true;
+  }
+
+  bool U64(std::uint64_t& value)
+  {
+    if (Remaining() < 8)
+      return false;
+
+    value = 0;
+
+    for (int shift = 0; shift < 64; shift += 8)
+      value |= static_cast<std::uint64_t>(mBytes[mPos++]) << shift;
+
     return true;
   }
 
@@ -166,11 +185,15 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
 
   for (const NodeDesc& node : graph.nodes)
   {
+    writer.U64(node.id);
     writer.String(node.typeId);
     writer.U32(static_cast<std::uint32_t>(node.parameters.size()));
 
-    for (const double value : node.parameters)
-      writer.F64(value);
+    for (const ParameterValue& value : node.parameters)
+    {
+      writer.String(value.id);
+      writer.F64(value.value);
+    }
   }
 
   writer.U32(static_cast<std::uint32_t>(graph.wires.size()));
@@ -227,12 +250,14 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Migration hook: version 1 is current. Older chunks get an explicit
+  // Migration hook: version 2 is current. Older chunks get an explicit
   // conversion case here; they are never reinterpreted as the current layout.
-  if (version != 1)
+  if (version != 2)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
-                      "chunk version " + std::to_string(version) + " is not supported");
+                      "chunk version " + std::to_string(version) +
+                        " is not supported (v1 documents are gone with the blank-slate "
+                        "v2 format)");
     return false;
   }
 
@@ -252,7 +277,7 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
   {
     std::uint32_t parameterCount = 0;
 
-    if (!reader.String(node.typeId) || !reader.U32(parameterCount) ||
+    if (!reader.U64(node.id) || !reader.String(node.typeId) || !reader.U32(parameterCount) ||
         parameterCount > reader.Remaining())
     {
       error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
@@ -261,9 +286,9 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
 
     node.parameters.resize(parameterCount);
 
-    for (double& value : node.parameters)
+    for (ParameterValue& value : node.parameters)
     {
-      if (!reader.F64(value))
+      if (!reader.String(value.id) || !reader.F64(value.value))
       {
         error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
         return false;

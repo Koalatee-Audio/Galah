@@ -12,7 +12,7 @@
 
 namespace
 {
-galah::NodeDesc Node(const char* type, std::vector<double> parameters = {})
+galah::NodeDesc Node(const char* type, std::vector<galah::ParameterValue> parameters = {})
 {
   galah::NodeDesc node;
   node.typeId = type;
@@ -55,7 +55,7 @@ void RunChainChecks()
   // A mono chain wires each node to the next and exposes the ends.
   {
     const galah::GraphDesc desc =
-      galah::MakeLinearChain({Node("gain", {0.5}), Node("gain", {0.5})});
+      galah::MakeLinearChain({Node("gain", {{"gain", 0.5}}), Node("gain", {{"gain", 0.5}})});
     CHECK_EQ(desc.nodes.size(), 2u);
     CHECK_EQ(desc.wires.size(), 1u);
     CHECK_EQ(desc.inputs.size(), 1u);
@@ -76,7 +76,7 @@ void RunChainChecks()
   // Extra inputs of a later node stay unconnected and read as silence.
   {
     const galah::GraphDesc desc =
-      galah::MakeLinearChain({Node("gain", {2.0}), Node("mixer2", {1.0, 1.0})});
+      galah::MakeLinearChain({Node("gain", {{"gain", 2.0}}), Node("mixer2", {{"gain0", 1.0}, {"gain1", 1.0}})});
 
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(result.Succeeded());
@@ -93,7 +93,7 @@ void RunChainChecks()
   // A chain wider than a node's port count fails to compile.
   {
     const galah::GraphDesc desc =
-      galah::MakeLinearChain({Node("gain", {1.0}), Node("gain", {1.0})}, 2);
+      galah::MakeLinearChain({Node("gain", {{"gain", 1.0}}), Node("gain", {{"gain", 1.0}})}, 2);
     const galah::CompileResult result = galah::Compile(desc, registry);
     CHECK(!result.Succeeded());
   }

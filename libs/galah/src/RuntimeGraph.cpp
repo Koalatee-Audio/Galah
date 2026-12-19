@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -590,16 +591,66 @@ public:
         continue; // Already reported as an unknown type.
 
       const std::vector<ParameterDesc> descs = node->GetParameterDescs();
-      const std::vector<double>& values = graph.nodes[static_cast<std::size_t>(nodeId)].parameters;
+      const std::vector<ParameterValue>& values = graph.nodes[static_cast<std::size_t>(nodeId)].parameters;
 
-      if (static_cast<int>(values.size()) > static_cast<int>(descs.size()))
+      // Values are named: unknown ids, duplicates, non-finite values and
+      // values outside the type's declared domain are errors. A missing id
+      // takes the declared default.
+      bool valuesValid = true;
+
+      for (int index = 0; index < static_cast<int>(values.size()); ++index)
       {
-        errors.push_back(MakeError(GraphErrorCode::InvalidParameter, nodeId, -1, -1,
-                                   "node " + std::to_string(nodeId) + ": " +
-                                     std::to_string(values.size()) + " values for " +
-                                     std::to_string(descs.size()) + " parameters"));
-        continue;
+        const ParameterValue& value = values[static_cast<std::size_t>(index)];
+        const ParameterDesc* match = nullptr;
+
+        for (const ParameterDesc& desc : descs)
+        {
+          if (desc.id == value.id)
+            match = &desc;
+        }
+
+        if (match == nullptr)
+        {
+          errors.push_back(MakeError(GraphErrorCode::InvalidParameter, nodeId, -1, -1,
+                                     "node " + std::to_string(nodeId) + ": unknown parameter '" +
+                                       value.id + "'"));
+          valuesValid = false;
+          continue;
+        }
+
+        for (int previous = 0; previous < index; ++previous)
+        {
+          if (values[static_cast<std::size_t>(previous)].id == value.id)
+          {
+            errors.push_back(MakeError(GraphErrorCode::InvalidParameter, nodeId, -1, -1,
+                                       "node " + std::to_string(nodeId) + ": duplicate parameter '" +
+                                         value.id + "'"));
+            valuesValid = false;
+            break;
+          }
+        }
+
+        if (!std::isfinite(value.value))
+        {
+          errors.push_back(MakeError(GraphErrorCode::InvalidParameter, nodeId, -1, -1,
+                                     "node " + std::to_string(nodeId) + ": parameter '" + value.id +
+                                       "' is not finite"));
+          valuesValid = false;
+        }
+        else if (value.value < match->minValue || value.value > match->maxValue)
+        {
+          errors.push_back(MakeError(
+            GraphErrorCode::InvalidParameter, nodeId, -1, -1,
+            "node " + std::to_string(nodeId) + ": parameter '" + value.id + "' value " +
+              std::to_string(value.value) + " is outside [" + std::to_string(match->minValue) +
+              ", " + std::to_string(match->maxValue) + "]" +
+              (match->unit.empty() ? "" : " " + match->unit)));
+          valuesValid = false;
+        }
       }
+
+      if (!valuesValid)
+        continue;
 
       parameterOffsets[static_cast<std::size_t>(nodeId)] = totalParameters;
 
@@ -625,9 +676,15 @@ public:
         info.index = totalParameters;
         impl->parameters.push_back(std::move(info));
 
-        initialValues.push_back(index < static_cast<int>(values.size())
-                                  ? values[static_cast<std::size_t>(index)]
-                                  : desc.defaultValue);
+        const ParameterValue* value = nullptr;
+
+        for (const ParameterValue& candidate : values)
+        {
+          if (candidate.id == desc.id)
+            value = &candidate;
+        }
+
+        initialValues.push_back(value != nullptr ? value->value : desc.defaultValue);
         ++totalParameters;
       }
     }
@@ -1496,12 +1553,22 @@ GraphDesc RuntimeGraph::CaptureState() const
     if (info.node < 0 || info.node >= static_cast<int>(state.nodes.size()))
       continue;
 
-    std::vector<double>& values = state.nodes[static_cast<std::size_t>(info.node)].parameters;
+    std::vector<ParameterValue>& values = state.nodes[static_cast<std::size_t>(info.node)].parameters;
+    ParameterValue* target = nullptr;
 
-    if (static_cast<int>(values.size()) <= info.parameter)
-      values.resize(static_cast<std::size_t>(info.parameter) + 1, 0.0);
+    for (ParameterValue& value : values)
+    {
+      if (value.id == info.desc.id)
+        target = &value;
+    }
 
-    values[static_cast<std::size_t>(info.parameter)] = mImpl->parameterStore.Get(info.index);
+    if (target == nullptr)
+    {
+      values.push_back({info.desc.id, 0.0});
+      target = &values.back();
+    }
+
+    target->value = mImpl->parameterStore.Get(info.index);
   }
 
   return state;

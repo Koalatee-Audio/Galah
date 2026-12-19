@@ -13,7 +13,7 @@ namespace
 {
 using PortData = std::vector<std::vector<double>>; // channels x frames.
 
-galah::NodeDesc Node(const char* type, std::vector<double> parameters = {})
+galah::NodeDesc Node(const char* type, std::vector<galah::ParameterValue> parameters = {})
 {
   galah::NodeDesc node;
   node.typeId = type;
@@ -92,7 +92,7 @@ void RunMixerChecks()
   // The mixer sums its inputs with per-input gains.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("gain", {1.0}), Node("gain", {1.0}), Node("mixer2", {0.5, 2.0})};
+    desc.nodes = {Node("gain", {{"gain", 1.0}}), Node("gain", {{"gain", 1.0}}), Node("mixer2", {{"gain0", 0.5}, {"gain1", 2.0}})};
     desc.wires = {{0, 0, 2, 0}, {1, 0, 2, 1}};
     desc.inputs = {{0, 0}, {1, 0}};
     desc.outputs = {{2, 0}};
@@ -147,7 +147,7 @@ void RunMixerChecks()
   // The upmix duplicates mono into both channels, and gain handles stereo.
   {
     galah::GraphDesc desc;
-    desc.nodes = {Node("upmix"), Node("stereo.gain", {0.5})};
+    desc.nodes = {Node("upmix"), Node("stereo.gain", {{"gain", 0.5}})};
     desc.wires = {{0, 0, 1, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{1, 0}};

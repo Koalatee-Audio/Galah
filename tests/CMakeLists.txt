@@ -5,6 +5,7 @@ set(GALAH_TEST_SOURCES
   test_delay.cpp
   test_graph.cpp
   test_graph_handoff.cpp
+  test_graph_json.cpp
   test_graph_runner.cpp
   test_graph_state.cpp
   test_mixer.cpp

@@ -12,7 +12,7 @@
 
 namespace
 {
-galah::NodeDesc Node(const char* type, std::vector<double> parameters = {})
+galah::NodeDesc Node(const char* type, std::vector<galah::ParameterValue> parameters = {})
 {
   galah::NodeDesc node;
   node.typeId = type;
@@ -26,7 +26,10 @@ void RunGraphStateChecks()
   // The whole description round-trips.
   {
     galah::GraphDesc graph;
-    graph.nodes = {Node("gain", {0.5}), Node("svf", {2.0, 500.0, 0.707})};
+    graph.nodes = {Node("gain", {{"gain", 0.5}}),
+                   Node("svf", {{"mode", 2.0}, {"frequency", 500.0}, {"q", 0.707}})};
+    graph.nodes[0].id = 7;
+    graph.nodes[1].id = 3;
     graph.wires = {{0, 0, 1, 2}};
     graph.inputs = {{0, 0}};
     graph.outputs = {{1, 0}};
@@ -40,12 +43,14 @@ void RunGraphStateChecks()
     CHECK(error.message.empty());
 
     CHECK_EQ(loaded.nodes.size(), 2u);
+    CHECK_EQ(loaded.nodes[0].id, 7u);
+    CHECK_EQ(loaded.nodes[1].id, 3u);
     CHECK_EQ(loaded.nodes[0].typeId, std::string("gain"));
     CHECK_EQ(loaded.nodes[0].parameters.size(), 1u);
-    CHECK_EQ(loaded.nodes[0].parameters[0], 0.5);
+    CHECK_EQ(loaded.nodes[0].parameters[0].value, 0.5);
     CHECK_EQ(loaded.nodes[1].typeId, std::string("svf"));
     CHECK_EQ(loaded.nodes[1].parameters.size(), 3u);
-    CHECK_EQ(loaded.nodes[1].parameters[1], 500.0);
+    CHECK_EQ(loaded.nodes[1].parameters[1].value, 500.0);
 
     CHECK_EQ(loaded.wires.size(), 1u);
     CHECK_EQ(loaded.wires[0].fromNode, 0);
@@ -83,6 +88,19 @@ void RunGraphStateChecks()
     CHECK_EQ(loaded.nodes.size(), 1u);
   }
 
+  // Version 1 (positional parameters, no ids) is rejected with a clear
+  // message: the project is pre-release and has no v1 documents.
+  {
+    std::vector<unsigned char> chunk = galah::SaveGraphState(galah::GraphDesc{});
+    chunk[4] = 1;
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(!galah::LoadGraphState(chunk, loaded, error));
+    CHECK(error.code == galah::GraphStateErrorCode::UnknownVersion);
+    CHECK(error.message.find("v1") != std::string::npos);
+  }
+
   // A truncated chunk is rejected without touching the target.
   {
     std::vector<unsigned char> chunk = galah::SaveGraphState(galah::GraphDesc{});
@@ -115,7 +133,7 @@ void RunGraphStateChecks()
                       [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
 
     galah::GraphDesc desc;
-    desc.nodes = {Node("gain", {0.5})};
+    desc.nodes = {Node("gain", {{"gain", 0.5}})};
     desc.inputs = {{0, 0}};
     desc.outputs = {{0, 0}};
 
@@ -131,11 +149,11 @@ void RunGraphStateChecks()
     const galah::GraphDesc captured = result.graph->CaptureState();
     CHECK_EQ(captured.nodes.size(), 1u);
     CHECK_EQ(captured.nodes[0].parameters.size(), 1u);
-    CHECK_EQ(captured.nodes[0].parameters[0], 0.25);
+    CHECK_EQ(captured.nodes[0].parameters[0].value, 0.25);
 
     galah::GraphDesc loaded;
     galah::GraphStateError error;
     CHECK(galah::LoadGraphState(galah::SaveGraphState(captured), loaded, error));
-    CHECK_EQ(loaded.nodes[0].parameters[0], 0.25);
+    CHECK_EQ(loaded.nodes[0].parameters[0].value, 0.25);
   }
 }

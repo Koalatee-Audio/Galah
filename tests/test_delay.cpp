@@ -10,7 +10,7 @@
 
 namespace
 {
-galah::NodeDesc Node(const char* type, std::vector<double> parameters = {})
+galah::NodeDesc Node(const char* type, std::vector<galah::ParameterValue> parameters = {})
 {
   galah::NodeDesc node;
   node.typeId = type;
@@ -49,7 +49,7 @@ void RunDelayChecks()
   const galah::ProcessorRegistry registry = MakeRegistry();
 
   galah::GraphDesc desc;
-  desc.nodes = {Node("delay16", {3.0})};
+  desc.nodes = {Node("delay16", {{"delay", 3.0}})};
   desc.inputs = {{0, 0}};
   desc.outputs = {{0, 0}};
 

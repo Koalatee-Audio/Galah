@@ -8,12 +8,16 @@
 namespace galah
 {
 /** Version of the graph state chunk written by SaveGraphState(). */
-inline constexpr int kGraphStateVersion = 1;
+inline constexpr int kGraphStateVersion = 2;
 
 /**
  * Serializes a graph description into the versioned binary graph chunk. Node
  * parameter values are whatever the description holds - call
  * RuntimeGraph::CaptureState() first to snapshot a running graph.
+ *
+ * Version 2 stores each node's stable id and named parameter values. Version 1
+ * (positional parameters, no ids) is rejected: this project is pre-release and
+ * has no v1 documents to migrate.
  */
 std::vector<unsigned char> SaveGraphState(const GraphDesc& graph);
 

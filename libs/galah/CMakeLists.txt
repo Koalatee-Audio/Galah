@@ -8,6 +8,7 @@ add_library(galah STATIC
   src/GainProcessor.cpp
   src/Graph.cpp
   src/GraphHandoff.cpp
+  src/GraphJson.cpp
   src/GraphState.cpp
   src/Mixer.cpp
   src/RuntimeGraph.cpp
@@ -18,6 +19,10 @@ add_library(Galah::galah ALIAS galah)
 
 target_include_directories(galah PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+
+# nlohmann/json is a private implementation detail of the JSON codec.
+target_include_directories(galah PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../external/json)
 
 target_compile_features(galah PUBLIC cxx_std_20)
 

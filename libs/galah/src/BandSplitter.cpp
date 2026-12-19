@@ -57,10 +57,13 @@ class GraphBuilder
 public:
   int AddSvf(Svf::Mode mode, double freqHz, double q, double gainDb = 0.0)
   {
-    return AddNode("svf", {static_cast<double>(mode), freqHz, q, gainDb});
+    return AddNode("svf", {{"mode", static_cast<double>(mode)},
+                           {"frequency", freqHz},
+                           {"q", q},
+                           {"gain", gainDb}});
   }
 
-  int AddGain(double gain) { return AddNode("gain", {gain}); }
+  int AddGain(double gain) { return AddNode("gain", {{"gain", gain}}); }
 
   void Connect(int fromNode, int fromPort, int toNode, int toPort)
   {
@@ -100,9 +103,10 @@ public:
   GraphDesc Take() { return std::move(mDesc); }
 
 private:
-  int AddNode(const char* typeId, std::vector<double> parameters)
+  int AddNode(const char* typeId, std::vector<ParameterValue> parameters)
   {
     NodeDesc node;
+    node.id = static_cast<std::uint64_t>(mDesc.nodes.size()) + 1;
     node.typeId = typeId;
     node.parameters = std::move(parameters);
     mDesc.nodes.push_back(std::move(node));
