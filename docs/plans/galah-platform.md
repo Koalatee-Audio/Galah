@@ -322,6 +322,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     and a live example side by side. The viewport scrolls by wheel and
     scrollbar and clips a partially visible row's mouse target to the visible
     area; the window grew to 1400x900 so names are not ellipsized.
+  - **2026-12-19:** The pedal-board transformation view is deferred: the
+    product's pedal board will be reworked around the Galah graph model
+    rather than moved as-is (it is built on the product's own EffectChain
+    types and effect catalog). G8 closes for now with that exception noted.
 - [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists.
   - Processor list: search/filter, and a list or tree instead of a flat row of

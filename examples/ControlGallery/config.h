@@ -15,7 +15,9 @@
 
 #define SHARED_RESOURCES_SUBPATH "ControlGallery"
 
-#define PLUG_CHANNEL_IO "1-1 2-2"
+// Output only: the gallery is silent and must not open an input device, so a
+// mic is never monitored while you edit.
+#define PLUG_CHANNEL_IO "0-2"
 
 #define PLUG_LATENCY 0
 #define PLUG_TYPE 0

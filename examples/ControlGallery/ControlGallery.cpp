@@ -669,18 +669,14 @@ ControlGallery::ControlGallery(const InstanceInfo& info)
 }
 
 #if IPLUG_DSP
-void ControlGallery::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
+void ControlGallery::ProcessBlock(sample** /*inputs*/, sample** outputs, int nFrames)
 {
-  const int numIn = NInChansConnected();
+  // The gallery makes no sound: it never monitors its input, it just fills the
+  // output with silence.
   const int numOut = NOutChansConnected();
 
   for (int channel = 0; channel < numOut; ++channel)
-  {
-    const int source = std::min(channel, numIn - 1);
-
-    for (int frame = 0; frame < nFrames; ++frame)
-      outputs[channel][frame] = source >= 0 ? inputs[source][frame] : 0;
-  }
+    std::fill(outputs[channel], outputs[channel] + nFrames, static_cast<sample>(0));
 }
 #endif
 
