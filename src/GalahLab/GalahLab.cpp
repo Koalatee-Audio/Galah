@@ -88,6 +88,9 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
     // In-app pop-up menus, styled to the theme instead of iPlug's white default.
     pGraphics->AttachPopupMenuControl();
+    // Drawn text entry, so editing uses the theme's field colors instead of the
+    // platform's white edit box.
+    pGraphics->AttachTextEntryControl();
 
     if (IPopupMenuControl* popup = pGraphics->GetPopupMenuControl())
       galah::iplug::ThemePopupMenu(*popup, theme);
@@ -130,9 +133,9 @@ GalahLab::GalahLab(const InstanceInfo& info)
                                                     .WithFont(theme.fontBody))
                                    .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText)
                                                     .WithFont(theme.fontBody))
-                                   .WithColor(kFG, theme.nodeFill)
-                                   .WithColor(kX1, theme.nodeBorder)
-                                   .WithColor(kPR, theme.nodeBorder)
+                                   .WithColor(kFG, theme.panel)
+                                   .WithColor(kX1, theme.panelBorder)
+                                   .WithColor(kPR, theme.panelBorder)
                                    .WithColor(kFR, theme.panelBorder)
                                    .WithDrawFrame(true);
 

@@ -8,6 +8,7 @@
 #include "galahiplug/DialKnobControl.h"
 #include "galahiplug/DrawHelpers.h"
 #include "galahiplug/GainMeterControl.h"
+#include "galahiplug/IconButtonControl.h"
 #include "galahiplug/Icons.h"
 #include "galahiplug/MeterMath.h"
 #include "galahiplug/Modal.h"

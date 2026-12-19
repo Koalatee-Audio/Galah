@@ -108,7 +108,7 @@ protected:
   void DrawTrackHandle(::iplug::igraphics::IGraphics& g,
                        const ::iplug::igraphics::IRECT& r, int, bool) override
   {
-    g.FillRect(mTheme.wire, r, &mBlend);
+    g.FillRect(mTheme.dimText, r, &mBlend);
   }
 
   // The peak line is drawn after the scale so it stays legible; the base class
@@ -166,7 +166,7 @@ private:
 
   void DrawIdealZone(::iplug::igraphics::IGraphics& g) const
   {
-    g.FillRect(mTheme.selection.WithOpacity(0.35f), RectForDbRange(mIdealLowDb, mIdealHighDb));
+    g.FillRect(mTheme.accent.WithOpacity(0.35f), RectForDbRange(mIdealLowDb, mIdealHighDb));
 
     g.DrawRect(mTheme.dimText.WithOpacity(0.7f), RectForDbRange(mIdealLowDb, mIdealLowDb),
                nullptr, 1.f);

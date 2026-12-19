@@ -81,7 +81,7 @@ public:
   void DrawHandle(::iplug::igraphics::IGraphics& g,
                   const ::iplug::igraphics::IRECT& bounds) override
   {
-    g.DrawEllipse(mTheme.wire, bounds, &mBlend, mStyle.frameThickness);
+    g.DrawEllipse(mTheme.dimText, bounds, &mBlend, mStyle.frameThickness);
   }
 
   void DrawPointer(::iplug::igraphics::IGraphics& g, float angle, float cx, float cy,

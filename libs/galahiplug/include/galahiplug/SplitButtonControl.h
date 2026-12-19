@@ -61,6 +61,7 @@ public:
     const ::iplug::igraphics::IColor fill = on ? mOnColor : mOffColor;
     const ::iplug::igraphics::IRECT labelRect(mRECT.L, mRECT.T, mRECT.R - kEditWidth,
                                              mRECT.B);
+    const ::iplug::igraphics::IRECT textRect = labelRect.GetPadded(-mTheme.padding, 0.f, 0.f, 0.f);
     const ::iplug::igraphics::IRECT editRect(mRECT.R - kEditWidth, mRECT.T, mRECT.R, mRECT.B);
 
     constexpr float kRadius = 4.f;
@@ -70,7 +71,7 @@ public:
     g.DrawLine(mTheme.panelBorder, editRect.L, mRECT.T + 3.f, editRect.L, mRECT.B - 3.f, pBlend,
                1.f);
 
-    g.DrawText(mText, mLabel.Get(), labelRect, pBlend);
+    g.DrawText(mText, mLabel.Get(), textRect, pBlend);
 
     const ::iplug::igraphics::IText iconText =
       on ? mIconText : mIconText.WithFGColor(mTheme.dimText);

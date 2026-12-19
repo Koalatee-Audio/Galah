@@ -40,6 +40,8 @@ public:
   void OnMouseDrag(float x, float y, float dX, float dY,
                    const ::iplug::igraphics::IMouseMod& mod) override;
   void OnMouseUp(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override;
+  void OnMouseOver(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override;
+  void OnMouseOut() override;
   void OnMouseWheel(float x, float y, const ::iplug::igraphics::IMouseMod& mod,
                     float d) override;
   void OnTextEntryCompletion(const char* str, int valIdx) override;
@@ -104,6 +106,8 @@ private:
   float mWireY = 0.f;
   float mPanX = 0.f;
   float mPanY = 0.f;
+  // Node whose trash affordance is under the mouse (0 when none).
+  std::uint64_t mHoverTrash = 0;
   // Editable parameter rows, rebuilt when the document's structure changes.
   std::map<std::pair<std::uint64_t, int>, std::unique_ptr<::galah::iplug::ParameterField>>
     mFields;

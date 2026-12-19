@@ -5,9 +5,13 @@
 namespace galah::iplug
 {
 /**
- * One UI theme: dark or light mode, the shared palette and the text sizes.
- * Galah controls take a theme instead of hard-coded colors, so a product can
- * skin them by passing its own.
+ * One UI theme: dark or light mode, the shared palette, the type scale and the
+ * font roles. Galah controls take a theme instead of hard-coded colors, so a
+ * product can skin them by passing its own.
+ *
+ * The palette is semantic, not per-component: a control picks the role it
+ * needs (surface, border, muted stroke...) instead of asking for a color named
+ * after some other control.
  */
 struct Theme
 {
@@ -19,28 +23,30 @@ struct Theme
 
   Mode mode = Mode::Dark;
 
+  /** Window and canvas background; also the recessed fill of input fields. */
   ::iplug::igraphics::IColor background;
-  /** Dimmed layer behind a modal popup. */
-  ::iplug::igraphics::IColor backdrop;
+  /** Raised surfaces: panels, node bodies, popup panels. */
   ::iplug::igraphics::IColor panel;
+  /** Hairline borders and separators. */
   ::iplug::igraphics::IColor panelBorder;
+  /** Header/footer strips and node headers. */
   ::iplug::igraphics::IColor header;
+  /** Primary text. */
   ::iplug::igraphics::IColor text;
+  /** Secondary text, wires, ports and other muted strokes. */
   ::iplug::igraphics::IColor dimText;
+  /** Active/selected state, target lines and other highlighted strokes. */
   ::iplug::igraphics::IColor accent;
+  /** Destructive actions and clipping. */
   ::iplug::igraphics::IColor danger;
-  ::iplug::igraphics::IColor inputFill;
-  ::iplug::igraphics::IColor inputText;
-  ::iplug::igraphics::IColor nodeFill;
-  ::iplug::igraphics::IColor nodeHeader;
-  ::iplug::igraphics::IColor nodeBorder;
-  ::iplug::igraphics::IColor wire;
-  ::iplug::igraphics::IColor selection;
 
   float textSmall = 14.f;
   float textNormal = 16.f;
   float textLarge = 20.f;
   float textTitle = 26.f;
+
+  /** Standard inner padding between a control's border and its content. */
+  float padding = 8.f;
 
   /** Font family for general UI text, loaded by the consumer with
    *  IGraphics::LoadFont(). Unset falls back to iPlug's default font. */
@@ -48,6 +54,12 @@ struct Theme
   /** Font family for titles and the app wordmark. Unset falls back to
    *  iPlug's default font. */
   const char* fontDisplay = nullptr;
+
+  /** Dimmed layer behind a modal popup, derived so it always matches. */
+  ::iplug::igraphics::IColor Backdrop() const
+  {
+    return background.WithOpacity(0.6f);
+  }
 };
 
 /** The standard dark theme. */

@@ -89,7 +89,7 @@ public:
 protected:
   void DrawChrome(::iplug::igraphics::IGraphics& g)
   {
-    g.FillRect(mTheme.backdrop, mRECT);
+    g.FillRect(mTheme.Backdrop(), mRECT);
     g.FillRoundRect(mTheme.panel, mPanelBounds, 8.f);
     g.DrawRoundRect(mTheme.panelBorder, mPanelBounds, 8.f, nullptr, 1.f);
 

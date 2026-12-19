@@ -11,7 +11,7 @@ namespace galah::iplug
 inline ::iplug::igraphics::IText WithTextEntryColors(const ::iplug::igraphics::IText& text,
                                                      const Theme& theme)
 {
-  return text.WithTEColors(theme.inputFill, theme.inputText);
+  return text.WithTEColors(theme.background, theme.text);
 }
 
 /**

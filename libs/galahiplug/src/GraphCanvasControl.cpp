@@ -9,6 +9,7 @@
 #include <string>
 
 #include "galahiplug/Icons.h"
+#include "galahiplug/IconButtonControl.h"
 
 namespace galah::iplug
 {
@@ -301,7 +302,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
       continue;
 
     DrawWire(g, PortCenter(from, wire.fromPort, true), PortCenter(to, wire.toPort, false),
-             mTheme.wire, 1.5f);
+             mTheme.dimText, 1.5f);
   }
 
   // The graph boundary as wires from the in/out nodes.
@@ -337,11 +338,11 @@ void GraphCanvasControl::Draw(IGraphics& g)
     const IRECT bounds = NodeBounds(node.id).GetTranslated(offsetX, offsetY);
     const bool selected = mDocument.Selected() == node.id;
 
-    g.FillRoundRect(mTheme.nodeFill, bounds, 5.f);
+    g.FillRoundRect(mTheme.panel, bounds, 5.f);
 
     const IRECT headerBounds = bounds.GetFromTop(kHeaderHeight);
-    g.FillRoundRect(mTheme.nodeHeader, headerBounds, 5.f, 5.f, 0.f, 0.f);
-    g.DrawRoundRect(selected ? mTheme.selection : mTheme.nodeBorder, bounds, 5.f, nullptr,
+    g.FillRoundRect(mTheme.header, headerBounds, 5.f, 5.f, 0.f, 0.f);
+    g.DrawRoundRect(selected ? mTheme.accent : mTheme.panelBorder, bounds, 5.f, nullptr,
                     selected ? 2.f : 1.f);
 
     const std::string title = UpperCase(node.typeId);
@@ -373,7 +374,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     // Footer with the remove action, on the same dark strip as the header.
     const IRECT footer(bounds.L, bounds.B - kFooterHeight, bounds.R, bounds.B);
-    g.FillRoundRect(mTheme.nodeHeader, footer, 0.f, 0.f, 5.f, 5.f);
+    g.FillRoundRect(mTheme.header, footer, 0.f, 0.f, 5.f, 5.f);
     g.DrawLine(mTheme.panelBorder, footer.L + 6.f, footer.T, footer.R - 6.f, footer.T, nullptr,
                1.f);
 
@@ -392,16 +393,16 @@ void GraphCanvasControl::Draw(IGraphics& g)
                  name.c_str(), IRECT(folder.R + 4.f, folder.T, trash.L - 6.f, folder.B));
     }
 
-    g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
-               kIconRiDeleteBinLine, trash);
-  }
+    IconButtonControl::DrawGlyph(
+      g, trash, IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
+      kIconRiDeleteBinLine, mHoverTrash == node.id, mTheme.danger.WithContrast(0.3f));  }
 
   // Boundary nodes on top.
   const auto drawBoundary = [&](std::uint64_t id, const char* title) {
     const IRECT bounds = NodeBounds(id).GetTranslated(offsetX, offsetY);
     const bool selected = mDocument.Selected() == id;
-    g.FillRoundRect(mTheme.nodeFill, bounds, 5.f);
-    g.DrawRoundRect(selected ? mTheme.selection : mTheme.accent, bounds, 5.f, nullptr, 2.f);
+    g.FillRoundRect(mTheme.panel, bounds, 5.f);
+    g.DrawRoundRect(selected ? mTheme.accent : mTheme.accent, bounds, 5.f, nullptr, 2.f);
     g.DrawText(IText(mTheme.textLarge, EAlign::Center, mTheme.accent).WithFont(mTheme.fontBody),
                title, bounds);
   };
@@ -580,6 +581,33 @@ void GraphCanvasControl::OnMouseWheel(float /*x*/, float /*y*/, const IMouseMod&
     mPanY += d * 40.f;
 
   SetDirty(false);
+}
+
+void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
+{
+  ::iplug::igraphics::IControl::OnMouseOver(x, y, mod);
+
+  const float worldX = x - mRECT.L + mPanX;
+  const float worldY = y - mRECT.T + mPanY;
+  const Hit hit = HitTest(worldX, worldY);
+  const std::uint64_t hover = hit.remove ? hit.node : 0;
+
+  if (hover != mHoverTrash)
+  {
+    mHoverTrash = hover;
+    SetDirty(false);
+  }
+}
+
+void GraphCanvasControl::OnMouseOut()
+{
+  ::iplug::igraphics::IControl::OnMouseOut();
+
+  if (mHoverTrash != 0)
+  {
+    mHoverTrash = 0;
+    SetDirty(false);
+  }
 }
 
 void GraphCanvasControl::OnTextEntryCompletion(const char* str, int /*valIdx*/)

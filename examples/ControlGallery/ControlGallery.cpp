@@ -55,20 +55,6 @@ galah::iplug::Theme MakeGalleryTheme()
   return theme;
 }
 
-::iplug::igraphics::IVStyle MakeButtonStyle(const galah::iplug::Theme& theme)
-{
-  return ::iplug::igraphics::DEFAULT_STYLE.WithShowValue(false)
-    .WithShowLabel(true)
-    .WithLabelText(::iplug::igraphics::IText(theme.textNormal, ::iplug::igraphics::EAlign::Center,
-                                            theme.text)
-                     .WithFont(theme.fontBody))
-    .WithColor(::iplug::igraphics::kFG, theme.nodeFill)
-    .WithColor(::iplug::igraphics::kX1, theme.nodeBorder)
-    .WithColor(::iplug::igraphics::kPR, theme.nodeBorder)
-    .WithColor(::iplug::igraphics::kFR, theme.panelBorder)
-    .WithDrawFrame(true);
-}
-
 /** Draws as many word-wrapped lines of a single text style as fit. */
 void DrawWrappedText(::iplug::igraphics::IGraphics& g,
                      const ::iplug::igraphics::IText& text, const char* str,
@@ -303,7 +289,7 @@ private:
       return;
 
     const ::iplug::igraphics::IRECT track = TrackRect();
-    g.FillRoundRect(mTheme.nodeFill, track, 3.f);
+    g.FillRoundRect(mTheme.panel, track, 3.f);
     g.FillRoundRect(mTheme.dimText, ThumbRect(), 3.f);
   }
 
@@ -345,14 +331,10 @@ public:
     };
 
     const Swatch swatches[] = {
-      {"background", mTheme.background}, {"backdrop", mTheme.backdrop},
-      {"panel", mTheme.panel},           {"panelBorder", mTheme.panelBorder},
-      {"header", mTheme.header},         {"text", mTheme.text},
-      {"dimText", mTheme.dimText},       {"accent", mTheme.accent},
-      {"danger", mTheme.danger},         {"inputFill", mTheme.inputFill},
-      {"inputText", mTheme.inputText},   {"nodeFill", mTheme.nodeFill},
-      {"nodeHeader", mTheme.nodeHeader}, {"nodeBorder", mTheme.nodeBorder},
-      {"wire", mTheme.wire},             {"selection", mTheme.selection},
+      {"background", mTheme.background}, {"panel", mTheme.panel},
+      {"panelBorder", mTheme.panelBorder}, {"header", mTheme.header},
+      {"text", mTheme.text},             {"dimText", mTheme.dimText},
+      {"accent", mTheme.accent},         {"danger", mTheme.danger},
     };
 
     static_assert(std::size(swatches) == kSwatchCount, "update PreferredHeight() too");
@@ -396,7 +378,7 @@ public:
 
 private:
   static constexpr int kColumns = 4;
-  static constexpr int kSwatchCount = 16;
+  static constexpr int kSwatchCount = 8;
   static constexpr float kCellHeight = 26.f;
 
   const galah::iplug::Theme& mTheme;
@@ -438,17 +420,17 @@ public:
     }
 
     const ::iplug::igraphics::IRECT button(mRECT.L, y + 4.f, mRECT.L + 150.f, y + 30.f);
-    g.FillRoundRect(mTheme.nodeFill, button, 4.f);
-    g.DrawRoundRect(mTheme.nodeBorder, galah::iplug::FramedButtonRect(button), 4.f, nullptr, 1.f);
+    g.FillRoundRect(mTheme.panel, button, 4.f);
+    g.DrawRoundRect(mTheme.panelBorder, galah::iplug::FramedButtonRect(button), 4.f, nullptr, 1.f);
     g.DrawText(::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Center,
                                         mTheme.text)
                  .WithFont(mTheme.fontBody),
                "FramedButtonRect", button);
 
     const ::iplug::igraphics::IRECT field(button.R + 10.f, y + 4.f, mRECT.R, y + 30.f);
-    g.FillRoundRect(mTheme.inputFill, field, 3.f);
+    g.FillRoundRect(mTheme.background, field, 3.f);
     const ::iplug::igraphics::IRECT entry = galah::iplug::InsetTextEntryRect(field);
-    g.DrawRect(mTheme.wire, entry, nullptr, 1.f);
+    g.DrawRect(mTheme.dimText, entry, nullptr, 1.f);
     g.DrawText(::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Center,
                                         mTheme.dimText)
                  .WithFont(mTheme.fontBody),
@@ -539,7 +521,7 @@ class DemoSegmentStrip final : public galah::iplug::SegmentStripControl
 public:
   DemoSegmentStrip(const ::iplug::igraphics::IRECT& bounds, const galah::iplug::Theme& theme,
                    const ::iplug::igraphics::IText& textStyle)
-  : SegmentStripControl(bounds, {kNoParameter}, textStyle, theme, theme.accent, theme.nodeFill)
+  : SegmentStripControl(bounds, {kNoParameter}, textStyle, theme, theme.accent, theme.panel)
   {
   }
 
@@ -581,13 +563,13 @@ public:
     SetAttachFunc(
       [this](::iplug::igraphics::IContainerBase*, const ::iplug::igraphics::IRECT&)
       {
-        AddChildControl(new ::iplug::igraphics::IVButtonControl(
+        AddChildControl(new galah::iplug::IconButtonControl(
           CloseButtonRect(), [this](::iplug::igraphics::IControl*) { Hide(true); },
           galah::iplug::kIconRiCloseFill,
-          MakeButtonStyle(mTheme).WithLabelText(
-            ::iplug::igraphics::IText(mTheme.textLarge, ::iplug::igraphics::EAlign::Center,
-                                     mTheme.text)
-              .WithFont(galah::iplug::kRemixIconFont))));
+          ::iplug::igraphics::IText(mTheme.textLarge, ::iplug::igraphics::EAlign::Center,
+                                   mTheme.dimText)
+            .WithFont(galah::iplug::kRemixIconFont),
+          mTheme.text));
       });
     SetEscapeAction([this]() { Hide(true); });
     SetDefaultAction([this]() { Hide(true); });
@@ -713,12 +695,16 @@ void ControlGallery::Layout(IGraphics* pGraphics)
 #endif
 
   pGraphics->AttachPanelBackground(theme.background);
+  // Hover highlights (icon buttons, meters) need mouse-over events.
+  pGraphics->EnableMouseOver(true);
   pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
   pGraphics->LoadFont("IBMPlexSans", IBMPLEXSANS_FN);
   pGraphics->LoadFont("SpaceGrotesk", SPACEGROTESK_FN);
   pGraphics->LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
   pGraphics->LoadFont(galah::iplug::kFontaudioFont, FONTAUDIO_FN);
   pGraphics->AttachPopupMenuControl();
+  // iPlug's drawn text entry: without it the platform (white) edit box is used.
+  pGraphics->AttachTextEntryControl();
 
   if (IPopupMenuControl* pPopup = pGraphics->GetPopupMenuControl())
     galah::iplug::ThemePopupMenu(*pPopup, theme);
@@ -767,11 +753,11 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   {
     const IRECT area = nextRow(
       themeRowHeight, "galah::iplug::Theme",
-      "The shared style for every Galah control. Colors: background, backdrop, panel, "
-      "panelBorder, header, text, dimText, accent, danger, inputFill, inputText, nodeFill, "
-      "nodeHeader, nodeBorder, wire, selection. Type scale: textSmall, textNormal, textLarge, "
-      "textTitle. Font roles: fontBody, fontDisplay - load them with IGraphics::LoadFont "
-      "before use.");
+      "The shared style for every Galah control. Colors: background, panel, "
+      "panelBorder, header, text, dimText, accent, danger - the modal backdrop "
+      "derives from background. Type scale: textSmall, textNormal, textLarge, "
+      "textTitle. Font roles: fontBody, fontDisplay - load them with "
+      "IGraphics::LoadFont before use. Inner padding: padding.");
     pViewport->AddChild(new PaletteControl(area, theme), area);
   }
 
@@ -865,7 +851,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     const IRECT buttonRect = area.GetFromTop(34.f).GetFromLeft(std::min(220.f, area.W()));
     pViewport->AddChild(
       new galah::iplug::FlagButtonControl(
-        buttonRect, kNoParameter, "flag", theme, theme.accent, theme.nodeFill,
+        buttonRect, kNoParameter, "flag", theme, theme.accent, theme.panel,
         IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
       buttonRect);
   }
@@ -881,7 +867,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     pViewport->AddChild(
       new galah::iplug::ModeToggleControl(
         buttonRect, kNoParameter, "M", "S", "MONO", "STEREO", theme, theme.accent,
-        theme.nodeFill,
+        theme.panel,
         IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody),
         IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody)),
       buttonRect);
@@ -938,7 +924,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                 .WithValueText(IText(theme.textSmall, EAlign::Center,
                                                      theme.text)
                                                  .WithFont(theme.fontBody))
-                                .WithColor(kX1, theme.wire);
+                                .WithColor(kX1, theme.dimText);
 
     const float width = area.W() / 3.f;
     const IRECT knobGain(area.L, area.T, area.L + width, area.B);
@@ -977,8 +963,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                .WithValueText(IText(theme.textNormal, EAlign::Center,
                                                     theme.text)
                                                 .WithFont(theme.fontBody))
-                               .WithColor(kFG, theme.nodeFill)
-                               .WithColor(kPR, theme.selection)
+                               .WithColor(kFG, theme.panel)
+                               .WithColor(kPR, theme.accent)
                                .WithColor(kFR, theme.panelBorder)
                                .WithDrawFrame(true)
                                .WithRoundness(0.4f);
@@ -1029,7 +1015,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     const IRECT splitRect = area.GetFromTop(30.f).GetFromLeft(std::min(320.f, area.W()));
     pViewport->AddChild(
       new galah::iplug::SplitButtonControl(
-        splitRect, kNoParameter, "split", theme, theme.accent, theme.nodeFill,
+        splitRect, kNoParameter, "split", theme, theme.accent, theme.panel,
         IText(theme.textSmall, EAlign::Near, theme.text).WithFont(theme.fontBody),
         IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody), "E",
         [this](IControl*) { mModalStack.Open(mModal); }),
@@ -1046,8 +1032,10 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       "attach callback, once the container is attached.");
     const IRECT buttonRect = area.GetFromTop(30.f).GetFromLeft(std::min(160.f, area.W()));
     pViewport->AddChild(
-      new IVButtonControl(buttonRect, [this](IControl*) { mModalStack.Open(mModal); },
-                          "open modal", MakeButtonStyle(theme)),
+      new galah::iplug::ActionButtonControl(
+        buttonRect, [this](IControl*) { mModalStack.Open(mModal); }, "open modal", theme,
+        theme.panel,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
       buttonRect);
   }
 
