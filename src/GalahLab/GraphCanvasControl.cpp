@@ -22,7 +22,7 @@ using ::iplug::igraphics::IRECT;
 using ::iplug::igraphics::IText;
 
 constexpr float kHeaderHeight = 32.f;
-constexpr float kRowHeight = 22.f;
+constexpr float kRowHeight = 24.f;
 constexpr float kFooterHeight = 22.f;
 constexpr float kPortRadius = 6.f;
 constexpr float kPortHit = 10.f;
@@ -61,19 +61,21 @@ std::string FormatValue(const galah::ParameterDesc& desc, double value)
     }
   }
 
+  // %.6g keeps ordinary audio values out of scientific notation (10000, not
+  // 1e+04) while staying short enough for the field.
   if (desc.displayScale != 1.0)
   {
     // Keep the stored value first: it is what the user edits. "1.5 (150%)".
-    std::snprintf(text, sizeof(text), "%.4g (%.4g%s)", value, value * desc.displayScale,
+    std::snprintf(text, sizeof(text), "%.6g (%.6g%s)", value, value * desc.displayScale,
                   desc.unit.c_str());
   }
   else if (!desc.unit.empty())
   {
-    std::snprintf(text, sizeof(text), "%.4g %s", value, desc.unit.c_str());
+    std::snprintf(text, sizeof(text), "%.6g %s", value, desc.unit.c_str());
   }
   else
   {
-    std::snprintf(text, sizeof(text), "%.4g", value);
+    std::snprintf(text, sizeof(text), "%.6g", value);
   }
 
   return text;
@@ -139,7 +141,7 @@ IRECT GraphCanvasControl::ParameterRowBounds(std::uint64_t id, int row) const
 
 IRECT GraphCanvasControl::ParameterValueBounds(std::uint64_t id, int row) const
 {
-  return ParameterRowBounds(id, row).GetFromRight(78.f).GetPadded(0.f, 3.f, 0.f, 3.f);
+  return ParameterRowBounds(id, row).GetFromRight(92.f).GetPadded(0.f, 3.f, 0.f, 3.f);
 }
 
 IRECT GraphCanvasControl::TrashBounds(std::uint64_t id) const
@@ -327,7 +329,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
       // Two columns: the label, then the value as an editable field.
       g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText), desc.id.c_str(),
-                 rowBounds.GetReducedFromRight(84.f));
+                 rowBounds.GetReducedFromRight(98.f));
       g.FillRoundRect(mTheme.inputFill, valueBounds, 3.f);
       g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.inputText),
                  FormatValue(desc, value).c_str(), valueBounds);
@@ -345,8 +347,9 @@ void GraphCanvasControl::Draw(IGraphics& g)
       g.FillCircle(mTheme.dimText, center.first + offsetX, center.second + offsetY, kPortRadius);
     }
 
-    // Footer with the remove action.
+    // Footer with the remove action, on the same dark strip as the header.
     const IRECT footer(bounds.L, bounds.B - kFooterHeight, bounds.R, bounds.B);
+    g.FillRoundRect(mTheme.nodeHeader, footer, 0.f, 0.f, 5.f, 5.f);
     g.DrawLine(mTheme.panelBorder, footer.L + 6.f, footer.T, footer.R - 6.f, footer.T, nullptr,
                1.f);
 

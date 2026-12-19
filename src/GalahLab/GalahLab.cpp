@@ -16,6 +16,12 @@
 #include "GraphCanvasControl.h"
 #include "LabRegistry.h"
 
+#ifdef OS_WIN
+#include <windows.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
+#endif
+
 namespace
 {
 constexpr int kMaxBlockSize = 1024;
@@ -57,6 +63,20 @@ GalahLab::GalahLab(const InstanceInfo& info)
       pGraphics->RemoveControls(1);
 
     const galah::iplug::Theme& theme = galah::iplug::DefaultDarkTheme();
+
+#ifdef OS_WIN
+    // The system theme is light; ask DWM for a dark title bar to match the UI.
+    if (void* view = pGraphics->GetWindow())
+    {
+      if (HWND topLevel = GetAncestor(static_cast<HWND>(view), GA_ROOT))
+      {
+        const BOOL dark = TRUE;
+        // 20 on current Windows, 19 on Windows 10 builds.
+        DwmSetWindowAttribute(topLevel, 20, &dark, sizeof(dark));
+        DwmSetWindowAttribute(topLevel, 19, &dark, sizeof(dark));
+      }
+    }
+#endif
 
     pGraphics->AttachPanelBackground(theme.background);
     pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);

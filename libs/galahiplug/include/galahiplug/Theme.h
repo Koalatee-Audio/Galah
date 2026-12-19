@@ -35,10 +35,10 @@ struct Theme
   ::iplug::igraphics::IColor wire;
   ::iplug::igraphics::IColor selection;
 
-  float textSmall = 11.f;
-  float textNormal = 13.f;
-  float textLarge = 16.f;
-  float textTitle = 22.f;
+  float textSmall = 12.f;
+  float textNormal = 14.f;
+  float textLarge = 18.f;
+  float textTitle = 24.f;
 };
 
 /** The standard dark theme. */
