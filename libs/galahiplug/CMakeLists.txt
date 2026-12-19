@@ -10,6 +10,7 @@ target_include_directories(galahiplug INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
 target_sources(galahiplug INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/ParameterField.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Version.cpp)
 

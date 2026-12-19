@@ -2,10 +2,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
 
+#include "galahiplug/ParameterField.h"
 #include "galahiplug/Theme.h"
 
 #include "GraphDocument.h"
@@ -71,7 +73,8 @@ private:
   void DrawWire(::iplug::igraphics::IGraphics& g, std::pair<float, float> from,
                 std::pair<float, float> to, const ::iplug::igraphics::IColor& color,
                 float thickness) const;
-  void OpenParameterEditor(std::uint64_t nodeId, int row);
+  void RebuildFields();
+  ::galah::iplug::ParameterField* FindField(std::uint64_t id, int row) const;
 
   GraphDocument& mDocument;
   const NodeCatalog& mCatalog;
@@ -95,9 +98,10 @@ private:
   float mWireY = 0.f;
   float mPanX = 0.f;
   float mPanY = 0.f;
-  std::uint64_t mEntryNode = 0;
-  std::string mEntryParameter;
-  // iPlug's popup control keeps a pointer to the menu, so it must outlive it.
-  std::unique_ptr<::iplug::igraphics::IPopupMenu> mPopupMenu;
+  // Editable parameter rows, rebuilt when the document's structure changes.
+  std::map<std::pair<std::uint64_t, int>, std::unique_ptr<::galah::iplug::ParameterField>>
+    mFields;
+  int mFieldsRevision = -1;
+  ::galah::iplug::ParameterField* mActiveField = nullptr;
 };
 } // namespace galah::lab
