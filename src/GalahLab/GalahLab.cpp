@@ -61,6 +61,20 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachPanelBackground(theme.background);
     pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
 
+    // In-app pop-up menus, styled to the theme instead of iPlug's white default.
+    pGraphics->AttachPopupMenuControl();
+
+    if (IPopupMenuControl* popup = pGraphics->GetPopupMenuControl())
+    {
+      popup->SetPanelColor(theme.nodeFill);
+      popup->SetPanelBorderColor(theme.panelBorder);
+      popup->SetCellBackgroundColor(theme.selection);
+      popup->SetItemColor(theme.text);
+      popup->SetItemMouseoverColor(theme.text);
+      popup->SetDisabledItemColor(theme.dimText);
+      popup->SetSeparatorColor(theme.dimText);
+    }
+
     const IRECT bounds = pGraphics->GetBounds();
     const IRECT header = bounds.GetFromTop(44.f);
     const IRECT body = bounds.GetReducedFromTop(44.f).GetPadded(-8.f);
@@ -94,7 +108,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
                                    .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText))
                                    .WithColor(kFG, theme.nodeFill)
                                    .WithColor(kX1, theme.nodeBorder)
-                                   .WithColor(kPR, theme.selection)
+                                   .WithColor(kPR, theme.nodeBorder)
                                    .WithColor(kFR, theme.panelBorder)
                                    .WithDrawFrame(true);
 

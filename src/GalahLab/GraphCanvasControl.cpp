@@ -22,7 +22,7 @@ using ::iplug::igraphics::IRECT;
 using ::iplug::igraphics::IText;
 
 constexpr float kHeaderHeight = 32.f;
-constexpr float kRowHeight = 24.f;
+constexpr float kRowHeight = 22.f;
 constexpr float kFooterHeight = 22.f;
 constexpr float kPortRadius = 6.f;
 constexpr float kPortHit = 10.f;
@@ -61,12 +61,20 @@ std::string FormatValue(const galah::ParameterDesc& desc, double value)
     }
   }
 
-  const double shown = value * desc.displayScale;
-
-  if (!desc.unit.empty())
-    std::snprintf(text, sizeof(text), "%.4g %s", shown, desc.unit.c_str());
+  if (desc.displayScale != 1.0)
+  {
+    // Keep the stored value first: it is what the user edits. "1.5 (150%)".
+    std::snprintf(text, sizeof(text), "%.4g (%.4g%s)", value, value * desc.displayScale,
+                  desc.unit.c_str());
+  }
+  else if (!desc.unit.empty())
+  {
+    std::snprintf(text, sizeof(text), "%.4g %s", value, desc.unit.c_str());
+  }
   else
-    std::snprintf(text, sizeof(text), "%.4g", shown);
+  {
+    std::snprintf(text, sizeof(text), "%.4g", value);
+  }
 
   return text;
 }
@@ -131,7 +139,7 @@ IRECT GraphCanvasControl::ParameterRowBounds(std::uint64_t id, int row) const
 
 IRECT GraphCanvasControl::ParameterValueBounds(std::uint64_t id, int row) const
 {
-  return ParameterRowBounds(id, row).GetFromRight(78.f).GetPadded(0.f, 4.f, 0.f, 4.f);
+  return ParameterRowBounds(id, row).GetFromRight(78.f).GetPadded(0.f, 3.f, 0.f, 3.f);
 }
 
 IRECT GraphCanvasControl::TrashBounds(std::uint64_t id) const
@@ -409,7 +417,8 @@ void GraphCanvasControl::OpenParameterEditor(std::uint64_t nodeId, int row)
                                               static_cast<int>(desc.minValue) + item));
     }
 
-    GetUI()->CreatePopupMenu(*this, *mPopupMenu, bounds, row);
+    // valIdx 0: the control has one value slot; the row is tracked here.
+    GetUI()->CreatePopupMenu(*this, *mPopupMenu, bounds, 0);
     return;
   }
 
@@ -417,7 +426,8 @@ void GraphCanvasControl::OpenParameterEditor(std::uint64_t nodeId, int row)
                             .WithTEColors(mTheme.inputFill, mTheme.inputText);
   char text[64];
   std::snprintf(text, sizeof(text), "%g", value);
-  GetUI()->CreateTextEntry(*this, entryText, bounds, text, row);
+  // valIdx 0: the control has one value slot; the row is tracked here.
+  GetUI()->CreateTextEntry(*this, entryText, bounds, text, 0);
 }
 
 void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& /*mod*/)
