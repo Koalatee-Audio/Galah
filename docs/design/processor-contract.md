@@ -171,10 +171,10 @@ Implemented by `RuntimeGraph::Prepare`:
   the graph reports to its host.
 - A processor whose latency can change needs a new `Prepare`; the compiled
   topology stays valid and the delay lines are rebuilt.
-- Feedback edges are never delay-compensated and do not contribute to path
-  latency: a delay inside a loop would change its length (a comb's pitch).
-  External inputs to a loop node are still aligned to that node's longest
-  non-feedback path.
+- Edges inside a cycle never contribute to path latency and are never
+  delay-compensated: a loop's period is part of the sound, not processing
+  latency, and a delay inside it would retune the loop. External inputs to a
+  loop node are aligned only among themselves.
 
 ## Invalid input
 

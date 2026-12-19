@@ -370,6 +370,7 @@ public:
     std::vector<AudioBlock*> outputPointers;
     int parameterOffset = 0;
     int pathLatency = 0; // Longest path from a graph input to this output.
+    int component = -1;
     // Per-sample views for cyclic components, refilled for every sample so
     // Process never allocates.
     std::vector<std::vector<Sample*>> inputBaseChannels;
@@ -725,6 +726,7 @@ public:
       Node& node = impl->nodes[position[static_cast<std::size_t>(nodeId)]];
       node.processor = std::move(processors[static_cast<std::size_t>(nodeId)]);
       node.parameterOffset = parameterOffsets[static_cast<std::size_t>(nodeId)];
+      node.component = schedule.componentOf[static_cast<std::size_t>(nodeId)];
     }
 
     // Per-node input sources: wires first, then the graph's external inputs.
@@ -929,13 +931,20 @@ public:
     for (Node& node : nodes)
     {
       int maxInputLatency = 0;
+      const bool inLoop = components[static_cast<std::size_t>(node.component)].cyclic;
 
       for (const InputSource& source : node.inputs)
       {
-        // A feedback edge is not a latency path: its producer runs later, and
-        // compensating a loop would change its length (and a comb's pitch).
-        if (source.kind == InputSource::Kind::Wire && source.feedbackCarry < 0)
-          maxInputLatency = std::max(maxInputLatency, nodes[static_cast<std::size_t>(source.node)].pathLatency);
+        if (source.kind != InputSource::Kind::Wire)
+          continue;
+
+        // A loop's period is part of the sound, not processing latency: edges
+        // inside a cycle neither align other inputs nor count toward the
+        // reported latency (a delay inside the loop would also retune it).
+        if (inLoop && nodes[static_cast<std::size_t>(source.node)].component == node.component)
+          continue;
+
+        maxInputLatency = std::max(maxInputLatency, nodes[static_cast<std::size_t>(source.node)].pathLatency);
       }
 
       for (int port = 0; port < static_cast<int>(node.inputs.size()); ++port)
