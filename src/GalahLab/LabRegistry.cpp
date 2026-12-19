@@ -1,11 +1,13 @@
 #include "LabRegistry.h"
 
 #include <memory>
+#include <string>
 
 #include "galah/Delay.h"
 #include "galah/GainProcessor.h"
 #include "galah/Mixer.h"
 #include "galah/SvfProcessor.h"
+#include "galahnam/NamProcessors.h"
 
 namespace galah::lab
 {
@@ -25,13 +27,48 @@ ProcessorRegistry MakeLabRegistry()
   registry.Register("downmix", [](const NodeDesc&) { return std::make_unique<DownmixProcessor>(); });
   registry.Register("upmix", [](const NodeDesc&) { return std::make_unique<UpmixProcessor>(); });
 
+  // File-backed nodes load from their opaque state. A failed load leaves the
+  // node silent; the canvas shows the file name so a typo is visible.
+  registry.Register("nam_model", [](const NodeDesc& node)
+  {
+    auto processor = std::make_unique<NamModelProcessor>();
+    const auto it = node.state.find("model");
+
+    if (it != node.state.end())
+    {
+      std::string error;
+      processor->LoadModel(it->second, error);
+    }
+
+    return processor;
+  });
+
+  registry.Register("ir", [](const NodeDesc& node)
+  {
+    auto processor = std::make_unique<IrProcessor>();
+    const auto it = node.state.find("ir");
+
+    if (it != node.state.end())
+    {
+      std::string error;
+      processor->LoadIR(it->second, error);
+    }
+
+    return processor;
+  });
+
   return registry;
 }
 
-const std::vector<std::string>& LabTypeIds()
+const std::vector<LabTypeInfo>& LabTypes()
 {
-  static const std::vector<std::string> ids = {"gain", "svf", "delay", "mixer2", "mixer4",
-                                              "downmix", "upmix"};
-  return ids;
+  static const std::vector<LabTypeInfo> types = {
+    {"gain", "", ""},        {"svf", "", ""},        {"delay", "", ""},
+    {"mixer2", "", ""},      {"mixer4", "", ""},     {"downmix", "", ""},
+    {"upmix", "", ""},       {"nam_model", "model", "nam"},
+    {"ir", "ir", "wav"},
+  };
+
+  return types;
 }
 } // namespace galah::lab

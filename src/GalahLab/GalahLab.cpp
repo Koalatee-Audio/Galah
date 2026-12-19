@@ -70,7 +70,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
   GetParam(kOutputGain)->InitDouble("Output", 0.0, -60.0, 12.0, 0.1, "dB");
 
   mCatalog = std::make_unique<galah::lab::NodeCatalog>(galah::lab::MakeLabRegistry(),
-                                                       galah::lab::LabTypeIds());
+                                                       galah::lab::LabTypes());
 
   // Start with a playable in -> gain -> out chain.
   const std::uint64_t initial = mDocument.AddNode("gain", {180.f, 120.f});
@@ -143,10 +143,13 @@ GalahLab::GalahLab(const InstanceInfo& info)
     canvasControl->OnParameterChanged =
       [this](std::uint64_t nodeId, const std::string& parameterId, double value)
     { ApplyParameterToGraph(nodeId, parameterId, value); };
+    canvasControl->OnRequestFile =
+      [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
+    { RequestFileForNode(nodeId, stateKey, extension); };
     pGraphics->AttachControl(canvasControl, kCanvasTag);
 
     // Controls on the left, canvas fills the rest.
-    const std::vector<std::string>& types = galah::lab::LabTypeIds();
+    const std::vector<galah::lab::LabTypeInfo>& types = galah::lab::LabTypes();
     const IVStyle paletteStyle = DEFAULT_STYLE.WithShowValue(false)
                                    .WithShowLabel(true)
                                    .WithLabelText(IText(theme.textNormal, EAlign::Center, theme.text))
@@ -160,11 +163,12 @@ GalahLab::GalahLab(const InstanceInfo& info)
     IRECT column = sidebar.GetPadded(-10.f);
     const float buttonHeight = 30.f;
 
-    for (const std::string& type : types)
+    for (const galah::lab::LabTypeInfo& type : types)
     {
       pGraphics->AttachControl(new IVButtonControl(
-        column.GetFromTop(buttonHeight), [this, type](IControl*) { AddNode(type); },
-        type.c_str(), paletteStyle, true, false));
+        column.GetFromTop(buttonHeight),
+        [this, typeId = type.typeId](IControl*) { AddNode(typeId); }, type.typeId.c_str(),
+        paletteStyle, true, false));
       column = column.GetReducedFromTop(buttonHeight + 4.f);
     }
 
@@ -353,6 +357,37 @@ void GalahLab::LoadDocument()
       }
 
       RefreshStatus();
+    });
+#endif
+}
+
+void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,
+                                 const std::string& extension)
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  WDL_String fileName;
+  WDL_String path;
+  pGraphics->PromptForFile(
+    fileName, path, EFileAction::Open, extension.c_str(),
+    [this, nodeId, stateKey](const WDL_String& chosenName, const WDL_String& chosenPath)
+    {
+      if (chosenName.GetLength() == 0)
+        return;
+
+      const std::filesystem::path file = ResolvePath(chosenName, chosenPath);
+
+      if (mDocument.SetState(nodeId, stateKey, file.string()))
+      {
+        mGraphDirty = true;
+        mStatus = "file: " + file.filename().string();
+        RefreshCanvas();
+        RefreshStatus();
+      }
     });
 #endif
 }

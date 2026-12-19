@@ -53,6 +53,9 @@ public:
   /** Sets a named parameter value; creates the entry when missing. */
   bool SetParameter(std::uint64_t id, const std::string& parameterId, double value);
 
+  /** Sets opaque node state (a file path, a name); bumps Revision(). */
+  bool SetState(std::uint64_t id, const std::string& key, const std::string& value);
+
   /** Position of the node in GraphDesc::nodes, or -1. */
   int IndexOf(std::uint64_t id) const;
 

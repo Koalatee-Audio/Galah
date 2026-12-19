@@ -37,6 +37,12 @@ float Distance(float x1, float y1, float x2, float y2)
   return std::sqrt(dx * dx + dy * dy);
 }
 
+std::string FileName(const std::string& path)
+{
+  const std::size_t slash = path.find_last_of("/\\");
+  return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
 std::string UpperCase(std::string text)
 {
   for (char& character : text)
@@ -169,6 +175,13 @@ IRECT GraphCanvasControl::TrashBounds(std::uint64_t id) const
   return footer.GetFromRight(28.f).GetPadded(-6.f, -4.f, -8.f, -4.f);
 }
 
+IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
+{
+  const IRECT bounds = NodeBounds(id);
+  const IRECT footer(bounds.L, bounds.B - kFooterHeight, bounds.R, bounds.B);
+  return footer.GetFromLeft(26.f).GetPadded(-8.f, -4.f, -6.f, -4.f);
+}
+
 std::pair<float, float> GraphCanvasControl::PortCenter(std::uint64_t id, int port,
                                                        bool output) const
 {
@@ -231,6 +244,9 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
 
     if (TrashBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, true};
+
+    if (!info->fileStateKey.empty() && FileIconBounds(node.id).Contains(x, y))
+      return {node.id, -1, -1, false, false, true};
   }
 
   // Node bodies: boundary nodes are drawn on top, so they win here too.
@@ -359,6 +375,21 @@ void GraphCanvasControl::Draw(IGraphics& g)
                1.f);
 
     const IRECT trash = TrashBounds(node.id).GetTranslated(offsetX, offsetY);
+
+    if (!info->fileStateKey.empty())
+    {
+      // Folder icon plus the loaded file name (the state the factory reads).
+      const IRECT folder = FileIconBounds(node.id).GetTranslated(offsetX, offsetY);
+      g.FillRect(mTheme.accent, IRECT(folder.L, folder.T + 3.f, folder.R, folder.B));
+      g.FillRect(mTheme.accent,
+                 IRECT(folder.L, folder.T, folder.L + folder.W() * 0.45f, folder.T + 3.f));
+
+      const auto fileIt = node.state.find(info->fileStateKey);
+      const std::string name = fileIt != node.state.end() ? FileName(fileIt->second) : "(no file)";
+      g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText), name.c_str(),
+                 IRECT(folder.R + 4.f, folder.T, trash.L - 6.f, folder.B));
+    }
+
     const float centerX = 0.5f * (trash.L + trash.R);
     g.DrawLine(mTheme.danger, centerX - 3.f, trash.T + 1.f, centerX + 3.f, trash.T + 1.f, nullptr,
                1.5f);
@@ -406,6 +437,18 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& /*mod*/)
   {
     if (mDocument.RemoveNode(hit.node) && OnStructureChanged)
       OnStructureChanged();
+
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.file)
+  {
+    const NodeDesc* node = FindNode(hit.node);
+    const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
+
+    if (info != nullptr && OnRequestFile)
+      OnRequestFile(hit.node, info->fileStateKey, info->fileExtension);
 
     SetDirty(false);
     return;

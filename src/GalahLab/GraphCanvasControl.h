@@ -48,6 +48,8 @@ public:
   std::function<void()> OnStructureChanged;
   /** A parameter value was edited on the canvas. */
   std::function<void(std::uint64_t, const std::string&, double)> OnParameterChanged;
+  /** A node asked for a file: (node, state key, extension). */
+  std::function<void(std::uint64_t, const std::string&, const std::string&)> OnRequestFile;
 
   static constexpr float kNodeWidth = 190.f;
 
@@ -59,6 +61,7 @@ private:
     int parameter = -1;
     bool output = false;
     bool remove = false;
+    bool file = false;
   };
 
   Hit HitTest(float x, float y) const;
@@ -69,6 +72,7 @@ private:
   ::iplug::igraphics::IRECT ParameterRowBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT ParameterValueBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT TrashBounds(std::uint64_t id) const;
+  ::iplug::igraphics::IRECT FileIconBounds(std::uint64_t id) const;
   std::pair<float, float> PortCenter(std::uint64_t id, int port, bool output) const;
   void DrawWire(::iplug::igraphics::IGraphics& g, std::pair<float, float> from,
                 std::pair<float, float> to, const ::iplug::igraphics::IColor& color,

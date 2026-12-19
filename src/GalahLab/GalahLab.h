@@ -50,6 +50,8 @@ private:
   void AddNode(const std::string& typeId);
   void SaveDocument();
   void LoadDocument();
+  void RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,
+                          const std::string& extension);
   void RebuildGraph();
   void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
   void RefreshCanvas();

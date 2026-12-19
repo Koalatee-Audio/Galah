@@ -206,6 +206,19 @@ bool GraphDocument::SetParameter(std::uint64_t id, const std::string& parameterI
   return true;
 }
 
+bool GraphDocument::SetState(std::uint64_t id, const std::string& key, const std::string& value)
+{
+  const int index = IndexOf(id);
+
+  if (index < 0)
+    return false;
+
+  mDescription.nodes[static_cast<std::size_t>(index)].state[key] = value;
+  // The processor is rebuilt from this state, so it is a structural change.
+  ++mRevision;
+  return true;
+}
+
 int GraphDocument::IndexOf(std::uint64_t id) const
 {
   for (int index = 0; index < static_cast<int>(mDescription.nodes.size()); ++index)

@@ -11,6 +11,8 @@
 #include "galah/Processor.h"
 #include "galah/ProcessorRegistry.h"
 
+#include "LabRegistry.h"
+
 namespace galah::lab
 {
 /** What the editor needs to know about one processor type. */
@@ -20,6 +22,9 @@ struct NodeTypeInfo
   int inputPorts = 0;
   int outputPorts = 0;
   std::vector<ParameterDesc> parameters;
+  /** Opaque state key holding a file path, empty when the type takes none. */
+  std::string fileStateKey;
+  std::string fileExtension;
 };
 
 /**
@@ -29,23 +34,25 @@ struct NodeTypeInfo
 class NodeCatalog
 {
 public:
-  NodeCatalog(const ProcessorRegistry& registry, const std::vector<std::string>& typeIds)
+  NodeCatalog(const ProcessorRegistry& registry, const std::vector<LabTypeInfo>& types)
   {
-    for (const std::string& typeId : typeIds)
+    for (const LabTypeInfo& type : types)
     {
       NodeDesc desc;
-      desc.typeId = typeId;
+      desc.typeId = type.typeId;
       std::unique_ptr<Processor> processor = registry.Create(desc);
 
       if (!processor)
         continue;
 
       NodeTypeInfo info;
-      info.typeId = typeId;
+      info.typeId = type.typeId;
       info.inputPorts = processor->NumInputPorts();
       info.outputPorts = processor->NumOutputPorts();
       info.parameters = processor->GetParameterDescs();
-      mTypes.emplace(typeId, std::move(info));
+      info.fileStateKey = type.fileStateKey;
+      info.fileExtension = type.fileExtension;
+      mTypes.emplace(type.typeId, std::move(info));
     }
   }
 
