@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "nextId": 6,
+  "graph": {
+    "version": 2,
+    "nodes": [
+      {
+        "id": 3,
+        "type": "mixer2",
+        "parameters": {
+          "gain0": 1.0,
+          "gain1": 0.5
+        },
+        "state": {}
+      },
+      {
+        "id": 4,
+        "type": "delay",
+        "parameters": {
+          "delay": 12000
+        },
+        "state": {}
+      },
+      {
+        "id": 5,
+        "type": "svf",
+        "parameters": {
+          "mode": 0,
+          "frequency": 3000,
+          "q": 0.707,
+          "gain": 0
+        },
+        "state": {}
+      }
+    ],
+    "wires": [
+      {
+        "fromNode": 0,
+        "fromPort": 0,
+        "toNode": 1,
+        "toPort": 0
+      },
+      {
+        "fromNode": 1,
+        "fromPort": 0,
+        "toNode": 2,
+        "toPort": 0
+      },
+      {
+        "fromNode": 2,
+        "fromPort": 0,
+        "toNode": 0,
+        "toPort": 1
+      }
+    ],
+    "inputs": [
+      {
+        "node": 0,
+        "port": 0
+      }
+    ],
+    "outputs": [
+      {
+        "node": 0,
+        "port": 0
+      }
+    ]
+  },
+  "positions": {
+    "1": { "x": 24, "y": 150 },
+    "2": { "x": 380, "y": 300 },
+    "3": { "x": 160, "y": 120 },
+    "4": { "x": 380, "y": 120 },
+    "5": { "x": 600, "y": 120 }
+  }
+}

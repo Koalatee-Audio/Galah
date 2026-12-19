@@ -23,3 +23,12 @@ iplug_add_plugin(GalahLab
     Galah::galahiplug
     galah_lab_json
   FORMATS APP WASM)
+
+# Example documents sit next to the standalone executable, ready to load.
+if(TARGET GalahLab-app)
+  add_custom_command(TARGET GalahLab-app POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_SOURCE_DIR}/examples/GalahLab/echo.galahlab.json"
+      "$<TARGET_FILE_DIR:GalahLab-app>"
+    VERBATIM)
+endif()
