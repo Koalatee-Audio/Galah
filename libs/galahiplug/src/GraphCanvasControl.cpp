@@ -10,6 +10,7 @@
 
 #include "galahiplug/Icons.h"
 #include "galahiplug/IconButtonControl.h"
+#include "galahiplug/TextHelpers.h"
 
 namespace galah::iplug
 {
@@ -32,6 +33,9 @@ constexpr float kPortHit = 10.f;
 constexpr float kParameterInset = 14.f;
 constexpr float kBoundaryWidth = 90.f;
 constexpr float kBoundaryHeight = 46.f;
+// How far a node-to-itself wire bulges out and up; the delete button sits on
+// the apex, which is three quarters of the bend above the ports' midpoint.
+constexpr float kSelfWireBend = 140.f;
 
 float Distance(float x1, float y1, float x2, float y2)
 {
@@ -52,6 +56,13 @@ std::string UpperCase(std::string text)
     character = static_cast<char>(std::toupper(static_cast<unsigned char>(character)));
 
   return text;
+}
+
+/** Body rows a node needs: enough for its ports and parameters. */
+int BodyRows(const NodeTypeInfo& info)
+{
+  return std::max({info.inputPorts, info.outputPorts,
+                   static_cast<int>(info.parameters.size()), 1});
 }
 
 } // namespace
@@ -79,9 +90,9 @@ bool GraphCanvasControl::IsBoundary(std::uint64_t id) const
 
 float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info) const
 {
-  const int rows = std::max(
-    {info.inputPorts, info.outputPorts, static_cast<int>(info.parameters.size()), 1});
-  return kHeaderHeight + kRowHeight * static_cast<float>(rows) + kFooterHeight + 6.f;
+  const float fileRow = info.fileStateKey.empty() ? 0.f : kRowHeight;
+  return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(info)) + fileRow +
+         kFooterHeight + 6.f;
 }
 
 IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
@@ -181,8 +192,11 @@ IRECT GraphCanvasControl::TrashBounds(std::uint64_t id) const
 IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
 {
   const IRECT bounds = NodeBounds(id);
-  const IRECT footer(bounds.L, bounds.B - kFooterHeight, bounds.R, bounds.B);
-  return footer.GetFromLeft(26.f).GetPadded(-8.f, -4.f, -6.f, -4.f);
+  const NodeDesc* node = FindNode(id);
+  const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
+  const int rows = info != nullptr ? BodyRows(*info) : 1;
+  const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(rows);
+  return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
 
 std::pair<float, float> GraphCanvasControl::PortCenter(std::uint64_t id, int port,
@@ -218,8 +232,19 @@ IRECT GraphCanvasControl::WireDeleteBounds(const Wire& wire) const
   if (from == 0 || to == 0)
     return IRECT();
 
-  return DeleteButtonBounds(PortCenter(from, wire.fromPort, true),
-                            PortCenter(to, wire.toPort, false));
+  const std::pair<float, float> fromCenter = PortCenter(from, wire.fromPort, true);
+  const std::pair<float, float> toCenter = PortCenter(to, wire.toPort, false);
+
+  if (from == to)
+  {
+    // On the apex of the loop drawn above the node, not inside it.
+    constexpr float kSize = 18.f;
+    const float x = 0.5f * (fromCenter.first + toCenter.first);
+    const float y = 0.5f * (fromCenter.second + toCenter.second) - 0.75f * kSelfWireBend;
+    return IRECT(x - kSize * 0.5f, y - kSize * 0.5f, x + kSize * 0.5f, y + kSize * 0.5f);
+  }
+
+  return DeleteButtonBounds(fromCenter, toCenter);
 }
 
 IRECT GraphCanvasControl::BoundaryDeleteBounds(bool output) const
@@ -257,7 +282,10 @@ IRECT GraphCanvasControl::BoundaryDeleteBounds(bool output) const
 void GraphCanvasControl::DrawWireDelete(IGraphics& g, const IRECT& bounds,
                                         bool hovered) const
 {
-  if (bounds.Empty())
+  // Not Empty(): iPlug's Empty() is only true for an all-zero rect, and these
+  // bounds are translated into the canvas, so a missing button is zero-sized
+  // at a non-zero position.
+  if (bounds.W() <= 0.f || bounds.H() <= 0.f)
     return;
 
   const float radius = 0.5f * bounds.W();
@@ -386,7 +414,9 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
 
   for (int index = static_cast<int>(graph.wires.size()) - 1; index >= 0; --index)
   {
-    if (WireDeleteBounds(graph.wires[static_cast<std::size_t>(index)]).Contains(x, y))
+    const IRECT button = WireDeleteBounds(graph.wires[static_cast<std::size_t>(index)]);
+
+    if (button.W() > 0.f && button.Contains(x, y))
     {
       Hit hit;
       hit.wire = index;
@@ -394,14 +424,18 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
     }
   }
 
-  if (BoundaryDeleteBounds(false).Contains(x, y))
+  const IRECT inputButton = BoundaryDeleteBounds(false);
+
+  if (inputButton.W() > 0.f && inputButton.Contains(x, y))
   {
     Hit hit;
     hit.boundary = 1;
     return hit;
   }
 
-  if (BoundaryDeleteBounds(true).Contains(x, y))
+  const IRECT outputButton = BoundaryDeleteBounds(true);
+
+  if (outputButton.W() > 0.f && outputButton.Contains(x, y))
   {
     Hit hit;
     hit.boundary = 2;
@@ -507,8 +541,26 @@ void GraphCanvasControl::Draw(IGraphics& g)
     if (from == 0 || to == 0)
       continue;
 
-    DrawWire(g, PortCenter(from, wire.fromPort, true), PortCenter(to, wire.toPort, false),
-             mTheme.dimText, 1.5f);
+    const std::pair<float, float> fromCenter = PortCenter(from, wire.fromPort, true);
+    const std::pair<float, float> toCenter = PortCenter(to, wire.toPort, false);
+
+    if (from == to)
+    {
+      // Loop out of the output port and over the node into its input port, so
+      // a self-connection stays visible instead of hiding behind the node.
+      const float x1 = fromCenter.first + offsetX;
+      const float y1 = fromCenter.second + offsetY;
+      const float x2 = toCenter.first + offsetX;
+      const float y2 = toCenter.second + offsetY;
+      g.PathMoveTo(x1, y1);
+      g.PathCubicBezierTo(x1 + kSelfWireBend, y1 - kSelfWireBend, x2 - kSelfWireBend,
+                         y2 - kSelfWireBend, x2, y2);
+      g.PathStroke(IPattern(mTheme.dimText), 1.5f);
+    }
+    else
+    {
+      DrawWire(g, fromCenter, toCenter, mTheme.dimText, 1.5f);
+    }
   }
 
   // The graph boundary as wires from the in/out nodes.
@@ -588,20 +640,36 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     if (!info->fileStateKey.empty())
     {
-      // File icon plus the loaded file name (the state the factory reads).
-      const IRECT folder = FileIconBounds(node.id).GetTranslated(offsetX, offsetY);
+      // File row: icon plus the loaded file name, ellipsized across the node
+      // (the state the factory reads).
+      const IRECT fileRow = FileIconBounds(node.id).GetTranslated(offsetX, offsetY);
       g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.accent).WithFont(kRemixIconFont),
-                 kIconRiFolderAddLine, folder);
+                 kIconRiFolderAddLine, fileRow.GetFromLeft(20.f));
 
       const auto fileIt = node.state.find(info->fileStateKey);
       const std::string name = fileIt != node.state.end() ? FileName(fileIt->second) : "(no file)";
-      g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody),
-                 name.c_str(), IRECT(folder.R + 4.f, folder.T, trash.L - 6.f, folder.B));
+      const IText nameText =
+        IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+      g.DrawText(nameText, FitText(g, name.c_str(), nameText, fileRow.W() - 24.f).Get(),
+                 fileRow.GetReducedFromLeft(24.f));
     }
 
-    IconButtonControl::DrawGlyph(
-      g, trash, IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
-      kIconRiDeleteBinLine, mHoverTrash == node.id, mTheme.danger.WithContrast(0.3f));
+    if (mPendingRemove == node.id)
+    {
+      // Armed: a second click removes the node.
+      g.FillRoundRect(mTheme.danger, trash.GetPadded(-2.f), 3.f);
+      IconButtonControl::DrawGlyph(g, trash,
+                                   IText(mTheme.textNormal, EAlign::Center,
+                                         mTheme.background)
+                                     .WithFont(kRemixIconFont),
+                                   kIconRiDeleteBinFill, false, mTheme.background);
+    }
+    else
+    {
+      IconButtonControl::DrawGlyph(
+        g, trash, IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
+        kIconRiDeleteBinLine, mHoverTrash == node.id, mTheme.danger.WithContrast(0.3f));
+    }
   }
 
   // Boundary nodes on top.
@@ -670,6 +738,10 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   const float worldY = y - mRECT.T + mPanY;
   const Hit hit = HitTest(worldX, worldY);
 
+  // Any click that is not on the armed trash cancels a pending removal.
+  if (!hit.remove || hit.node != mPendingRemove)
+    mPendingRemove = 0;
+
   if (hit.wire >= 0)
   {
     if (mDocument.RemoveWire(hit.wire) && OnStructureChanged)
@@ -703,9 +775,20 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 
   if (hit.remove)
   {
+    // Two steps: the first click arms the trash, the second removes the node.
+    if (mPendingRemove != hit.node)
+    {
+      mPendingRemove = hit.node;
+      SetDirty(false);
+      return;
+    }
+
+    mPendingRemove = 0;
+
     if (mDocument.RemoveNode(hit.node) && OnStructureChanged)
       OnStructureChanged();
 
+    ClampPan();
     SetDirty(false);
     return;
   }

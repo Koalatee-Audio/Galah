@@ -128,6 +128,8 @@ private:
   float mPanY = 0.f;
   // Node whose trash affordance is under the mouse (0 when none).
   std::uint64_t mHoverTrash = 0;
+  // Node armed for removal: the trash needs a second click.
+  std::uint64_t mPendingRemove = 0;
   // Wire (or boundary wire) whose delete button is under the mouse.
   int mHoverWire = -1;
   int mHoverBoundary = 0;

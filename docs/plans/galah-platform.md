@@ -350,19 +350,21 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     (search field optional) into galahiplug.
   - [ ] **List look:** rows read as buttons today - drop the per-item fill and
     rounded chrome so it reads as a list inside the outer panel.
-  - [ ] **Canvas bug:** removing a node leaves a stray × at the canvas origin
-    (from the wire buttons?) - reproduce and fix.
-  - [ ] **Canvas delete:** confirm before removing a node (and a wire).
-  - [ ] **Canvas self-wire:** a node connected to itself hides the wire behind
-    it and puts the × on top - route the wire visibly around the node and put
-    the control on the loop.
+  - [x] **Canvas bug:** the stray × was a zero-size boundary button: iPlug's
+    `IRECT::Empty()` is only true for an all-zero rect, so once translated into
+    the canvas the missing button still drew its glyph at the origin. The draw
+    and hit-test guards now check the size, not `Empty()`.
+  - [x] **Canvas delete:** the node trash asks for a second click; wires
+    delete in one click (cheap to redraw).
+  - [x] **Canvas self-wire:** a node connected to itself loops visibly above
+    it, with the delete button on the loop's apex.
   - [x] **Gain processor:** `LinearGainProcessor` (percent display) and
     `DecibelGainProcessor` (dB), renamed so their units are explicit.
   - [x] **Delay processor:** `SampleDelayProcessor` and
     `MillisecondDelayProcessor` (converted at the project sample rate),
     renamed for their units. Both share one ring-buffer base.
-  - [ ] **File-backed nodes:** the footer is far too small for NAM/IR file
-    names - give these nodes a readable, ellipsized file row.
+  - [x] **File-backed nodes:** a full-width, ellipsized file row in the node
+    body instead of the cramped footer.
 - [ ] **G10 - Pedal library and product wrapper.** (Was G9, and G7 before
   that.) `galahost` plus the first generated product. The lab-file-to-product
   design (exposed parameters, UI spec, packaging) is in
