@@ -10,6 +10,7 @@
 #include "galahiplug/GainMeterControl.h"
 #include "galahiplug/IconButtonControl.h"
 #include "galahiplug/Icons.h"
+#include "galahiplug/ListControl.h"
 #include "galahiplug/MeterMath.h"
 #include "galahiplug/Modal.h"
 #include "galahiplug/ParameterField.h"

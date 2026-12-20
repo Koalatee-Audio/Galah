@@ -26,6 +26,11 @@
 #include "galahiplug/WindowChrome.h"
 
 #include "LabRegistry.h"
+#include "resources/resource.h"
+
+#ifdef OS_WIN
+#include <windows.h>
+#endif
 
 namespace
 {
@@ -44,148 +49,70 @@ struct ParameterMessage
   char path[96] = {};
 };
 
-/** Lowercased copy for case-insensitive matching. */
-std::string Lower(std::string text)
-{
-  for (char& character : text)
-    character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-
-  return text;
-}
-
 /**
- * Filterable, grouped list of the processor types the lab can add. One control
- * draws and hit-tests every row, so filtering never has to add or remove child
- * controls.
+ * Small confirmation modal on the shared modal stack: a title, a body line and
+ * a confirm/cancel pair.
  */
-class ProcessorListControl final : public IControl
+class ConfirmModal final : public galah::iplug::ModalPopupControl
 {
 public:
-  ProcessorListControl(const IRECT& bounds, const galah::iplug::Theme& theme,
-                       const std::vector<galah::iplug::NodeTypeSource>& types)
-  : IControl(bounds)
+  ConfirmModal(const IRECT& bounds, const IRECT& panelBounds,
+               const galah::iplug::Theme& theme, const char* title, const char* body,
+               const char* confirmLabel, std::function<void()> onConfirm)
+  : ModalPopupControl(bounds, panelBounds, theme)
   , mTheme(theme)
-  , mTypes(types)
+  , mOnConfirm(std::move(onConfirm))
   {
-    Rebuild();
-  }
-
-  std::function<void(const std::string&)> OnAddNode;
-
-  void SetFilter(const char* query)
-  {
-    mFilter = query != nullptr ? query : "";
-    mScrollY = 0.f;
-    Rebuild();
-    SetDirty(false);
-  }
-
-  void Draw(IGraphics& g) override
-  {
-    g.FillRoundRect(mTheme.background, mRECT, 4.f);
-    g.DrawRoundRect(mTheme.panelBorder, mRECT, 4.f, nullptr, 1.f);
-
-    for (const Row& row : mRows)
-    {
-      const IRECT bounds = RowBounds(row);
-
-      if (bounds.B <= mRECT.T || bounds.T >= mRECT.B)
-        continue;
-
-      if (row.header)
+    mTitle.Set(title);
+    mBody.Set(body);
+    mConfirmLabel.Set(confirmLabel);
+    SetIgnoreMouse(false);
+    SetAttachFunc(
+      [this](::iplug::igraphics::IContainerBase*, const ::iplug::igraphics::IRECT&)
       {
-        g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText)
-                     .WithFont(mTheme.fontBody),
-                   row.typeId.c_str(),
-                   IRECT(bounds.L + 8.f, bounds.T, bounds.R - 8.f, bounds.B));
-      }
-      else
-      {
-        g.FillRoundRect(mTheme.panel, bounds, 4.f);
-        g.DrawRoundRect(mTheme.panelBorder, bounds, 4.f, nullptr, 1.f);
-        g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text)
-                     .WithFont(mTheme.fontBody),
-                   row.typeId.c_str(), bounds);
-      }
-    }
+        const IText textStyle =
+          IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
+        const IRECT buttonRow(mPanelBounds.L + 18.f, mPanelBounds.B - 40.f,
+                              mPanelBounds.R - 18.f, mPanelBounds.B - 12.f);
+        const float width = 0.5f * (buttonRow.W() - 8.f);
+
+        AddChildControl(new galah::iplug::ActionButtonControl(
+          IRECT(buttonRow.L, buttonRow.T, buttonRow.L + width, buttonRow.B),
+          [this](::iplug::igraphics::IControl*)
+          {
+            if (mOnConfirm)
+              mOnConfirm();
+
+            Hide(true);
+          },
+          mConfirmLabel.Get(), mTheme, mTheme.danger, textStyle));
+        AddChildControl(new galah::iplug::ActionButtonControl(
+          IRECT(buttonRow.R - width, buttonRow.T, buttonRow.R, buttonRow.B),
+          [this](::iplug::igraphics::IControl*) { Hide(true); }, "cancel", mTheme, mTheme.panel,
+          textStyle));
+      });
+    SetEscapeAction([this]() { Hide(true); });
   }
 
-  void OnMouseDown(float x, float y, const IMouseMod& mod) override
+  void Draw(::iplug::igraphics::IGraphics& g) override
   {
-    if (!mod.L)
-      return;
-
-    for (const Row& row : mRows)
-    {
-      if (!row.header && RowBounds(row).Contains(x, y))
-      {
-        if (OnAddNode)
-          OnAddNode(row.typeId);
-
-        return;
-      }
-    }
-  }
-
-  void OnMouseWheel(float, float, const IMouseMod&, float d) override
-  {
-    const float maxScroll = std::max(0.f, mContentHeight - mRECT.H());
-    mScrollY = std::clamp(mScrollY - d * 40.f, 0.f, maxScroll);
-    SetDirty(false);
+    DrawChrome(g);
+    g.DrawText(IText(mTheme.textLarge, EAlign::Center, mTheme.text).WithFont(mTheme.fontDisplay),
+               mTitle.Get(),
+               IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 18.f, mPanelBounds.R - 20.f,
+                     mPanelBounds.T + 46.f));
+    g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody),
+               mBody.Get(),
+               IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 50.f, mPanelBounds.R - 20.f,
+                     mPanelBounds.T + 74.f));
   }
 
 private:
-  struct Row
-  {
-    std::string typeId;
-    IRECT bounds; // document space, relative to the list's top-left corner
-    bool header = false;
-  };
-
-  IRECT RowBounds(const Row& row) const
-  {
-    return row.bounds.GetTranslated(mRECT.L, mRECT.T - mScrollY);
-  }
-
-  void Rebuild()
-  {
-    mRows.clear();
-    const std::string needle = Lower(mFilter);
-    std::string category;
-    float y = 4.f;
-
-    for (const galah::iplug::NodeTypeSource& type : mTypes)
-    {
-      if (!needle.empty() && Lower(type.typeId).find(needle) == std::string::npos &&
-          Lower(type.category).find(needle) == std::string::npos)
-        continue;
-
-      const std::string group = type.category.empty() ? "Other" : type.category;
-
-      if (group != category)
-      {
-        category = group;
-        mRows.push_back({category, IRECT(0.f, y, mRECT.W(), y + kHeaderHeight), true});
-        y += kHeaderHeight;
-      }
-
-      mRows.push_back({type.typeId, IRECT(4.f, y, mRECT.W() - 4.f, y + kRowHeight), false});
-      y += kRowHeight + kRowGap;
-    }
-
-    mContentHeight = y + 4.f;
-  }
-
-  static constexpr float kHeaderHeight = 22.f;
-  static constexpr float kRowHeight = 26.f;
-  static constexpr float kRowGap = 3.f;
-
   const galah::iplug::Theme& mTheme;
-  const std::vector<galah::iplug::NodeTypeSource>& mTypes;
-  std::vector<Row> mRows;
-  std::string mFilter;
-  float mScrollY = 0.f;
-  float mContentHeight = 0.f;
+  std::function<void()> mOnConfirm;
+  WDL_String mTitle;
+  WDL_String mBody;
+  WDL_String mConfirmLabel;
 };
 } // namespace
 
@@ -220,6 +147,9 @@ GalahLab::GalahLab(const InstanceInfo& info)
       pGraphics->AttachCornerResizer(EUIResizerMode::Size, true);
     else
       pGraphics->RemoveControls(1);
+
+    mModalStack.Clear();
+    mConfirmNew = nullptr;
 
     const galah::iplug::Theme& theme = galah::iplug::DefaultDarkTheme();
 
@@ -257,31 +187,66 @@ GalahLab::GalahLab(const InstanceInfo& info)
                                              IText(theme.textTitle, EAlign::Near, theme.text)
                                                .WithFont(theme.fontDisplay)));
 
-    // Save/load live in the header; the status line sits before them.
-    const IRECT iconArea(header.R - 68.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
-    const IRECT saveRect(iconArea.L, iconArea.T, iconArea.L + 24.f, iconArea.B);
-    const IRECT loadRect(iconArea.R - 24.f, iconArea.T, iconArea.R, iconArea.B);
+    // Project actions live in the header; the status line sits before them.
+    const IRECT iconArea(header.R - 126.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
+    IRECT iconColumn = iconArea;
+    const auto nextIcon = [&iconColumn]()
+    {
+      const IRECT iconRect = iconColumn.GetFromLeft(24.f);
+      iconColumn = iconColumn.GetReducedFromLeft(30.f);
+      return iconRect;
+    };
     const IText iconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
                              .WithFont(galah::iplug::kRemixIconFont);
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      saveRect, [this](IControl*) { SaveDocument(); }, galah::iplug::kIconRiSave3Line, iconText,
+      nextIcon(),
+      [this](IControl*)
+      {
+        if (mDirty)
+          mModalStack.Open(mConfirmNew);
+        else
+          NewDocument();
+      },
+      galah::iplug::kIconRiFileAddLine, iconText, theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(), [this](IControl*) { SaveDocument(); }, galah::iplug::kIconRiSave3Line, iconText,
       theme.text));
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      loadRect, [this](IControl*) { LoadDocument(); }, galah::iplug::kIconRiFolderOpenLine,
+      nextIcon(), [this](IControl*) { LoadDocument(); }, galah::iplug::kIconRiFolderOpenLine,
       iconText, theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(),
+      [](IControl* pControl)
+      {
+#ifdef OS_WIN
+        // The standalone app owns the preferences dialog: its menu command is
+        // the only entry point, so send it directly.
+        if (HWND window = GetAncestor(static_cast<HWND>(pControl->GetUI()->GetWindow()),
+                                     GA_ROOT))
+          SendMessage(window, WM_COMMAND, MAKEWPARAM(ID_PREFERENCES, 0), 0);
+#endif
+      },
+      galah::iplug::kIconRiSettings3Line, iconText, theme.text));
 
     pGraphics->AttachControl(
-      new ITextControl(IRECT(header.L + 220.f, header.T, saveRect.L - 10.f, header.B), "",
+      new ITextControl(IRECT(header.L + 220.f, header.T, iconArea.L - 10.f, header.B), "",
                        IText(theme.textSmall, EAlign::Far, theme.dimText)
                          .WithFont(theme.fontBody)),
       kStatusTag);
 
     auto* canvasControl = new galah::iplug::GraphCanvasControl(canvas.GetPadded(-1.f), mDocument,
                                                                *mCatalog, theme);
-    canvasControl->OnStructureChanged = [this]() { mGraphDirty = true; };
+    canvasControl->OnStructureChanged = [this]()
+    {
+      mGraphDirty = true;
+      mDirty = true;
+    };
     canvasControl->OnParameterChanged =
       [this](std::uint64_t nodeId, const std::string& parameterId, double value)
-    { ApplyParameterToGraph(nodeId, parameterId, value); };
+    {
+      ApplyParameterToGraph(nodeId, parameterId, value);
+      mDirty = true;
+    };
     canvasControl->OnRequestFile =
       [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
     { RequestFileForNode(nodeId, stateKey, extension); };
@@ -295,8 +260,13 @@ GalahLab::GalahLab(const InstanceInfo& info)
     const IRECT searchArea = column.GetFromTop(26.f);
     const IRECT listArea = column.GetReducedFromTop(32.f);
 
-    auto* pList = new ProcessorListControl(listArea, theme, types);
-    pList->OnAddNode = [this](const std::string& typeId) { AddNode(typeId); };
+    std::vector<galah::iplug::ListItem> items;
+
+    for (const galah::iplug::NodeTypeSource& type : types)
+      items.push_back({type.typeId, type.typeId, type.category});
+
+    auto* pList = new galah::iplug::ListControl(listArea, theme, std::move(items));
+    pList->OnSelect = [this](const std::string& typeId) { AddNode(typeId); };
     pGraphics->AttachControl(pList);
 
     auto* pSearch = new galah::iplug::TextEntryControl(searchArea, "", theme, "search...");
@@ -310,6 +280,16 @@ GalahLab::GalahLab(const InstanceInfo& info)
         .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText)
                          .WithFont(theme.fontBody)),
       false, EDirection::Horizontal));
+
+    // Attached last so it draws above everything else.
+    const IRECT panelBounds(bounds.MW() - 220.f, bounds.MH() - 90.f, bounds.MW() + 220.f,
+                            bounds.MH() + 90.f);
+    mConfirmNew = new ConfirmModal(bounds, panelBounds, theme, "Start a new project?",
+                                   "The current graph has unsaved changes.", "discard",
+                                   [this]() { NewDocument(); });
+    pGraphics->AttachControl(mConfirmNew);
+    mConfirmNew->SetModalStack(&mModalStack);
+    mConfirmNew->Hide(true);
   };
 #endif
 }
@@ -497,7 +477,26 @@ void GalahLab::AddNode(const std::string& typeId)
   const float offset = 18.f * static_cast<float>(count % 8);
   mDocument.Select(mDocument.AddNode(typeId, {24.f + offset, 24.f + offset}));
   mGraphDirty = true;
+  mDirty = true;
   RefreshCanvas();
+  RefreshStatus();
+}
+
+void GalahLab::NewDocument()
+{
+  while (!mDocument.Description().nodes.empty())
+    mDocument.RemoveNode(mDocument.NodeIdAt(0));
+
+  const std::uint64_t node = mDocument.AddNode("gain", {180.f, 120.f});
+  mDocument.SetParameter(node, "gain", 1.0);
+  mDocument.SetGraphInput(node, 0);
+  mDocument.SetGraphOutput(node, 0);
+  mDocument.Select(node);
+
+  mDirty = false;
+  RebuildGraph(false);
+  RefreshCanvas();
+  mStatus = "new project";
   RefreshStatus();
 }
 
@@ -525,6 +524,7 @@ void GalahLab::SaveDocument()
       {
         output << mDocument.SaveDocumentJson();
         mStatus = "saved " + file.filename().string();
+        mDirty = false;
       }
       else
       {
@@ -570,6 +570,7 @@ void GalahLab::LoadDocument()
       if (mDocument.LoadDocumentJson(json, error))
       {
         mGraphDirty = true;
+        mDirty = false;
         mStatus = "loaded " + file.filename().string();
         RefreshCanvas();
       }
@@ -606,6 +607,7 @@ void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& state
       if (mDocument.SetState(nodeId, stateKey, file.string()))
       {
         mGraphDirty = true;
+        mDirty = true;
         mStatus = "file: " + file.filename().string();
         RefreshCanvas();
         RefreshStatus();

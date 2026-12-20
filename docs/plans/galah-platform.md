@@ -340,16 +340,17 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     content; draggable scrollbars on both axes.
   - [x] **Wire delete:** a delete button on every wire instead of the port
     click action.
-  - [ ] **Header actions:** add a "new project" icon button (new document,
-    confirming first when there are unsaved changes).
-  - [ ] **Header actions:** remove the native iPlug menu bar; a settings icon
-    button opens the preferences dialog (its only use).
+  - [x] **Header actions:** new-project icon button, confirming through a modal
+    first when there are unsaved changes.
+  - [x] **Header actions:** native iPlug menu bar removed; a settings icon
+    button opens the preferences dialog (the accelerator table stays for the
+    debug shortcuts).
   - [ ] **Search field:** make it a themed galahiplug input - the text entry
     currently turns white because its colors are not taken from the Theme.
-  - [ ] **List component:** extract the grouped, vertically scrollable list
-    (search field optional) into galahiplug.
-  - [ ] **List look:** rows read as buttons today - drop the per-item fill and
-    rounded chrome so it reads as a list inside the outer panel.
+  - [x] **List component:** `galahiplug/ListControl.h` - grouped, vertically
+    scrollable list with optional filtering and a selection callback.
+  - [x] **List look:** flat text rows with a hover highlight and group
+    headers; the panel is the only chrome.
   - [x] **Canvas bug:** the stray × was a zero-size boundary button: iPlug's
     `IRECT::Empty()` is only true for an all-zero rect, so once translated into
     the canvas the missing button still drew its glyph at the origin. The draw

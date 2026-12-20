@@ -12,6 +12,7 @@
 #include "galah/RuntimeGraph.h"
 
 #include "galahiplug/GraphDocument.h"
+#include "galahiplug/Modal.h"
 #include "galahiplug/NodeCatalog.h"
 
 const int kNumPresets = 1;
@@ -50,6 +51,8 @@ public:
 private:
   void ApplyOutputGain();
   void AddNode(const std::string& typeId);
+  /** Resets the document to the default in -> gain -> out chain. */
+  void NewDocument();
   void SaveDocument();
   void LoadDocument();
   /** Sends the current graph to the DSP module (split Wasm builds). */
@@ -66,6 +69,11 @@ private:
 
   galah::iplug::GraphDocument mDocument;
   std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
+  galah::iplug::ModalStack mModalStack;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::ModalPopupControl* mConfirmNew = nullptr;
+  // Unsaved document edits since the last save, load or new project.
+  bool mDirty = false;
   galah::GraphHandoff mHandoff;
   galah::RuntimeGraph* mActiveGraph = nullptr; // Owned by mHandoff.
   std::vector<galah::ParameterInfo> mParameters;

@@ -739,7 +739,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   // Row heights are explicit per component; the text column wraps to fit.
   const float themeRowHeight = PaletteControl::PreferredHeight(theme) + 24.f;
   const float rowsHeight = themeRowHeight + 150.f + 180.f + 90.f + 90.f + 90.f + 70.f + 130.f +
-                           140.f + 120.f + 80.f + 80.f + 90.f + 300.f;
+                           140.f + 120.f + 80.f + 80.f + 160.f + 90.f + 300.f;
   pViewport->SetContentHeight(rowsHeight);
 
   float y = 0.f;
@@ -1025,6 +1025,24 @@ void ControlGallery::Layout(IGraphics* pGraphics)
         IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody), "E",
         [this](IControl*) { mModalStack.Open(mModal); }),
       splitRect);
+  }
+
+  // List control.
+  {
+    const IRECT area = nextRow(
+      160.f, "galah::iplug::ListControl",
+      "(bounds, theme, items); SetFilter(query); SetItems(items); OnSelect(id). A grouped, "
+      "vertically scrollable list: flat rows with a hover highlight, group headers, and the "
+      "panel as the only chrome. One control draws and hit-tests every row.");
+    std::vector<galah::iplug::ListItem> items = {
+      {"gain", "gain", "Utility"},     {"gain_db", "gain_db", "Utility"},
+      {"delay", "delay", "Utility"},   {"delay_ms", "delay_ms", "Utility"},
+      {"svf", "svf", "Filters"},       {"mixer2", "mixer2", "Routing"},
+      {"mixer4", "mixer4", "Routing"}, {"downmix", "downmix", "Routing"},
+      {"upmix", "upmix", "Routing"},   {"nam_model", "nam_model", "Models"},
+      {"ir", "ir", "Models"},
+    };
+    pViewport->AddChild(new galah::iplug::ListControl(area, theme, std::move(items)), area);
   }
 
   // Modal stack.
