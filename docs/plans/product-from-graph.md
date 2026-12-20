@@ -1,0 +1,314 @@
+# Product builder plan: from a lab file to a buildable app
+
+**Status:** draft, not started.
+**Created:** 2026-12-20.
+**Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
+side; `galah` graph/state and `galahiplug` controls for the runtime side.
+**Basis:** discussion on 2026-12-20 about turning a designed graph into a
+product, and the `galahost` idea in `docs/plans/galah-platform.md`.
+**Rules:** root `AGENTS.md`.
+
+## Goal
+
+Turn one GalahLab document into a shippable product - graph, exposed
+parameters the host and user can see, and a designed UI - packaged as a
+standalone app and the usual plugin formats without writing graph code.
+
+The user flow the plan targets:
+
+1. Build and hear a graph in the lab.
+2. Mark which node parameters are exposed, name them and set their display.
+3. Design the product UI for them (place a knob, a switch, a meter; bind each
+   to an exposed parameter).
+4. Save one product document.
+5. Package it: a `galahost` binary that loads that document and behaves as the
+   product - app now, VST3/CLAP later.
+
+## Vocabulary
+
+- **Product document** - the lab file, versioned: graph, editor positions,
+  exposed parameters, macros, UI spec and product metadata.
+- **Exposed parameter** - one curated entry from the graph's flattened
+  parameter namespace (`n<nodeId>/<id>`) with a stable product id, display
+  name, narrowed range, unit and flags. Only these reach the host and the UI.
+- **Macro** - one exposed parameter that drives several graph parameters with
+  weights (one "Amount" knob moving three gains).
+- **Calculation** - a derived parameter: a graph parameter computed from other
+  exposed parameters and host values (tempo, sample rate), e.g. a delay time
+  from a note division instead of milliseconds.
+- **Logic block** - a non-DSP element in the graph or product that shapes
+  behaviour: macro, bypass, switch, MIDI mapping. Exact scope is an open
+  question below; v1 assumes macros and a global bypass only.
+- **UI spec** - the declarative layout: a list of elements (knob, slider,
+  button, toggle, meter, label, panel, tab) with bounds, a parameter binding
+  and style overrides.
+- **Product descriptor** - the runtime form of the document that `galahost`
+  reads: graph + parameter map + UI spec + metadata, versioned separately from
+  the authoring document.
+- **Galahost** - the generic wrapper: an iPlug2 plugin whose parameter list,
+  DSP graph and editor are all built from a descriptor.
+
+## Design principles
+
+- **One document is the product.** The graph, the parameter curation and the
+  UI layout live together so they cannot drift apart.
+- **The graph stays the DSP truth.** The product never keeps a second audio
+  path; `galahost` compiles the document's graph like any other consumer.
+- **Stable ids everywhere.** Exposed parameter ids and UI element ids survive
+  graph edits; host parameter indices follow document order and never
+  reorder silently.
+- **Version everything.** Authoring document, descriptor and graph chunk each
+  have their own version and migration hook (see the existing graph chunk v2).
+- **The lab designs, `galahost` runs.** The lab previews the UI against the
+  live graph; `galahost` builds the same spec against host parameters. Both
+  share the galahiplug control mapping so the preview is honest.
+- **Fast loop first, embedding for shipping.** A dev build loads a descriptor
+  from disk; a product build embeds it.
+
+## Architecture
+
+### Document model
+
+The current lab document is
+`{version, nextId, graph, positions}`. It grows into:
+
+```json
+{
+  "version": 2,
+  "nextId": 42,
+  "graph": { ... GalDesc JSON ... },
+  "positions": { "3": {"x": 40, "y": 80} },
+  "parameters": [
+    {"id": "amp.gain", "path": "n3/gain", "name": "Gain", "group": "Amp",
+     "min": -60, "max": 12, "default": 0, "unit": "dB", "skew": 1,
+     "flags": ["stepped"], "valueLabels": []}
+  ],
+  "macros": [
+    {"id": "amount", "name": "Amount",
+     "targets": [{"path": "n3/gain", "scale": 1.0, "offset": 0}]}
+  ],
+  "ui": {
+    "width": 960, "height": 640,
+    "elements": [
+      {"id": "knob1", "type": "knob", "bounds": [20, 20, 140, 120],
+       "parameter": "amp.gain", "text": "", "style": 0}
+    ]
+  },
+  "product": {"name": "Dropbear", "manufacturer": "KoalateeAudio",
+              "uniqueId": "Drpb", "formats": ["app", "vst3"]}
+}
+```
+
+Loading keeps the document on failure and reports why (the current
+`LoadDocumentJson` behaviour). Validation checks that every exposed path and
+every UI binding resolves in the graph, and flags stale entries instead of
+dropping them silently.
+
+### Exposed parameters
+
+- The lab lists the graph's flattened parameters (already available from a
+  compiled graph) with an "expose" toggle; a parameter is exposed at most once.
+- The exposed entry owns the display policy: name, group, narrowed range (the
+  app may narrow a type's domain, never widen it), skew, unit and value
+  labels. The graph keeps the honest domain.
+- Runtime mapping is a table `host param index -> exposed id -> graph path ->
+  ParameterStore index`. `galahost` resolves the paths after compiling the
+  graph and reports an exposed id that no longer resolves.
+- Macros are applied on the UI thread: writing a macro value computes each
+  target and writes the store. They are not part of the audio path.
+
+### Calculations
+
+Some product parameters are formulas, not values: a delay time in note
+divisions from the host tempo, an LFO rate in Hz, a gain in dB from a
+percentage. A calculation derives a graph parameter from other exposed
+parameters and host values:
+
+```json
+"calculations": [
+  {"target": "n3/time", "kind": "tempo_sync",
+   "division": "delay.division", "reference": "quarter", "unit": "ms"}
+]
+```
+
+- **Inputs:** other exposed parameters (the division enum), host tempo and
+  sample rate.
+- **Evaluation:** on the UI thread whenever an input changes (and on tempo or
+  sample-rate changes), then written into the graph's `ParameterStore` like
+  any other parameter - the audio thread only ever sees a plain value, and the
+  existing smoothing covers a tempo jump.
+- **Division math:** one table of note values (1/4, 1/8, 1/8 dotted = 1.5x,
+  1/8 triplet = 2/3x, ...) shared by the UI and the calculation, so the display
+  ("1/8 dotted") and the stored milliseconds can never disagree.
+- **Scope:** v1 ships a fixed set of named kinds (tempo sync, unit conversion,
+  macro) rather than a general expression language. An expression evaluator
+  is a later option only if real products need arbitrary formulas.
+- **The lab has no host,** so a stand-in tempo field drives preview
+  calculations next to the product preview.
+
+For sample-accurate tempo changes the calculation could also run per block in
+the DSP with the `ProcessContext` tempo, but that needs a control path into
+the graph; v1 stays on the UI thread.
+
+### Logic blocks
+
+The exact meaning is still open. Candidates, roughly in increasing cost:
+
+| Candidate | What it is | Runtime work |
+|---|---|---|
+| Macro | one control, many graph parameters | UI-thread mapping |
+| Calculation | derived parameter (tempo sync, conversions) | UI-thread mapping + host values |
+| Global bypass | dry/wet around the whole graph | one mixer + smoothing |
+| Switch (parameter) | UI toggles a routing or mix parameter; topology unchanged | selector or wet/dry node in the graph |
+| Switch (structural) | UI enables/disables part of the designed chain | graph rebuild + `GraphHandoff` + crossfade |
+| MIDI map | MIDI CC to exposed parameters | host MIDI input |
+| Parameter node | a graph node that reads a control value into DSP | control-rate graph (today a non-goal) |
+
+v1 should cover macros and bypass; anything that changes the graph at runtime
+(A/B) or adds control-rate flow needs its own design pass.
+
+### Switches and bypass
+
+A UI switch can mean two very different things, and the document must say
+which one an element uses:
+
+1. **Parameter switch (default, real-time safe).** The chain always contains
+   the node; the switch drives a parameter the processor honors: a wet/dry
+   bypass, a mute/gate, or an input selector. A mixer + gain bypass saves no
+   CPU by itself - the node still runs - so the expensive processors (IR,
+   NAM) should early-out when their wet mix is zero; that keeps latency and
+   PDC untouched because the node stays in the graph. The control is an
+   ordinary exposed parameter (boolean or stepped), automatable and saved
+   with the product state.
+2. **Structural switch.** The switch changes the topology: a node is skipped,
+   a branch unplugged, or one of two designed chains becomes active. This is a
+   document edit + recompile + `GraphHandoff` swap with a short crossfade -
+   exactly the lab's live-edit path. It changes latency, drops tails and is not
+   sample-accurate, so it suits pedal on/off style changes where the crossfade
+   covers it. The product state saves which variant is active and the hidden
+   variant's parameter values, and the rebuild must never run on the audio
+   thread (a host-automated switch defers to a worker and hands off).
+
+Both need graph primitives: a selector/router node (n inputs to one output,
+driven by a stepped parameter) does not exist yet; wet/dry bypass can be built
+from the existing mixer and gain.
+
+Recommendation: ship parameter switches first; structural switches only when a
+product proves it needs the CPU or the topology difference.
+
+### UI spec
+
+- v1 is form-based: a list of elements, each with a type, bounds, parameter
+  binding and optional label/style. Adding, selecting and editing an element
+  rebuilds the preview, which is a galahiplug canvas rendering real controls.
+- The preview runs against the live graph's parameter store, so moving a knob
+  in the designed UI sounds immediately - the main reason to design in the lab.
+- Direct manipulation (drag, resize, snap, multi-select) is a later phase on
+  top of the same model.
+- Skinning reuses `galahiplug::Theme`: a product picks a theme (or a theme
+  override block in the document) rather than per-element colors.
+
+### Galahost runtime
+
+- iPlug2 parameter counts are runtime ints (`MakeConfig(nParams, ...)` plus
+  `GetParam(i)->Init...` in the constructor), so `galahost` can register the
+  descriptor's exposed parameters without code generation.
+- The plugin builds its `RuntimeGraph` from the descriptor at startup,
+  registers exposed parameters in document order, and maps them to the store.
+- The editor is attached from the UI spec with the same galahiplug mapping
+  the lab preview uses, but bound to host parameters instead of the store.
+- State is the graph chunk plus exposed parameter values, versioned; presets
+  are the same chunk with a name.
+
+### Build pipeline
+
+1. The lab saves `product.galahlab.json`.
+2. A packaging step validates it and writes a descriptor resource plus a
+   manifest (ids, version, formats, assets).
+3. A CMake helper in `galahost` creates the targets:
+
+   ```cmake
+   galah_add_product(MyProduct
+     MANIFEST product.manifest.json
+     DESCRIPTOR product.galahlab.json
+     FORMATS APP VST3)
+   ```
+
+4. Each target links `galahhost` + `galah` + `galahnam` + `galahiplug` and
+   embeds the descriptor; a dev build can point at the file instead
+   (`Galahost.exe --product product.galahlab.json`).
+
+## Phases
+
+- [ ] **P0 - Descriptor model.** `ProductDocument` types plus the versioned
+  JSON codec and validation, next to `GraphDocument`; round-trip and
+  invalid-document tests. Feeds nothing yet.
+- [ ] **P1 - Exposed parameters in the lab.** Toggle on each flattened
+  parameter, edit name/group/range, list and reorder; the document verifies
+  paths against the compiled graph.
+- [ ] **P2 - Calculations.** The named calculation kinds (tempo sync and the
+  shared note-division table first), the UI-thread evaluator, host tempo and
+  sample rate as inputs, and a stand-in tempo in the lab preview.
+- [ ] **P3 - UI spec and preview.** Element model (knob, slider, button,
+  toggle, meter, label, panel, tab), a form-based editor and a live preview
+  bound to the graph's parameter store through the shared galahiplug mapping.
+- [ ] **P4 - Galahost APP.** Load a descriptor from disk, build the graph,
+  register the exposed parameters, attach the spec-built editor; play and
+  save state. First end-to-end "lab file -> app".
+- [ ] **P5 - Plugin formats and packaging.** Embed the descriptor, generate
+  the manifest, add `galah_add_product()`; VST3/CLAP state round-trip.
+- [ ] **P6 - Designer UX.** Direct manipulation in the preview (drag,
+  resize, snap), element list polish, style presets from the Theme.
+- [ ] **P7 - Presets and migration.** Default preset, preset browser, and a
+  documented state version/migration path (including a DBLR v3 adapter when
+  the product adopts this).
+- [ ] **P8 - Logic blocks.** Macros, parameter switches and bypass first;
+  structural switches and the rest after the scope is settled.
+
+## Open questions
+
+- What are "logic blocks" exactly - the list above is a guess. v1 can ship
+  with macros and bypass if the rest stays open.
+- Which host values feed calculations (tempo, transport, time signature,
+  sample rate), and whether tempo changes update on the UI thread or per
+  block in the DSP.
+- Named calculation kinds versus a small expression language: the plan
+  starts with named kinds; revisit once a real product asks for a formula
+  that does not fit.
+- Whether structural switches are allowed in products at all, and how the two
+  variants share saved state (one document with an enabled flag versus two
+  graphs); parameter switches cover the common case and need no such choice.
+- Runtime-loaded descriptor versus generated code: the plan favors runtime
+  for the dev loop and embedding for shipping, but a fully generated
+  `config.h` is the alternative if plugin metadata must be compile-time.
+- How far the UI designer goes: form-based spec (v1) versus a full WYSIWYG
+  with skins.
+- Whether the product document model belongs in `galahiplug` (next to
+  `GraphDocument`) or in `galah` (headless, easier to test) with only the UI
+  spec in `galahiplug`.
+- How host automation values map onto graph parameters with skew and
+  narrowed ranges, and how macros appear to the host (one param, targets
+  hidden).
+- Asset pipeline for skins (fonts, images) and how they are referenced.
+- Where the product descriptor is stored for a distributed plugin: embedded
+  resource versus a file in the bundle.
+
+## Risks
+
+- Host parameter limits and dynamic parameter counts across formats.
+- Stable ids versus graph edits: a deleted node strands exposed parameters.
+- State format creep: three nested versions (document, descriptor, graph
+  chunk) need one clear migration story.
+- Designer scope: a WYSIWYG editor can swallow the whole project; keep the
+  spec declarative and the preview honest.
+- Two UI builders (lab preview and galahost) drifting; share the mapping.
+
+## Acceptance
+
+- A graph designed in the lab, with two exposed parameters and one knob and
+  one toggle in the UI, packages into a standalone app that sounds the same
+  as the lab and round-trips its state.
+- The same document builds a VST3 whose exposed parameters automate and
+  whose state reloads unchanged.
+- No graph code is written for the product: the document is the only
+  difference between two products.

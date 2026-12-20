@@ -327,24 +327,45 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     rather than moved as-is (it is built on the product's own EffectChain
     types and effect catalog). G8 closes for now with that exception noted.
 - [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
-  work now that the live-edit loop exists.
+  work now that the live-edit loop exists. The list grows as the lab is used.
   - **2026-12-20:** Processor list reworked: types carry categories and the
     sidebar is a search field plus a grouped, scrollable list. Save/load moved
     to header icon buttons, plain wheel panning is gone, wires carry their own
     delete buttons, and panning is clamped so the graph cannot be lost.
-  - Processor list: search/filter, and a list or tree instead of a flat row of
-    buttons - processor types get categories in the library so the list can
-    group them.
-  - Save/load: move the buttons out of the processor list column into a
-    proper place (header or footer toolbar).
-  - Canvas navigation: it is easy to get lost - start by unbinding plain mouse
-    scroll (scroll and drag together can lose the graph), then consider
-    horizontal/vertical pan limits that expand when a node is dragged against
-    the edge, and scrollbars.
-  - Nodes and wires: make the delete target unambiguous - a delete button on
-    the wire instead of the click action, and clearer node affordances.
+
+  - [x] **Processor list:** search/filter and a grouped list instead of a flat
+    row of buttons; processor types carry categories.
+  - [x] **Save/load:** moved out of the processor-list column into the header.
+  - [x] **Canvas navigation:** plain wheel panning unbound; pan clamped to the
+    content; draggable scrollbars on both axes.
+  - [x] **Wire delete:** a delete button on every wire instead of the port
+    click action.
+  - [ ] **Header actions:** add a "new project" icon button (new document,
+    confirming first when there are unsaved changes).
+  - [ ] **Header actions:** remove the native iPlug menu bar; a settings icon
+    button opens the preferences dialog (its only use).
+  - [ ] **Search field:** make it a themed galahiplug input - the text entry
+    currently turns white because its colors are not taken from the Theme.
+  - [ ] **List component:** extract the grouped, vertically scrollable list
+    (search field optional) into galahiplug.
+  - [ ] **List look:** rows read as buttons today - drop the per-item fill and
+    rounded chrome so it reads as a list inside the outer panel.
+  - [ ] **Canvas bug:** removing a node leaves a stray × at the canvas origin
+    (from the wire buttons?) - reproduce and fix.
+  - [ ] **Canvas delete:** confirm before removing a node (and a wire).
+  - [ ] **Canvas self-wire:** a node connected to itself hides the wire behind
+    it and puts the × on top - route the wire visibly around the node and put
+    the control on the loop.
+  - [ ] **Gain processor:** add a dB variant and rename both so their units
+    are explicit (percent/linear vs dB).
+  - [ ] **Delay processor:** add a millisecond variant and rename both
+    (samples vs milliseconds).
+  - [ ] **File-backed nodes:** the footer is far too small for NAM/IR file
+    names - give these nodes a readable, ellipsized file row.
 - [ ] **G10 - Pedal library and product wrapper.** (Was G9, and G7 before
-  that.) `galahost` plus the first generated product.
+  that.) `galahost` plus the first generated product. The lab-file-to-product
+  design (exposed parameters, UI spec, packaging) is in
+  `docs/plans/product-from-graph.md`.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
