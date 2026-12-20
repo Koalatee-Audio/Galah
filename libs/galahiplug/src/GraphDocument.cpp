@@ -142,8 +142,17 @@ bool GraphDocument::Disconnect(std::uint64_t to, int toPort)
   return false;
 }
 
-bool GraphDocument::SetGraphInput(std::uint64_t node, int port)
+bool GraphDocument::RemoveWire(int index)
 {
+  if (index < 0 || index >= static_cast<int>(mDescription.wires.size()))
+    return false;
+
+  mDescription.wires.erase(mDescription.wires.begin() + index);
+  ++mRevision;
+  return true;
+}
+
+bool GraphDocument::SetGraphInput(std::uint64_t node, int port){
   const int index = IndexOf(node);
 
   if (index < 0)

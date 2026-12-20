@@ -21,6 +21,8 @@ struct NodeTypeSource
   std::string fileStateKey;
   /** File extension for the open dialog (e.g. "nam" or "wav"). */
   std::string fileExtension;
+  /** Palette group ("Filters", "Models"...), empty when ungrouped. */
+  std::string category;
 };
 
 /** What the editor needs to know about one processor type. */

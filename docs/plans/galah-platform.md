@@ -328,6 +328,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     types and effect catalog). G8 closes for now with that exception noted.
 - [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists.
+  - **2026-12-20:** Processor list reworked: types carry categories and the
+    sidebar is a search field plus a grouped, scrollable list. Save/load moved
+    to header icon buttons, plain wheel panning is gone, wires carry their own
+    delete buttons, and panning is clamped so the graph cannot be lost.
   - Processor list: search/filter, and a list or tree instead of a flat row of
     buttons - processor types get categories in the library so the list can
     group them.

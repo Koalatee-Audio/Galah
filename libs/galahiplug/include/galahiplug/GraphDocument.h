@@ -50,6 +50,9 @@ public:
   /** Removes the wire feeding an input port, if any. */
   bool Disconnect(std::uint64_t to, int toPort);
 
+  /** Removes a wire by its index; false when the index is out of range. */
+  bool RemoveWire(int index);
+
   /** Sets a named parameter value; creates the entry when missing. */
   bool SetParameter(std::uint64_t id, const std::string& parameterId, double value);
 

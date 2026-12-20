@@ -1,11 +1,13 @@
 #include "GalahLab.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -40,6 +42,186 @@ struct ParameterMessage
 {
   double value = 0.0;
   char path[96] = {};
+};
+
+/** Lowercased copy for case-insensitive matching. */
+std::string Lower(std::string text)
+{
+  for (char& character : text)
+    character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+
+  return text;
+}
+
+/** Search box for the processor list: a text field with a placeholder. */
+class SearchFieldControl final : public IEditableTextControl
+{
+public:
+  SearchFieldControl(const IRECT& bounds, const galah::iplug::Theme& theme)
+  : IEditableTextControl(bounds, "",
+                         IText(theme.textSmall, EAlign::Near, theme.text)
+                           .WithFont(theme.fontBody),
+                         theme.background)
+  , mTheme(theme)
+  {
+  }
+
+  std::function<void(const char*)> OnQuery;
+
+  void OnTextEntryCompletion(const char* str, int valIdx) override
+  {
+    IEditableTextControl::OnTextEntryCompletion(str, valIdx);
+
+    if (OnQuery)
+      OnQuery(mStr.Get());
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    IEditableTextControl::Draw(g);
+
+    if (mStr.GetLength() == 0)
+      g.DrawText(mText.WithFGColor(mTheme.dimText), "search...",
+                 mRECT.GetPadded(-4.f, 0.f, -4.f, 0.f));
+  }
+
+private:
+  const galah::iplug::Theme& mTheme;
+};
+
+/**
+ * Filterable, grouped list of the processor types the lab can add. One control
+ * draws and hit-tests every row, so filtering never has to add or remove child
+ * controls.
+ */
+class ProcessorListControl final : public IControl
+{
+public:
+  ProcessorListControl(const IRECT& bounds, const galah::iplug::Theme& theme,
+                       const std::vector<galah::iplug::NodeTypeSource>& types)
+  : IControl(bounds)
+  , mTheme(theme)
+  , mTypes(types)
+  {
+    Rebuild();
+  }
+
+  std::function<void(const std::string&)> OnAddNode;
+
+  void SetFilter(const char* query)
+  {
+    mFilter = query != nullptr ? query : "";
+    mScrollY = 0.f;
+    Rebuild();
+    SetDirty(false);
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    g.FillRoundRect(mTheme.background, mRECT, 4.f);
+    g.DrawRoundRect(mTheme.panelBorder, mRECT, 4.f, nullptr, 1.f);
+
+    for (const Row& row : mRows)
+    {
+      const IRECT bounds = RowBounds(row);
+
+      if (bounds.B <= mRECT.T || bounds.T >= mRECT.B)
+        continue;
+
+      if (row.header)
+      {
+        g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText)
+                     .WithFont(mTheme.fontBody),
+                   row.typeId.c_str(),
+                   IRECT(bounds.L + 8.f, bounds.T, bounds.R - 8.f, bounds.B));
+      }
+      else
+      {
+        g.FillRoundRect(mTheme.panel, bounds, 4.f);
+        g.DrawRoundRect(mTheme.panelBorder, bounds, 4.f, nullptr, 1.f);
+        g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text)
+                     .WithFont(mTheme.fontBody),
+                   row.typeId.c_str(), bounds);
+      }
+    }
+  }
+
+  void OnMouseDown(float x, float y, const IMouseMod& mod) override
+  {
+    if (!mod.L)
+      return;
+
+    for (const Row& row : mRows)
+    {
+      if (!row.header && RowBounds(row).Contains(x, y))
+      {
+        if (OnAddNode)
+          OnAddNode(row.typeId);
+
+        return;
+      }
+    }
+  }
+
+  void OnMouseWheel(float, float, const IMouseMod&, float d) override
+  {
+    const float maxScroll = std::max(0.f, mContentHeight - mRECT.H());
+    mScrollY = std::clamp(mScrollY - d * 40.f, 0.f, maxScroll);
+    SetDirty(false);
+  }
+
+private:
+  struct Row
+  {
+    std::string typeId;
+    IRECT bounds; // document space, relative to the list's top-left corner
+    bool header = false;
+  };
+
+  IRECT RowBounds(const Row& row) const
+  {
+    return row.bounds.GetTranslated(mRECT.L, mRECT.T - mScrollY);
+  }
+
+  void Rebuild()
+  {
+    mRows.clear();
+    const std::string needle = Lower(mFilter);
+    std::string category;
+    float y = 4.f;
+
+    for (const galah::iplug::NodeTypeSource& type : mTypes)
+    {
+      if (!needle.empty() && Lower(type.typeId).find(needle) == std::string::npos &&
+          Lower(type.category).find(needle) == std::string::npos)
+        continue;
+
+      const std::string group = type.category.empty() ? "Other" : type.category;
+
+      if (group != category)
+      {
+        category = group;
+        mRows.push_back({category, IRECT(0.f, y, mRECT.W(), y + kHeaderHeight), true});
+        y += kHeaderHeight;
+      }
+
+      mRows.push_back({type.typeId, IRECT(4.f, y, mRECT.W() - 4.f, y + kRowHeight), false});
+      y += kRowHeight + kRowGap;
+    }
+
+    mContentHeight = y + 4.f;
+  }
+
+  static constexpr float kHeaderHeight = 22.f;
+  static constexpr float kRowHeight = 26.f;
+  static constexpr float kRowGap = 3.f;
+
+  const galah::iplug::Theme& mTheme;
+  const std::vector<galah::iplug::NodeTypeSource>& mTypes;
+  std::vector<Row> mRows;
+  std::string mFilter;
+  float mScrollY = 0.f;
+  float mContentHeight = 0.f;
 };
 } // namespace
 
@@ -83,6 +265,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
 #endif
 
     pGraphics->AttachPanelBackground(theme.background);
+    // Hover highlights (icon buttons, canvas affordances) need mouse-over events.
+    pGraphics->EnableMouseOver(true);
     pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
     pGraphics->LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
 
@@ -108,8 +292,22 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachControl(new ITextControl(header.GetPadded(-12.f, 0.f, -12.f, 0.f), "GalahLab",
                                              IText(theme.textTitle, EAlign::Near, theme.text)
                                                .WithFont(theme.fontDisplay)));
+
+    // Save/load live in the header; the status line sits before them.
+    const IRECT iconArea(header.R - 68.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
+    const IRECT saveRect(iconArea.L, iconArea.T, iconArea.L + 24.f, iconArea.B);
+    const IRECT loadRect(iconArea.R - 24.f, iconArea.T, iconArea.R, iconArea.B);
+    const IText iconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
+                             .WithFont(galah::iplug::kRemixIconFont);
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      saveRect, [this](IControl*) { SaveDocument(); }, galah::iplug::kIconRiSave3Line, iconText,
+      theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      loadRect, [this](IControl*) { LoadDocument(); }, galah::iplug::kIconRiFolderOpenLine,
+      iconText, theme.text));
+
     pGraphics->AttachControl(
-      new ITextControl(header.GetPadded(-12.f, 0.f, -12.f, 0.f), "",
+      new ITextControl(IRECT(header.L + 220.f, header.T, saveRect.L - 10.f, header.B), "",
                        IText(theme.textSmall, EAlign::Far, theme.dimText)
                          .WithFont(theme.fontBody)),
       kStatusTag);
@@ -125,43 +323,24 @@ GalahLab::GalahLab(const InstanceInfo& info)
     { RequestFileForNode(nodeId, stateKey, extension); };
     pGraphics->AttachControl(canvasControl, kCanvasTag);
 
-    // Controls on the left, canvas fills the rest.
+    // Sidebar: search field, grouped processor list and the output gain.
     const std::vector<galah::iplug::NodeTypeSource>& types = galah::lab::LabTypes();
-    const IVStyle paletteStyle = DEFAULT_STYLE.WithShowValue(false)
-                                   .WithShowLabel(true)
-                                   .WithLabelText(IText(theme.textNormal, EAlign::Center, theme.text)
-                                                    .WithFont(theme.fontBody))
-                                   .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText)
-                                                    .WithFont(theme.fontBody))
-                                   .WithColor(kFG, theme.panel)
-                                   .WithColor(kX1, theme.panelBorder)
-                                   .WithColor(kPR, theme.panelBorder)
-                                   .WithColor(kFR, theme.panelBorder)
-                                   .WithDrawFrame(true);
-
     IRECT column = sidebar.GetPadded(-10.f);
-    const float buttonHeight = 30.f;
+    const IRECT outputArea = column.GetFromBottom(30.f);
+    column = column.GetReducedFromBottom(38.f);
+    const IRECT searchArea = column.GetFromTop(26.f);
+    const IRECT listArea = column.GetReducedFromTop(32.f);
 
-    for (const galah::iplug::NodeTypeSource& type : types)
-    {
-      pGraphics->AttachControl(new IVButtonControl(
-        column.GetFromTop(buttonHeight),
-        [this, typeId = type.typeId](IControl*) { AddNode(typeId); }, type.typeId.c_str(),
-        paletteStyle, true, false));
-      column = column.GetReducedFromTop(buttonHeight + 4.f);
-    }
+    auto* pList = new ProcessorListControl(listArea, theme, types);
+    pList->OnAddNode = [this](const std::string& typeId) { AddNode(typeId); };
+    pGraphics->AttachControl(pList);
 
-    column = column.GetReducedFromTop(8.f);
-    pGraphics->AttachControl(new IVButtonControl(
-      column.GetFromTop(buttonHeight), [this](IControl*) { SaveDocument(); }, "save graph",
-      paletteStyle, true, false));
-    column = column.GetReducedFromTop(buttonHeight + 4.f);
-    pGraphics->AttachControl(new IVButtonControl(
-      column.GetFromTop(buttonHeight), [this](IControl*) { LoadDocument(); }, "load graph",
-      paletteStyle, true, false));
+    auto* pSearch = new SearchFieldControl(searchArea, theme);
+    pSearch->OnQuery = [pList](const char* query) { pList->SetFilter(query); };
+    pGraphics->AttachControl(pSearch);
 
     pGraphics->AttachControl(new IVSliderControl(
-      sidebar.GetPadded(-10.f).GetFromBottom(30.f), kOutputGain, "Output",
+      outputArea, kOutputGain, "Output",
       DEFAULT_STYLE.WithLabelText(IText(theme.textSmall, EAlign::Near, theme.dimText)
                                     .WithFont(theme.fontBody))
         .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText)

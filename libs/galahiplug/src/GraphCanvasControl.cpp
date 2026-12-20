@@ -200,8 +200,214 @@ std::pair<float, float> GraphCanvasControl::PortCenter(std::uint64_t id, int por
           bounds.T + kHeaderHeight + kRowHeight * (static_cast<float>(port) + 0.5f)};
 }
 
+IRECT GraphCanvasControl::DeleteButtonBounds(std::pair<float, float> from,
+                                             std::pair<float, float> to)
+{
+  // The cubic wire's midpoint equals the straight midpoint of its endpoints.
+  constexpr float kSize = 18.f;
+  const float x = 0.5f * (from.first + to.first);
+  const float y = 0.5f * (from.second + to.second);
+  return IRECT(x - kSize * 0.5f, y - kSize * 0.5f, x + kSize * 0.5f, y + kSize * 0.5f);
+}
+
+IRECT GraphCanvasControl::WireDeleteBounds(const Wire& wire) const
+{
+  const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
+  const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
+
+  if (from == 0 || to == 0)
+    return IRECT();
+
+  return DeleteButtonBounds(PortCenter(from, wire.fromPort, true),
+                            PortCenter(to, wire.toPort, false));
+}
+
+IRECT GraphCanvasControl::BoundaryDeleteBounds(bool output) const
+{
+  const GraphDesc& graph = mDocument.Description();
+
+  if (output)
+  {
+    if (graph.outputs.empty())
+      return IRECT();
+
+    const GraphEndpoint& endpoint = graph.outputs.front();
+    const std::uint64_t from = mDocument.NodeIdAt(endpoint.node);
+
+    if (from == 0)
+      return IRECT();
+
+    return DeleteButtonBounds(PortCenter(from, endpoint.port, true),
+                              PortCenter(GraphDocument::kGraphOutputId, 0, false));
+  }
+
+  if (graph.inputs.empty())
+    return IRECT();
+
+  const GraphEndpoint& endpoint = graph.inputs.front();
+  const std::uint64_t to = mDocument.NodeIdAt(endpoint.node);
+
+  if (to == 0)
+    return IRECT();
+
+  return DeleteButtonBounds(PortCenter(GraphDocument::kGraphInputId, 0, true),
+                            PortCenter(to, endpoint.port, false));
+}
+
+void GraphCanvasControl::DrawWireDelete(IGraphics& g, const IRECT& bounds,
+                                        bool hovered) const
+{
+  if (bounds.Empty())
+    return;
+
+  const float radius = 0.5f * bounds.W();
+  g.FillCircle(mTheme.panel, bounds.MW(), bounds.MH(), radius);
+  g.DrawCircle(hovered ? mTheme.danger : mTheme.panelBorder, bounds.MW(), bounds.MH(), radius,
+               nullptr, 1.f);
+  g.DrawText(IText(mTheme.textSmall, EAlign::Center, hovered ? mTheme.danger : mTheme.dimText)
+               .WithFont(kRemixIconFont),
+             kIconRiCloseLine, bounds);
+}
+
+IRECT GraphCanvasControl::ContentBounds() const
+{
+  IRECT content = NodeBounds(GraphDocument::kGraphInputId).Union(
+    NodeBounds(GraphDocument::kGraphOutputId));
+
+  for (const NodeDesc& node : mDocument.Description().nodes)
+    content = content.Union(NodeBounds(node.id));
+
+  return content;
+}
+
+IRECT GraphCanvasControl::PanLimits() const
+{
+  const IRECT content = ContentBounds();
+  // Keep a sliver of the graph visible; the range widens as nodes are dragged
+  // outward because the content bounds grow with them.
+  constexpr float kKeepVisible = 60.f;
+  return IRECT(content.L + kKeepVisible - mRECT.W(), content.T + kKeepVisible - mRECT.H(),
+               content.R - kKeepVisible, content.B - kKeepVisible);
+}
+
+void GraphCanvasControl::ClampPan()
+{
+  const IRECT limits = PanLimits();
+
+  mPanX = limits.L <= limits.R ? std::clamp(mPanX, limits.L, limits.R)
+                               : 0.5f * (limits.L + limits.R);
+  mPanY = limits.T <= limits.B ? std::clamp(mPanY, limits.T, limits.B)
+                               : 0.5f * (limits.T + limits.B);
+}
+
+IRECT GraphCanvasControl::VScrollTrack() const
+{
+  return IRECT(mRECT.R - 10.f, mRECT.T + 4.f, mRECT.R - 4.f, mRECT.B - 10.f);
+}
+
+IRECT GraphCanvasControl::HScrollTrack() const
+{
+  return IRECT(mRECT.L + 4.f, mRECT.B - 10.f, mRECT.R - 10.f, mRECT.B - 4.f);
+}
+
+IRECT GraphCanvasControl::VScrollThumb() const
+{
+  const IRECT limits = PanLimits();
+  const float span = limits.B - limits.T;
+
+  if (span <= 0.f)
+    return IRECT();
+
+  const IRECT track = VScrollTrack();
+  const float fraction = std::clamp((mPanY - limits.T) / span, 0.f, 1.f);
+  const float thumbHeight = std::max(24.f, track.H() * mRECT.H() / (mRECT.H() + span));
+  const float position = (track.H() - thumbHeight) * fraction;
+  return IRECT(track.L, track.T + position, track.R, track.T + position + thumbHeight);
+}
+
+IRECT GraphCanvasControl::HScrollThumb() const
+{
+  const IRECT limits = PanLimits();
+  const float span = limits.R - limits.L;
+
+  if (span <= 0.f)
+    return IRECT();
+
+  const IRECT track = HScrollTrack();
+  const float fraction = std::clamp((mPanX - limits.L) / span, 0.f, 1.f);
+  const float thumbWidth = std::max(24.f, track.W() * mRECT.W() / (mRECT.W() + span));
+  const float position = (track.W() - thumbWidth) * fraction;
+  return IRECT(track.L + position, track.T, track.L + position + thumbWidth, track.B);
+}
+
+void GraphCanvasControl::DrawScrollbars(IGraphics& g) const
+{
+  const IRECT vThumb = VScrollThumb();
+
+  if (!vThumb.Empty())
+  {
+    g.FillRoundRect(mTheme.panel, VScrollTrack(), 3.f);
+    g.FillRoundRect(mTheme.dimText, vThumb, 3.f);
+  }
+
+  const IRECT hThumb = HScrollThumb();
+
+  if (!hThumb.Empty())
+  {
+    g.FillRoundRect(mTheme.panel, HScrollTrack(), 3.f);
+    g.FillRoundRect(mTheme.dimText, hThumb, 3.f);
+  }
+}
+
+void GraphCanvasControl::ScrollToThumbY(float thumbTop)
+{
+  const IRECT limits = PanLimits();
+  const IRECT track = VScrollTrack();
+  const float span = std::max(1.f, track.H() - VScrollThumb().H());
+  const float fraction = std::clamp((thumbTop - track.T) / span, 0.f, 1.f);
+  mPanY = limits.T + fraction * (limits.B - limits.T);
+  SetDirty(false);
+}
+
+void GraphCanvasControl::ScrollToThumbX(float thumbLeft)
+{
+  const IRECT limits = PanLimits();
+  const IRECT track = HScrollTrack();
+  const float span = std::max(1.f, track.W() - HScrollThumb().W());
+  const float fraction = std::clamp((thumbLeft - track.L) / span, 0.f, 1.f);
+  mPanX = limits.L + fraction * (limits.R - limits.L);
+  SetDirty(false);
+}
+
 GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
 {
+  // Wire delete buttons draw on top of everything, so they win the hit test.
+  const GraphDesc& graph = mDocument.Description();
+
+  for (int index = static_cast<int>(graph.wires.size()) - 1; index >= 0; --index)
+  {
+    if (WireDeleteBounds(graph.wires[static_cast<std::size_t>(index)]).Contains(x, y))
+    {
+      Hit hit;
+      hit.wire = index;
+      return hit;
+    }
+  }
+
+  if (BoundaryDeleteBounds(false).Contains(x, y))
+  {
+    Hit hit;
+    hit.boundary = 1;
+    return hit;
+  }
+
+  if (BoundaryDeleteBounds(true).Contains(x, y))
+  {
+    Hit hit;
+    hit.boundary = 2;
+    return hit;
+  }
+
   const auto inPort = PortCenter(GraphDocument::kGraphInputId, 0, true);
 
   if (Distance(x, y, inPort.first, inPort.second) <= kPortHit)
@@ -395,14 +601,15 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     IconButtonControl::DrawGlyph(
       g, trash, IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
-      kIconRiDeleteBinLine, mHoverTrash == node.id, mTheme.danger.WithContrast(0.3f));  }
+      kIconRiDeleteBinLine, mHoverTrash == node.id, mTheme.danger.WithContrast(0.3f));
+  }
 
   // Boundary nodes on top.
   const auto drawBoundary = [&](std::uint64_t id, const char* title) {
     const IRECT bounds = NodeBounds(id).GetTranslated(offsetX, offsetY);
     const bool selected = mDocument.Selected() == id;
     g.FillRoundRect(mTheme.panel, bounds, 5.f);
-    g.DrawRoundRect(selected ? mTheme.accent : mTheme.accent, bounds, 5.f, nullptr, 2.f);
+    g.DrawRoundRect(mTheme.accent, bounds, 5.f, nullptr, selected ? 3.f : 2.f);
     g.DrawText(IText(mTheme.textLarge, EAlign::Center, mTheme.accent).WithFont(mTheme.fontBody),
                title, bounds);
   };
@@ -414,15 +621,77 @@ void GraphCanvasControl::Draw(IGraphics& g)
   g.FillCircle(mTheme.accent, inPort.first + offsetX, inPort.second + offsetY, kPortRadius);
   const auto outPort = PortCenter(GraphDocument::kGraphOutputId, 0, false);
   g.FillCircle(mTheme.accent, outPort.first + offsetX, outPort.second + offsetY, kPortRadius);
+
+  // Wire delete buttons last: always on top and never hidden by a node.
+  for (int index = 0; index < static_cast<int>(graph.wires.size()); ++index)
+  {
+    DrawWireDelete(g,
+                   WireDeleteBounds(graph.wires[static_cast<std::size_t>(index)])
+                     .GetTranslated(offsetX, offsetY),
+                   mHoverWire == index);
+  }
+
+  DrawWireDelete(g, BoundaryDeleteBounds(false).GetTranslated(offsetX, offsetY),
+                 mHoverBoundary == 1);
+  DrawWireDelete(g, BoundaryDeleteBounds(true).GetTranslated(offsetX, offsetY),
+                 mHoverBoundary == 2);
+
+  DrawScrollbars(g);
 }
 
-void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& /*mod*/)
+void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 {
   RebuildFields();
+
+  // Scrollbars are drawn on top, in screen space.
+  if (mod.L)
+  {
+    const IRECT vThumb = VScrollThumb();
+    const IRECT hThumb = HScrollThumb();
+
+    if (!vThumb.Empty() && VScrollTrack().Contains(x, y))
+    {
+      mScrollGrab = vThumb.Contains(x, y) ? y - vThumb.T : 0.5f * vThumb.H();
+      mDrag = Drag::ScrollV;
+      ScrollToThumbY(y - mScrollGrab);
+      return;
+    }
+
+    if (!hThumb.Empty() && HScrollTrack().Contains(x, y))
+    {
+      mScrollGrab = hThumb.Contains(x, y) ? x - hThumb.L : 0.5f * hThumb.W();
+      mDrag = Drag::ScrollH;
+      ScrollToThumbX(x - mScrollGrab);
+      return;
+    }
+  }
 
   const float worldX = x - mRECT.L + mPanX;
   const float worldY = y - mRECT.T + mPanY;
   const Hit hit = HitTest(worldX, worldY);
+
+  if (hit.wire >= 0)
+  {
+    if (mDocument.RemoveWire(hit.wire) && OnStructureChanged)
+      OnStructureChanged();
+
+    ClampPan();
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.boundary != 0)
+  {
+    const bool changed = hit.boundary == 1 ? mDocument.ClearGraphInput()
+                                           : mDocument.ClearGraphOutput();
+
+    if (changed && OnStructureChanged)
+      OnStructureChanged();
+
+    ClampPan();
+    SetDirty(false);
+    return;
+  }
 
   if (hit.node == 0)
   {
@@ -460,23 +729,6 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& /*mod*/)
     mWireFromPort = hit.port;
     mWireX = worldX;
     mWireY = worldY;
-    SetDirty(false);
-    return;
-  }
-
-  if (hit.port >= 0)
-  {
-    bool changed = false;
-
-    if (hit.node == GraphDocument::kGraphOutputId)
-      changed = mDocument.ClearGraphOutput();
-    else
-      changed = mDocument.Disconnect(hit.node, hit.port);
-
-    if (changed && OnStructureChanged)
-      OnStructureChanged();
-
-    mDocument.Select(hit.node);
     SetDirty(false);
     return;
   }
@@ -526,6 +778,7 @@ void GraphCanvasControl::OnMouseDrag(float x, float y, float dX, float dY,
   {
     mDocument.SetNodePosition(mDragNode, {mDragOrigin.x + (worldX - mGrabX),
                                           mDragOrigin.y + (worldY - mGrabY)});
+    ClampPan();
     SetDirty(false);
   }
   else if (mDrag == Drag::Wire)
@@ -538,7 +791,16 @@ void GraphCanvasControl::OnMouseDrag(float x, float y, float dX, float dY,
   {
     mPanX -= dX;
     mPanY -= dY;
+    ClampPan();
     SetDirty(false);
+  }
+  else if (mDrag == Drag::ScrollV)
+  {
+    ScrollToThumbY(y - mScrollGrab);
+  }
+  else if (mDrag == Drag::ScrollH)
+  {
+    ScrollToThumbX(x - mScrollGrab);
   }
 }
 
@@ -570,16 +832,7 @@ void GraphCanvasControl::OnMouseUp(float x, float y, const IMouseMod& /*mod*/)
   mDrag = Drag::None;
   mDragNode = 0;
   mWireFromPort = -1;
-  SetDirty(false);
-}
-
-void GraphCanvasControl::OnMouseWheel(float /*x*/, float /*y*/, const IMouseMod& mod, float d)
-{
-  if (mod.S)
-    mPanX += d * 40.f;
-  else
-    mPanY += d * 40.f;
-
+  ClampPan();
   SetDirty(false);
 }
 
@@ -590,11 +843,14 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
   const float worldX = x - mRECT.L + mPanX;
   const float worldY = y - mRECT.T + mPanY;
   const Hit hit = HitTest(worldX, worldY);
-  const std::uint64_t hover = hit.remove ? hit.node : 0;
+  const std::uint64_t hoverTrash = hit.remove ? hit.node : 0;
 
-  if (hover != mHoverTrash)
+  if (hoverTrash != mHoverTrash || hit.wire != mHoverWire ||
+      hit.boundary != mHoverBoundary)
   {
-    mHoverTrash = hover;
+    mHoverTrash = hoverTrash;
+    mHoverWire = hit.wire;
+    mHoverBoundary = hit.boundary;
     SetDirty(false);
   }
 }
@@ -603,9 +859,11 @@ void GraphCanvasControl::OnMouseOut()
 {
   ::iplug::igraphics::IControl::OnMouseOut();
 
-  if (mHoverTrash != 0)
+  if (mHoverTrash != 0 || mHoverWire >= 0 || mHoverBoundary != 0)
   {
     mHoverTrash = 0;
+    mHoverWire = -1;
+    mHoverBoundary = 0;
     SetDirty(false);
   }
 }
