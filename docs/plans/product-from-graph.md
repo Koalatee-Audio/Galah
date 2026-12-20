@@ -140,6 +140,13 @@ parameters and host values:
 - **Division math:** one table of note values (1/4, 1/8, 1/8 dotted = 1.5x,
   1/8 triplet = 2/3x, ...) shared by the UI and the calculation, so the display
   ("1/8 dotted") and the stored milliseconds can never disagree.
+- **Latency versus effect delay:** the graph's delay processors are alignment
+  latencies - read at `Prepare`, reported through `LatencySamples()`, static
+  for PDC. A tempo-synced echo is a different node: the ring is sized once,
+  the target delay is read per block from the store (tempo + division -> ms),
+  and the read position moves with a short crossfade or fractional read so a
+  BPM jump neither clicks nor shifts pitch. It must not report its working
+  delay as latency. Follow-up, tracked here until a product needs it.
 - **Scope:** v1 ships a fixed set of named kinds (tempo sync, unit conversion,
   macro) rather than a general expression language. An expression evaluator
   is a later option only if real products need arbitrary formulas.
