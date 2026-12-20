@@ -53,42 +53,6 @@ std::string Lower(std::string text)
   return text;
 }
 
-/** Search box for the processor list: a text field with a placeholder. */
-class SearchFieldControl final : public IEditableTextControl
-{
-public:
-  SearchFieldControl(const IRECT& bounds, const galah::iplug::Theme& theme)
-  : IEditableTextControl(bounds, "",
-                         IText(theme.textSmall, EAlign::Near, theme.text)
-                           .WithFont(theme.fontBody),
-                         theme.background)
-  , mTheme(theme)
-  {
-  }
-
-  std::function<void(const char*)> OnQuery;
-
-  void OnTextEntryCompletion(const char* str, int valIdx) override
-  {
-    IEditableTextControl::OnTextEntryCompletion(str, valIdx);
-
-    if (OnQuery)
-      OnQuery(mStr.Get());
-  }
-
-  void Draw(IGraphics& g) override
-  {
-    IEditableTextControl::Draw(g);
-
-    if (mStr.GetLength() == 0)
-      g.DrawText(mText.WithFGColor(mTheme.dimText), "search...",
-                 mRECT.GetPadded(-4.f, 0.f, -4.f, 0.f));
-  }
-
-private:
-  const galah::iplug::Theme& mTheme;
-};
-
 /**
  * Filterable, grouped list of the processor types the lab can add. One control
  * draws and hit-tests every row, so filtering never has to add or remove child
@@ -335,8 +299,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pList->OnAddNode = [this](const std::string& typeId) { AddNode(typeId); };
     pGraphics->AttachControl(pList);
 
-    auto* pSearch = new SearchFieldControl(searchArea, theme);
-    pSearch->OnQuery = [pList](const char* query) { pList->SetFilter(query); };
+    auto* pSearch = new galah::iplug::TextEntryControl(searchArea, "", theme, "search...");
+    pSearch->OnChange = [pList](const char* query) { pList->SetFilter(query); };
     pGraphics->AttachControl(pSearch);
 
     pGraphics->AttachControl(new IVSliderControl(

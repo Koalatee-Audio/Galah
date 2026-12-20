@@ -16,5 +16,6 @@
 #include "galahiplug/SegmentStripControl.h"
 #include "galahiplug/SplitButtonControl.h"
 #include "galahiplug/TabSwitchControl.h"
+#include "galahiplug/TextEntryControl.h"
 #include "galahiplug/TextHelpers.h"
 #include "galahiplug/Theme.h"
