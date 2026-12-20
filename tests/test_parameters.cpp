@@ -1,4 +1,4 @@
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
 #include "galah/Smoothing.h"
@@ -26,7 +26,7 @@ galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
   registry.Register("gain",
-                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::LinearGainProcessor>(galah::ChannelLayout::Mono); });
   registry.Register("svf",
                     [](const galah::NodeDesc&) { return std::make_unique<galah::SvfProcessor>(); });
   return registry;

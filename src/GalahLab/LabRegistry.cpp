@@ -4,7 +4,7 @@
 #include <string>
 
 #include "galah/Delay.h"
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/Mixer.h"
 #include "galah/SvfProcessor.h"
 #include "galahnam/NamProcessors.h"
@@ -16,10 +16,14 @@ ProcessorRegistry MakeLabRegistry()
   ProcessorRegistry registry;
 
   registry.Register("gain", [](const NodeDesc&)
-                    { return std::make_unique<GainProcessor>(ChannelLayout::Mono); });
+                    { return std::make_unique<LinearGainProcessor>(ChannelLayout::Mono); });
+  registry.Register("gain_db", [](const NodeDesc&)
+                    { return std::make_unique<DecibelGainProcessor>(ChannelLayout::Mono); });
   registry.Register("svf", [](const NodeDesc&) { return std::make_unique<SvfProcessor>(); });
   registry.Register("delay", [](const NodeDesc&)
-                    { return std::make_unique<DelayProcessor>(192000); });
+                    { return std::make_unique<SampleDelayProcessor>(192000); });
+  registry.Register("delay_ms", [](const NodeDesc&)
+                    { return std::make_unique<MillisecondDelayProcessor>(4000); });
   registry.Register("mixer2", [](const NodeDesc&)
                     { return std::make_unique<MixerProcessor>(2); });
   registry.Register("mixer4", [](const NodeDesc&)
@@ -63,7 +67,8 @@ ProcessorRegistry MakeLabRegistry()
 const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
 {
   static const std::vector<galah::iplug::NodeTypeSource> types = {
-    {"gain", "", "", "Utility"},    {"delay", "", "", "Utility"},
+    {"gain", "", "", "Utility"},    {"gain_db", "", "", "Utility"},
+    {"delay", "", "", "Utility"},   {"delay_ms", "", "", "Utility"},
     {"svf", "", "", "Filters"},      {"mixer2", "", "", "Routing"},
     {"mixer4", "", "", "Routing"},   {"downmix", "", "", "Routing"},
     {"upmix", "", "", "Routing"},    {"nam_model", "model", "nam", "Models"},

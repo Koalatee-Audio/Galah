@@ -1,4 +1,4 @@
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/Mixer.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
@@ -25,7 +25,7 @@ galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
   registry.Register("gain",
-                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::LinearGainProcessor>(galah::ChannelLayout::Mono); });
   registry.Register("mixer2", [](const galah::NodeDesc&)
                     { return std::make_unique<galah::MixerProcessor>(2); });
   registry.Register("downmix",
@@ -33,7 +33,7 @@ galah::ProcessorRegistry MakeRegistry()
   registry.Register("upmix",
                     [](const galah::NodeDesc&) { return std::make_unique<galah::UpmixProcessor>(); });
   registry.Register("stereo.gain",
-                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Stereo); });
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::LinearGainProcessor>(galah::ChannelLayout::Stereo); });
   return registry;
 }
 

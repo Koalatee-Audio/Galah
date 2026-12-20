@@ -2,36 +2,19 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 
 namespace galah
 {
-DelayProcessor::DelayProcessor(int maxDelaySamples)
-: mMaxDelay(std::max(maxDelaySamples, 0))
-{
-}
-
-std::vector<ParameterDesc> DelayProcessor::GetParameterDescs() const
-{
-  return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelay), 0.0, "samples",
-           ParameterFlags::Stepped}};
-}
-
-int DelayProcessor::FeedbackBreakSamples() const
-{
-  if (mParameters == nullptr)
-    return 0;
-
-  return std::clamp(static_cast<int>(mParameters[0].load(std::memory_order_relaxed)), 0,
-                    mMaxDelay);
-}
-
-void DelayProcessor::Prepare(const ProcessSetup& setup)
+void DelayProcessorBase::Prepare(const ProcessSetup& setup)
 {
   assert(mParameters != nullptr && "DelayProcessor needs its parameter values");
 
-  mDelay = std::clamp(static_cast<int>(mParameters[0].load(std::memory_order_relaxed)), 0,
-                      mMaxDelay);
+  mSampleRate = setup.sampleRate;
+  mMaxDelay = std::max(0, MaxDelaySamples(mSampleRate));
+  mDelay = std::clamp(
+    DelaySamples(mParameters[0].load(std::memory_order_relaxed), mSampleRate), 0, mMaxDelay);
   // The ring must hold the whole delay plus one block so a block never
   // overwrites samples it has not read yet.
   mCapacity = mMaxDelay + setup.maxBlockSize;
@@ -39,14 +22,30 @@ void DelayProcessor::Prepare(const ProcessSetup& setup)
   mWrite = 0;
 }
 
-void DelayProcessor::Reset()
+int DelayProcessorBase::FeedbackBreakSamples() const
+{
+  if (mParameters == nullptr)
+    return 0;
+
+  const double value = mParameters[0].load(std::memory_order_relaxed);
+
+  if (mSampleRate > 0.0)
+    return std::clamp(DelaySamples(value, mSampleRate), 0, mMaxDelay);
+
+  // Compile asks this before Prepare, when the sample rate is unknown. The
+  // exact break needs the rate, but a non-zero delay breaks a cycle at any
+  // practical rate, so answer structurally instead of reporting zero.
+  return value > 0.0 ? 1 : 0;
+}
+
+void DelayProcessorBase::Reset()
 {
   std::fill(mRing.begin(), mRing.end(), 0.0);
   mWrite = 0;
 }
 
-void DelayProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
-                             AudioBlock* const* outputs)
+void DelayProcessorBase::Process(const ProcessContext& context, AudioBlock* const* inputs,
+                                 AudioBlock* const* outputs)
 {
   const Sample* input = inputs[0]->Channel(0);
   Sample* output = outputs[0]->Channel(0);
@@ -63,5 +62,37 @@ void DelayProcessor::Process(const ProcessContext& context, AudioBlock* const* i
     output[frame] = mRing[static_cast<std::size_t>(read)];
     mWrite = (mWrite + 1 == mCapacity) ? 0 : mWrite + 1;
   }
+}
+
+SampleDelayProcessor::SampleDelayProcessor(int maxDelaySamples)
+: mMaxDelaySamples(std::max(maxDelaySamples, 0))
+{
+}
+
+std::vector<ParameterDesc> SampleDelayProcessor::GetParameterDescs() const
+{
+  return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelaySamples), 0.0, "samples",
+           ParameterFlags::Stepped}};
+}
+
+MillisecondDelayProcessor::MillisecondDelayProcessor(int maxDelayMs)
+: mMaxDelayMs(std::max(maxDelayMs, 0))
+{
+}
+
+std::vector<ParameterDesc> MillisecondDelayProcessor::GetParameterDescs() const
+{
+  return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelayMs), 0.0, "ms",
+           ParameterFlags::None}};
+}
+
+int MillisecondDelayProcessor::MaxDelaySamples(double sampleRate) const
+{
+  return static_cast<int>(static_cast<double>(mMaxDelayMs) * sampleRate / 1000.0);
+}
+
+int MillisecondDelayProcessor::DelaySamples(double value, double sampleRate) const
+{
+  return static_cast<int>(std::lround(value * sampleRate / 1000.0));
 }
 } // namespace galah

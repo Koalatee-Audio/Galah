@@ -22,7 +22,7 @@ ProcessorRegistry MakeBandSplitterRegistry();
 
 /**
  * Band-split composite: one input and one output per band, assembled from
- * SvfProcessor and GainProcessor nodes.
+ * SvfProcessor and LinearGainProcessor nodes.
  *
  * BW2/LR2 invert the high-pass side so the bands sum flat; LR4 cascades two
  * filter stages per edge instead. Unused bands output silence.

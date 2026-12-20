@@ -3,6 +3,7 @@ set(GALAH_TEST_SOURCES
   test_band_splitter.cpp
   test_chain.cpp
   test_delay.cpp
+  test_gain.cpp
   test_graph.cpp
   test_graph_handoff.cpp
   test_graph_json.cpp

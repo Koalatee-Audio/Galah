@@ -9,7 +9,7 @@
 #include "IPlug_include_in_plug_src.h"
 #include "IControls.h"
 
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/ProcessorRegistry.h"
 #include "galahnam/NamProcessors.h"
 
@@ -80,7 +80,7 @@ std::unique_ptr<galah::RuntimeGraph> BuildGraph(const std::string& modelPath,
     return processor;
   });
   registry.Register("gain", [](const galah::NodeDesc&)
-                    { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
+                    { return std::make_unique<galah::LinearGainProcessor>(galah::ChannelLayout::Mono); });
 
   galah::GraphDesc desc;
   desc.nodes = {{.typeId = "nam_model"}, {.typeId = "ir"}, {.typeId = "gain"}};

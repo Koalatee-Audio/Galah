@@ -1,5 +1,5 @@
 #include "galah/GraphState.h"
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
 
@@ -135,7 +135,7 @@ void RunGraphStateChecks()
   {
     galah::ProcessorRegistry registry;
     registry.Register("gain",
-                      [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
+                      [](const galah::NodeDesc&) { return std::make_unique<galah::LinearGainProcessor>(galah::ChannelLayout::Mono); });
 
     galah::GraphDesc desc;
     desc.nodes = {Node("gain", {{"gain", 0.5}})};

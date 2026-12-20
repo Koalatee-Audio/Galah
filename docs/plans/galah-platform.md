@@ -356,10 +356,11 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - [ ] **Canvas self-wire:** a node connected to itself hides the wire behind
     it and puts the × on top - route the wire visibly around the node and put
     the control on the loop.
-  - [ ] **Gain processor:** add a dB variant and rename both so their units
-    are explicit (percent/linear vs dB).
-  - [ ] **Delay processor:** add a millisecond variant and rename both
-    (samples vs milliseconds).
+  - [x] **Gain processor:** `LinearGainProcessor` (percent display) and
+    `DecibelGainProcessor` (dB), renamed so their units are explicit.
+  - [x] **Delay processor:** `SampleDelayProcessor` and
+    `MillisecondDelayProcessor` (converted at the project sample rate),
+    renamed for their units. Both share one ring-buffer base.
   - [ ] **File-backed nodes:** the footer is far too small for NAM/IR file
     names - give these nodes a readable, ellipsized file row.
 - [ ] **G10 - Pedal library and product wrapper.** (Was G9, and G7 before

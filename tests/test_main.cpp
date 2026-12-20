@@ -5,6 +5,7 @@
 void RunBandSplitterChecks();
 void RunChainChecks();
 void RunDelayChecks();
+void RunGainChecks();
 void RunGraphChecks();
 void RunGraphHandoffChecks();
 void RunGraphJsonChecks();
@@ -26,6 +27,7 @@ int main()
   RunBandSplitterChecks();
   RunChainChecks();
   RunDelayChecks();
+  RunGainChecks();
   RunGraphChecks();
   RunGraphHandoffChecks();
   RunGraphJsonChecks();

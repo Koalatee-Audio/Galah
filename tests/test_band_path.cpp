@@ -4,7 +4,7 @@
 // involved. Dropbear Loader integration follows later in its own repository.
 
 #include "galah/BandSplitter.h"
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/Mixer.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"

@@ -7,7 +7,7 @@ add_library(galah_core STATIC
   src/BandSplitter.cpp
   src/Chain.cpp
   src/Delay.cpp
-  src/GainProcessor.cpp
+  src/Gain.cpp
   src/Graph.cpp
   src/GraphHandoff.cpp
   src/GraphJson.cpp

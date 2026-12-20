@@ -1,4 +1,4 @@
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/GraphHandoff.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
@@ -23,7 +23,7 @@ galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
   registry.Register("gain",
-                    [](const galah::NodeDesc&) { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
+                    [](const galah::NodeDesc&) { return std::make_unique<galah::LinearGainProcessor>(galah::ChannelLayout::Mono); });
   return registry;
 }
 

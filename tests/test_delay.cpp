@@ -22,7 +22,7 @@ galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
   registry.Register("delay16", [](const galah::NodeDesc&)
-                    { return std::make_unique<galah::DelayProcessor>(16); });
+                    { return std::make_unique<galah::SampleDelayProcessor>(16); });
   return registry;
 }
 
@@ -93,13 +93,51 @@ void RunDelayChecks()
 
   // A delay can break a feedback cycle only while its delay is non-zero.
   {
-    galah::DelayProcessor delay(16);
+    galah::SampleDelayProcessor delay(16);
     galah::ParameterStore store;
     store.Resize(1);
     store.Set(0, 4.0);
     delay.SetParameterValues(store.Data(0));
+    delay.Prepare({48000.0, 8});
     CHECK_EQ(delay.FeedbackBreakSamples(), 4);
     store.Set(0, 0.0);
     CHECK_EQ(delay.FeedbackBreakSamples(), 0);
+  }
+
+  // The millisecond delay answers structurally before Prepare (compile time,
+  // no sample rate yet) and exactly afterwards.
+  {
+    galah::MillisecondDelayProcessor delay(4000);
+    galah::ParameterStore store;
+    store.Resize(1);
+    store.Set(0, 250.0);
+    delay.SetParameterValues(store.Data(0));
+    CHECK(delay.FeedbackBreakSamples() > 0);
+    delay.Prepare({48000.0, 8});
+    CHECK_EQ(delay.FeedbackBreakSamples(), 12000);
+  }
+
+  // The millisecond variant converts through the project sample rate: 10 ms
+  // is 480 samples at 48 kHz and 960 at 96 kHz.
+  {
+    galah::ProcessorRegistry msRegistry;
+    msRegistry.Register("delay_ms", [](const galah::NodeDesc&)
+                        { return std::make_unique<galah::MillisecondDelayProcessor>(4000); });
+
+    galah::GraphDesc msDesc;
+    msDesc.nodes = {Node("delay_ms", {{"delay", 10.0}})};
+    msDesc.inputs = {{0, 0}};
+    msDesc.outputs = {{0, 0}};
+
+    const galah::CompileResult msResult = galah::Compile(msDesc, msRegistry);
+    CHECK(msResult.Succeeded());
+
+    if (msResult.graph)
+    {
+      msResult.graph->Prepare({48000.0, 8});
+      CHECK_EQ(msResult.graph->LatencySamples(), 480);
+      msResult.graph->Prepare({96000.0, 8});
+      CHECK_EQ(msResult.graph->LatencySamples(), 960);
+    }
   }
 }

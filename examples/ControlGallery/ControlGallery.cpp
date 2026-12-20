@@ -13,7 +13,7 @@
 #include "IControls.h"
 
 #include "galah/Delay.h"
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/SvfProcessor.h"
 
@@ -31,18 +31,23 @@ galah::ProcessorRegistry MakeDemoRegistry()
   galah::ProcessorRegistry registry;
 
   registry.Register("gain", [](const galah::NodeDesc&)
-                    { return std::make_unique<galah::GainProcessor>(galah::ChannelLayout::Mono); });
+                    { return std::make_unique<galah::LinearGainProcessor>(galah::ChannelLayout::Mono); });
+  registry.Register("gain_db", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::DecibelGainProcessor>(galah::ChannelLayout::Mono); });
   registry.Register("svf", [](const galah::NodeDesc&)
                     { return std::make_unique<galah::SvfProcessor>(); });
   registry.Register("delay", [](const galah::NodeDesc&)
-                    { return std::make_unique<galah::DelayProcessor>(48000); });
+                    { return std::make_unique<galah::SampleDelayProcessor>(48000); });
+  registry.Register("delay_ms", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::MillisecondDelayProcessor>(4000); });
 
   return registry;
 }
 
 const std::vector<galah::iplug::NodeTypeSource>& DemoTypes()
 {
-  static const std::vector<galah::iplug::NodeTypeSource> types = {{"gain"}, {"svf"}, {"delay"}};
+  static const std::vector<galah::iplug::NodeTypeSource> types = {
+    {"gain"}, {"gain_db"}, {"svf"}, {"delay"}, {"delay_ms"}};
   return types;
 }
 

@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "galah/GainProcessor.h"
+#include "galah/Gain.h"
 #include "galah/Svf.h"
 #include "galah/SvfProcessor.h"
 
@@ -125,7 +125,7 @@ ProcessorRegistry MakeBandSplitterRegistry()
                     { return std::make_unique<SvfProcessor>(); });
 
   registry.Register("gain", [](const NodeDesc& /*node*/)
-                    { return std::make_unique<GainProcessor>(galah::ChannelLayout::Mono); });
+                    { return std::make_unique<LinearGainProcessor>(galah::ChannelLayout::Mono); });
 
   return registry;
 }
