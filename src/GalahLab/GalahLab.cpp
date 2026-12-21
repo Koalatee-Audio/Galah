@@ -411,6 +411,21 @@ bool GalahLab::OnMessage(int msgTag, int /*ctrlTag*/, int dataSize, const void* 
       {
         if (info.path == message.path)
         {
+          if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
+          {
+            const auto& nodes = mDocument.Description().nodes;
+
+            if (info.node >= 0 && info.node < static_cast<int>(nodes.size()))
+            {
+              mDocument.SetParameter(nodes[static_cast<std::size_t>(info.node)].id,
+                                     info.desc.id, message.value);
+              RebuildGraph(false);
+              return true;
+            }
+
+            return false;
+          }
+
           mActiveGraph->SetParameter(info.index, message.value);
           return true;
         }
@@ -663,6 +678,16 @@ void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& pa
   {
     if (info.path == path)
     {
+      // A parameter the processor reads in Prepare() (latency, allocation)
+      // cannot take effect through the store: keep it in the document and
+      // rebuild the graph instead.
+      if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
+      {
+        mDocument.SetParameter(nodeId, parameterId, value);
+        mGraphDirty.store(true);
+        return;
+      }
+
       mActiveGraph->SetParameter(info.index, value);
       return;
     }

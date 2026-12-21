@@ -13,9 +13,11 @@ namespace galah
  *
  * One node, curve as data: `mode` selects the shape, while drive, bias and
  * filtering stay their own nodes around it. Any oversampling lives here
- * because this is the only nonlinearity: the curve runs 4x oversampled through
- * two half-band stages so the harmonics it generates do not fold back into the
- * audio band, and the filters' latency is reported to the graph.
+ * because this is the only nonlinearity: `oversample` picks 1x, 2x or 4x
+ * through cascaded half-band stages so the harmonics the curve generates do
+ * not fold back into the audio band, and the filters' latency is reported to
+ * the graph. The factor is read in Prepare(), so changing it needs a new
+ * Prepare() (the parameter carries RequiresPrepare).
  */
 class WaveshaperProcessor final : public Processor
 {
@@ -41,7 +43,7 @@ public:
 
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
-  int LatencySamples() const override { return kLatencySamples; }
+  int LatencySamples() const override { return mLatency; }
 
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override;
@@ -49,9 +51,11 @@ public:
 private:
   // Linear-phase half-band FIR shared by both 2x stages.
   static constexpr int kHalfBandTaps = 33;
-  // Two 2x stages: an up and a down filter each, 16 samples of delay per
-  // filter at the stage's rate -> 24 samples at the base rate.
-  static constexpr int kLatencySamples = 3 * (kHalfBandTaps - 1) / 4;
+  // One 2x stage is an up and a down filter at twice the rate: (taps - 1) / 2
+  // base samples. The second stage runs at four times the rate and adds a
+  // quarter of that.
+  static constexpr int kLatency2x = (kHalfBandTaps - 1) / 2;
+  static constexpr int kLatency4x = kLatency2x + (kHalfBandTaps - 1) / 4;
 
   /** One half-band FIR with its history; one sample in, one out. */
   struct HalfBand
@@ -74,6 +78,9 @@ private:
   // 2x and 4x scratch, sized in Prepare.
   std::vector<Sample> mBuffer2x;
   std::vector<Sample> mBuffer4x;
+  // Oversampling factor (1, 2 or 4) and the latency it implies, from Prepare.
+  int mOversampling = 1;
+  int mLatency = 0;
   const std::atomic<double>* mParameters = nullptr;
 };
 } // namespace galah

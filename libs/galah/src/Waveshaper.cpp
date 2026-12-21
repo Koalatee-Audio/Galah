@@ -120,7 +120,18 @@ std::vector<ParameterDesc> WaveshaperProcessor::GetParameterDescs() const
   mode.defaultValue = static_cast<double>(Mode::Soft);
   mode.flags = ParameterFlags::Stepped;
   mode.valueLabels = {"Soft", "Hard", "Cubic", "Fold"};
-  return {mode};
+
+  // Read in Prepare(): the factor sizes the buffers and sets the latency.
+  ParameterDesc oversample;
+  oversample.id = "oversample";
+  oversample.name = "Oversample";
+  oversample.minValue = 0.0;
+  oversample.maxValue = 2.0;
+  oversample.defaultValue = 2.0;
+  oversample.flags = ParameterFlags::Stepped | ParameterFlags::RequiresPrepare;
+  oversample.valueLabels = {"1x", "2x", "4x"};
+
+  return {mode, oversample};
 }
 
 void WaveshaperProcessor::Prepare(const ProcessSetup& setup)
@@ -137,8 +148,23 @@ void WaveshaperProcessor::Prepare(const ProcessSetup& setup)
   mUp2.SetTaps(taps);
   mDown2.SetTaps(taps);
 
-  mBuffer2x.resize(static_cast<std::size_t>(2 * setup.maxBlockSize));
-  mBuffer4x.resize(static_cast<std::size_t>(4 * setup.maxBlockSize));
+  const int index =
+    mParameters != nullptr
+      ? static_cast<int>(std::lround(mParameters[1].load(std::memory_order_relaxed)))
+      : 2;
+  mOversampling = index <= 0 ? 1 : index == 1 ? 2 : 4;
+  mLatency = mOversampling == 4 ? kLatency4x : mOversampling == 2 ? kLatency2x : 0;
+
+  if (mOversampling >= 2)
+    mBuffer2x.resize(static_cast<std::size_t>(2 * setup.maxBlockSize));
+  else
+    mBuffer2x.clear();
+
+  if (mOversampling == 4)
+    mBuffer4x.resize(static_cast<std::size_t>(4 * setup.maxBlockSize));
+  else
+    mBuffer4x.clear();
+
   Reset();
 }
 
@@ -154,12 +180,8 @@ void WaveshaperProcessor::Process(const ProcessContext& context, AudioBlock* con
                                   AudioBlock* const* outputs)
 {
   assert(mParameters != nullptr && "WaveshaperProcessor needs its parameter value");
-  assert(!mBuffer4x.empty() && "WaveshaperProcessor::Prepare must run before Process");
 
   const int frames = context.numFrames;
-  assert(4 * frames <= static_cast<int>(mBuffer4x.size()) &&
-         "block larger than the prepared maxBlockSize");
-
   const int rawMode =
     static_cast<int>(std::lround(mParameters[0].load(std::memory_order_relaxed)));
   const Mode mode = static_cast<Mode>(std::clamp(rawMode, 0, static_cast<int>(Mode::Fold)));
@@ -167,14 +189,48 @@ void WaveshaperProcessor::Process(const ProcessContext& context, AudioBlock* con
   const Sample* input = inputs[0]->Channel(0);
   Sample* output = outputs[0]->Channel(0);
 
-  // 2x up, twice. The half-band has h[center] = 0.5, so scaling the input by
-  // two makes the even phase the delayed input and the odd phase the
+  if (mOversampling == 1)
+  {
+    for (int frame = 0; frame < frames; ++frame)
+      output[frame] = Shape(input[frame], mode);
+
+    return;
+  }
+
+  assert(2 * frames <= static_cast<int>(mBuffer2x.size()) &&
+         "block larger than the prepared maxBlockSize");
+
+  // 2x up. The half-band has h[center] = 0.5, so scaling the input by two
+  // makes the even phase the delayed input and the odd phase the
   // interpolated samples.
   for (int frame = 0; frame < frames; ++frame)
   {
     mBuffer2x[static_cast<std::size_t>(2 * frame)] = mUp1.Process(2.0 * input[frame]);
     mBuffer2x[static_cast<std::size_t>(2 * frame + 1)] = mUp1.Process(0.0);
   }
+
+  if (mOversampling == 2)
+  {
+    for (int frame = 0; frame < 2 * frames; ++frame)
+    {
+      const std::size_t index = static_cast<std::size_t>(frame);
+      mBuffer2x[index] = Shape(mBuffer2x[index], mode);
+    }
+
+    // 2x down: filter, then keep every other sample.
+    for (int frame = 0; frame < 2 * frames; ++frame)
+    {
+      const double filtered = mDown1.Process(mBuffer2x[static_cast<std::size_t>(frame)]);
+
+      if ((frame & 1) == 0)
+        output[frame / 2] = filtered;
+    }
+
+    return;
+  }
+
+  assert(4 * frames <= static_cast<int>(mBuffer4x.size()) &&
+         "block larger than the prepared maxBlockSize");
 
   for (int frame = 0; frame < 2 * frames; ++frame)
   {

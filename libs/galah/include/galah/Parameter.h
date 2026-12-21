@@ -20,6 +20,8 @@ enum class ParameterFlags : unsigned
   Boolean = 1u << 1,
   /** Not shown in generic UIs (still exposed to the host). */
   Hidden = 1u << 2,
+  /** A change needs a new Prepare(): latency or allocation depends on it. */
+  RequiresPrepare = 1u << 3,
 };
 
 inline constexpr ParameterFlags operator|(ParameterFlags left, ParameterFlags right)

@@ -46,11 +46,11 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `LinearGainProcessor` | `gain` | 1 in, 1 out (mono or stereo at construction) | `gain` - linear amplitude, shown as % | 10 ms smoothing |
 | `DecibelGainProcessor` | `gain_db` | same | `gain` - dB | 10 ms smoothing |
 | `SvfProcessor` | `svf` | mono 1 in, 1 out | `mode` (stepped: LP, HP, BP, notch, peak, bell, LP shelf, HP shelf), `frequency` (Hz), `q`, `gain` (dB) | one filter stage; a band-pass is an HP -> LP composite |
-| `WaveshaperProcessor` | `waveshaper` | mono 1 in, 1 out | `mode` (stepped: Soft, Hard, Cubic, Fold) | curve as data; 4x oversampled, reports 24 samples of latency |
+| `WaveshaperProcessor` | `waveshaper` | mono 1 in, 1 out | `mode` (stepped: Soft, Hard, Cubic, Fold), `oversample` (stepped: 1x, 2x, 4x; `RequiresPrepare`) | curve as data; reports 16 or 24 samples of latency at 2x/4x |
 | `BiasProcessor` | `bias` | mono 1 in, 1 out | `bias` - DC offset, unbounded | 10 ms smoothing; pair with `dc_block` after a nonlinearity |
 | `DcBlockerProcessor` | `dc_block` | mono 1 in, 1 out | `frequency` (Hz, default 10) | one-pole high-pass |
-| `SampleDelayProcessor` | `delay` | mono 1 in, 1 out | `delay` (samples, stepped; max at construction) | reports its delay as latency and as a feedback break |
-| `MillisecondDelayProcessor` | `delay_ms` | mono 1 in, 1 out | `delay` (ms; max at construction) | converted at the project sample rate |
+| `SampleDelayProcessor` | `delay` | mono 1 in, 1 out | `delay` (samples, stepped, `RequiresPrepare`; max at construction) | reports its delay as latency and as a feedback break |
+| `MillisecondDelayProcessor` | `delay_ms` | mono 1 in, 1 out | `delay` (ms, `RequiresPrepare`; max at construction) | converted at the project sample rate |
 | `MixerProcessor` | `mixer2`/`mixer4` | N mono in, 1 mono out | `gain0`..`gain<N-1>` - linear amplitude, % | port count fixed at construction |
 | `DownmixProcessor` | `downmix` | stereo in, mono out | none | averages the channels |
 | `UpmixProcessor` | `upmix` | mono in, stereo out | none | duplicates into both channels |
@@ -89,7 +89,10 @@ Implemented in `galah/Parameter.h` and `RuntimeGraph`:
 
 - Each processor type declares `ParameterDesc` entries: stable string id,
   display name, domain (unbounded unless the type knows better), default, unit
-  and flags (`Stepped`, `Boolean`, `Hidden`).
+  and flags (`Stepped`, `Boolean`, `Hidden`, `RequiresPrepare`).
+  `RequiresPrepare` marks a value read in `Prepare()` (a delay length, an
+  oversampling factor): changing it must rebuild and re-prepare the graph and
+  update the reported latency, not just write the store.
 - `NodeDesc` values are named (`{id, value}`): a missing id takes the declared
   default, while an unknown id, a duplicate, a non-finite value or one outside
   the declared domain is an `InvalidParameter` error from `Compile`.

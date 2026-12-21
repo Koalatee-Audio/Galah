@@ -17,10 +17,11 @@ struct Runner
   galah::WaveshaperProcessor processor;
   galah::ParameterStore store;
 
-  explicit Runner(double mode)
+  explicit Runner(double mode, double oversample = 2.0)
   {
-    store.Resize(1);
+    store.Resize(2);
     store.Set(0, mode);
+    store.Set(1, oversample);
     processor.SetParameterValues(store.Data(0));
     processor.Prepare({48000.0, 4096});
   }
@@ -56,11 +57,36 @@ void RunWaveshaperChecks()
   {
     galah::WaveshaperProcessor shaper;
     const std::vector<galah::ParameterDesc> descs = shaper.GetParameterDescs();
-    CHECK_EQ(descs.size(), std::size_t{1});
+    CHECK_EQ(descs.size(), std::size_t{2});
     CHECK_EQ(descs[0].id, std::string("mode"));
     CHECK(galah::HasFlag(descs[0].flags, galah::ParameterFlags::Stepped));
     CHECK_EQ(descs[0].valueLabels.size(), std::size_t{4});
-    CHECK(shaper.LatencySamples() > 0);
+    CHECK_EQ(descs[1].id, std::string("oversample"));
+    CHECK(galah::HasFlag(descs[1].flags, galah::ParameterFlags::RequiresPrepare));
+    CHECK_EQ(descs[1].valueLabels.size(), std::size_t{3});
+  }
+
+  // The oversampling factor sets the latency; 1x is a plain curve.
+  {
+    Runner oneX(1.0, 0.0);
+    CHECK_EQ(oneX.processor.LatencySamples(), 0);
+
+    std::vector<double> input = {0.5, 2.0, -2.0, -0.25};
+    const std::vector<double> out = oneX.Process(input);
+    CHECK_NEAR(out[0], 0.5, 1e-12);
+    CHECK_NEAR(out[1], 1.0, 1e-12);
+    CHECK_NEAR(out[2], -1.0, 1e-12);
+    CHECK_NEAR(out[3], -0.25, 1e-12);
+  }
+
+  {
+    Runner twoX(1.0, 1.0);
+    CHECK_EQ(twoX.processor.LatencySamples(), 16);
+  }
+
+  {
+    Runner fourX(1.0, 2.0);
+    CHECK_EQ(fourX.processor.LatencySamples(), 24);
   }
 
   // A constant input settles to the curve at that value: the oversampling

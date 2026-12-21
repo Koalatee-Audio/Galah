@@ -72,7 +72,7 @@ SampleDelayProcessor::SampleDelayProcessor(int maxDelaySamples)
 std::vector<ParameterDesc> SampleDelayProcessor::GetParameterDescs() const
 {
   return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelaySamples), 0.0, "samples",
-           ParameterFlags::Stepped}};
+           ParameterFlags::Stepped | ParameterFlags::RequiresPrepare}};
 }
 
 MillisecondDelayProcessor::MillisecondDelayProcessor(int maxDelayMs)
@@ -83,7 +83,7 @@ MillisecondDelayProcessor::MillisecondDelayProcessor(int maxDelayMs)
 std::vector<ParameterDesc> MillisecondDelayProcessor::GetParameterDescs() const
 {
   return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelayMs), 0.0, "ms",
-           ParameterFlags::None}};
+           ParameterFlags::RequiresPrepare}};
 }
 
 int MillisecondDelayProcessor::MaxDelaySamples(double sampleRate) const

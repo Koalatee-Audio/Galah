@@ -427,10 +427,14 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     waveshaper, the only nonlinearity, so the neighbouring stages remain plain,
     reusable nodes.
   - **2026-12-21 (partial):** Shaping nodes landed in `galah`: `waveshaper`
-    (mode as data: soft, hard, cubic, fold; 4x oversampled through two
-    half-band stages, reports 24 samples of latency), `bias` and `dc_block`.
-    All three are registered in the lab and covered by tests; Release, Debug
-    and ASan pass. The Bin Chicken document and `galahost` are next.
+    (mode as data: soft, hard, cubic, fold), `bias` and `dc_block`. All three
+    are registered in the lab and covered by tests; Release, Debug and ASan
+    pass. The Bin Chicken document and `galahost` are next.
+  - **2026-12-21:** `ParameterFlags::RequiresPrepare` added: a parameter the
+    processor reads in `Prepare()` (latency or allocation depends on it). The
+    lab now rebuilds the graph and updates latency when one changes instead of
+    writing the store; the waveshaper's `oversample` (1x/2x/4x, default 4x)
+    and the delay lengths use it.
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and
