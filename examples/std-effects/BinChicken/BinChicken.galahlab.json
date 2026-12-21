@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "nextId": 15,
+  "graph": {
+    "version": 2,
+    "nodes": [
+      {
+        "id": 3,
+        "type": "gain_db",
+        "parameters": { "gain": 18.0 },
+        "state": {}
+      },
+      {
+        "id": 4,
+        "type": "waveshaper",
+        "parameters": { "mode": 1, "oversample": 1 },
+        "state": {}
+      },
+      {
+        "id": 5,
+        "type": "bias",
+        "parameters": { "bias": 0.2 },
+        "state": {}
+      },
+      {
+        "id": 6,
+        "type": "gain_db",
+        "parameters": { "gain": 12.0 },
+        "state": {}
+      },
+      {
+        "id": 7,
+        "type": "waveshaper",
+        "parameters": { "mode": 0, "oversample": 2 },
+        "state": {}
+      },
+      {
+        "id": 8,
+        "type": "waveshaper",
+        "parameters": { "mode": 1, "oversample": 2 },
+        "state": {}
+      },
+      {
+        "id": 9,
+        "type": "mixer2",
+        "parameters": { "gain0": 1.0, "gain1": 1.0 },
+        "state": {}
+      },
+      {
+        "id": 10,
+        "type": "dc_block",
+        "parameters": { "frequency": 10.0 },
+        "state": {}
+      },
+      {
+        "id": 11,
+        "type": "svf",
+        "parameters": { "mode": 1, "frequency": 120.0, "q": 0.707, "gain": 0.0 },
+        "state": {}
+      },
+      {
+        "id": 12,
+        "type": "svf",
+        "parameters": { "mode": 0, "frequency": 6000.0, "q": 0.707, "gain": 0.0 },
+        "state": {}
+      },
+      {
+        "id": 13,
+        "type": "svf",
+        "parameters": { "mode": 5, "frequency": 1800.0, "q": 1.2, "gain": 4.0 },
+        "state": {}
+      },
+      {
+        "id": 14,
+        "type": "gain_db",
+        "parameters": { "gain": -20.0 },
+        "state": {}
+      }
+    ],
+    "wires": [
+      { "fromNode": 0, "fromPort": 0, "toNode": 1, "toPort": 0 },
+      { "fromNode": 1, "fromPort": 0, "toNode": 2, "toPort": 0 },
+      { "fromNode": 2, "fromPort": 0, "toNode": 3, "toPort": 0 },
+      { "fromNode": 3, "fromPort": 0, "toNode": 4, "toPort": 0 },
+      { "fromNode": 3, "fromPort": 0, "toNode": 5, "toPort": 0 },
+      { "fromNode": 4, "fromPort": 0, "toNode": 6, "toPort": 0 },
+      { "fromNode": 5, "fromPort": 0, "toNode": 6, "toPort": 1 },
+      { "fromNode": 6, "fromPort": 0, "toNode": 7, "toPort": 0 },
+      { "fromNode": 7, "fromPort": 0, "toNode": 8, "toPort": 0 },
+      { "fromNode": 8, "fromPort": 0, "toNode": 9, "toPort": 0 },
+      { "fromNode": 9, "fromPort": 0, "toNode": 10, "toPort": 0 },
+      { "fromNode": 10, "fromPort": 0, "toNode": 11, "toPort": 0 }
+    ],
+    "inputs": [
+      { "node": 0, "port": 0 }
+    ],
+    "outputs": [
+      { "node": 11, "port": 0 }
+    ]
+  },
+  "positions": {
+    "1": { "x": 24, "y": 120 },
+    "3": { "x": 304, "y": 120 },
+    "4": { "x": 584, "y": 120 },
+    "5": { "x": 864, "y": 120 },
+    "6": { "x": 24, "y": 340 },
+    "7": { "x": 304, "y": 340 },
+    "8": { "x": 584, "y": 340 },
+    "9": { "x": 864, "y": 340 },
+    "10": { "x": 24, "y": 560 },
+    "11": { "x": 304, "y": 560 },
+    "12": { "x": 584, "y": 560 },
+    "13": { "x": 864, "y": 560 },
+    "14": { "x": 24, "y": 780 },
+    "2": { "x": 304, "y": 780 }
+  }
+}
