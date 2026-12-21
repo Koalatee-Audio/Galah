@@ -326,7 +326,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     product's pedal board will be reworked around the Galah graph model
     rather than moved as-is (it is built on the product's own EffectChain
     types and effect catalog). G8 closes for now with that exception noted.
-- [ ] **G9 - GalahLab usability.** Make the editor pleasant for real graph
+- [x] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists. The list grows as the lab is used.
   - **2026-12-20:** Processor list reworked: types carry categories and the
     sidebar is a search field plus a grouped, scrollable list. Save/load moved
