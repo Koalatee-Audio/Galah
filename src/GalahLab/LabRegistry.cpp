@@ -3,10 +3,13 @@
 #include <memory>
 #include <string>
 
+#include "galah/Bias.h"
+#include "galah/DcBlocker.h"
 #include "galah/Delay.h"
 #include "galah/Gain.h"
 #include "galah/Mixer.h"
 #include "galah/SvfProcessor.h"
+#include "galah/Waveshaper.h"
 #include "galahnam/NamProcessors.h"
 
 namespace galah::lab
@@ -20,6 +23,11 @@ ProcessorRegistry MakeLabRegistry()
   registry.Register("gain_db", [](const NodeDesc&)
                     { return std::make_unique<DecibelGainProcessor>(ChannelLayout::Mono); });
   registry.Register("svf", [](const NodeDesc&) { return std::make_unique<SvfProcessor>(); });
+  registry.Register("waveshaper", [](const NodeDesc&)
+                    { return std::make_unique<WaveshaperProcessor>(); });
+  registry.Register("bias", [](const NodeDesc&) { return std::make_unique<BiasProcessor>(); });
+  registry.Register("dc_block", [](const NodeDesc&)
+                    { return std::make_unique<DcBlockerProcessor>(); });
   registry.Register("delay", [](const NodeDesc&)
                     { return std::make_unique<SampleDelayProcessor>(192000); });
   registry.Register("delay_ms", [](const NodeDesc&)
@@ -67,11 +75,13 @@ ProcessorRegistry MakeLabRegistry()
 const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
 {
   static const std::vector<galah::iplug::NodeTypeSource> types = {
-    {"gain", "", "", "Utility"},    {"gain_db", "", "", "Utility"},
-    {"delay", "", "", "Utility"},   {"delay_ms", "", "", "Utility"},
-    {"svf", "", "", "Filters"},      {"mixer2", "", "", "Routing"},
-    {"mixer4", "", "", "Routing"},   {"downmix", "", "", "Routing"},
-    {"upmix", "", "", "Routing"},    {"nam_model", "model", "nam", "Models"},
+    {"gain", "", "", "Utility"},     {"gain_db", "", "", "Utility"},
+    {"delay", "", "", "Utility"},    {"delay_ms", "", "", "Utility"},
+    {"bias", "", "", "Utility"},     {"dc_block", "", "", "Utility"},
+    {"svf", "", "", "Filters"},       {"waveshaper", "", "", "Distortion"},
+    {"mixer2", "", "", "Routing"},    {"mixer4", "", "", "Routing"},
+    {"downmix", "", "", "Routing"},   {"upmix", "", "", "Routing"},
+    {"nam_model", "model", "nam", "Models"},
     {"ir", "ir", "wav", "Models"},
   };
 

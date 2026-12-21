@@ -1,9 +1,9 @@
 # Galah platform plan
 
-**Status:** in progress (G0-G7 done; G8 is the remaining galahiplug
-extraction, then GalahLab usability and the product wrapper).
+**Status:** in progress (G0-G7 and G9-G10 done; G8 has the pedal-board view
+deferred to G12; G11 is the first product).
 **Created:** 2026-12-16.
-**Updated:** 2026-12-19.
+**Updated:** 2026-12-21.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
 before G1. Each later phase depends on the previous one; the product phases
 also depend on the Dropbear Loader checkout.
@@ -404,9 +404,13 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   lab-file-to-product design in `docs/plans/product-from-graph.md`; the wider
   pedal library comes once one product ships.
   - Named "Bin Chicken" (the ibis), with a boutique black-metal look.
-  - DSP: a cold, high-gain distortion - drive into a waveshaper with bias, a
-    tight low cut, a biting high cut and a presence band, then level. `galah`
-    gains a distortion node; the filters and gains already exist.
+  - DSP: a cold, high-gain distortion assembled from small nodes, not one
+    distortion node: `in -> gain_db (Drive) -> bias -> waveshaper -> dc_block
+    -> svf high-pass (Low) -> svf low-pass (High) -> svf peaking (Presence)
+    -> gain_db (Level) -> out`, with a mixer for bypass. `galah` gains
+    `waveshaper` (curve as data), `bias` and `dc_block`; the filters, gains,
+    mixer and down/upmix already exist. The pedal stays a graph document, so
+    stages can be reordered, reused or swapped without a new node.
   - Product document: the graph, a handful of exposed parameters (Drive,
     Bias, Low, High, Presence, Level) and a UI spec with a boutique skin.
   - UI: the kit's knobs and toggles plus a footswitch and an LED (new
@@ -418,6 +422,15 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     model and a cab IR (the repo's example `.nam`/`.wav` assets stand in until
     a clean model is chosen). The product graph stays the pedal alone.
   - Acceptance: play through it, and the app sounds the same as the lab.
+  - **2026-12-21:** The pedal is a chain of small processors, not one
+    distortion node (see the DSP line). Any oversampling stays inside the
+    waveshaper, the only nonlinearity, so the neighbouring stages remain plain,
+    reusable nodes.
+  - **2026-12-21 (partial):** Shaping nodes landed in `galah`: `waveshaper`
+    (mode as data: soft, hard, cubic, fold; 4x oversampled through two
+    half-band stages, reports 24 samples of latency), `bias` and `dc_block`.
+    All three are registered in the lab and covered by tests; Release, Debug
+    and ASan pass. The Bin Chicken document and `galahost` are next.
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and

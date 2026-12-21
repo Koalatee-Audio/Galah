@@ -185,12 +185,12 @@ void RunBandPathChecks()
     return processor;
   });
 
-  registry.Register("stereo_ir", [irFilePath, errors](const galah::NodeDesc&) {
+  registry.Register("ir_stereo", [irFilePath, errors](const galah::NodeDesc&) {
     auto processor = std::make_unique<galah::StereoIrProcessor>();
     std::string error;
 
     if (!processor->LoadIR(irFilePath, error))
-      errors->push_back("stereo_ir: " + error);
+      errors->push_back("ir_stereo: " + error);
 
     return processor;
   });
@@ -212,7 +212,7 @@ void RunBandPathChecks()
     {.typeId = "band_post_filter_2"}, // 8
     {.typeId = "gain"},              // 9
     {.typeId = "mixer3"},             // 10
-    {.typeId = "stereo_ir"},          // 11
+    {.typeId = "ir_stereo"},          // 11
   };
   desc.wires = {
     {0, 0, 1, 0}, {1, 0, 2, 0}, {2, 0, 3, 0}, {3, 0, 10, 0},

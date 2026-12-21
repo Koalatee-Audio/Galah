@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -18,7 +19,8 @@ class MixerProcessor final : public Processor
 public:
   explicit MixerProcessor(int inputs);
 
-  std::string_view TypeId() const override { return "mixer"; }
+  /** "mixer" plus the configured input count, e.g. "mixer2". */
+  std::string_view TypeId() const override { return mTypeId; }
   int NumInputPorts() const override { return mInputs; }
   int NumOutputPorts() const override { return 1; }
   ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
@@ -34,6 +36,7 @@ public:
 
 private:
   int mInputs = 1;
+  std::string mTypeId;
   const std::atomic<double>* mParameters = nullptr;
 };
 

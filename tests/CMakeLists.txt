@@ -1,7 +1,9 @@
 set(GALAH_TEST_SOURCES
   test_main.cpp
   test_band_splitter.cpp
+  test_bias.cpp
   test_chain.cpp
+  test_dc_block.cpp
   test_delay.cpp
   test_gain.cpp
   test_graph.cpp
@@ -11,7 +13,8 @@ set(GALAH_TEST_SOURCES
   test_graph_state.cpp
   test_mixer.cpp
   test_parameters.cpp
-  test_processor.cpp)
+  test_processor.cpp
+  test_waveshaper.cpp)
 
 if(TARGET galah_nam_runtime)
   list(APPEND GALAH_TEST_SOURCES test_band_path.cpp test_nam.cpp)

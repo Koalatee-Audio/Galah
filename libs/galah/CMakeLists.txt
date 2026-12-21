@@ -5,7 +5,9 @@
 # repository root), which adds the NAM nodes when they are available.
 add_library(galah_core STATIC
   src/BandSplitter.cpp
+  src/Bias.cpp
   src/Chain.cpp
+  src/DcBlocker.cpp
   src/Delay.cpp
   src/Gain.cpp
   src/Graph.cpp
@@ -15,7 +17,8 @@ add_library(galah_core STATIC
   src/Mixer.cpp
   src/RuntimeGraph.cpp
   src/SvfProcessor.cpp
-  src/Version.cpp)
+  src/Version.cpp
+  src/Waveshaper.cpp)
 
 add_library(Galah::galah_core ALIAS galah_core)
 

@@ -3,7 +3,9 @@
 #include "test_harness.h"
 
 void RunBandSplitterChecks();
+void RunBiasChecks();
 void RunChainChecks();
+void RunDcBlockerChecks();
 void RunDelayChecks();
 void RunGainChecks();
 void RunGraphChecks();
@@ -14,6 +16,7 @@ void RunGraphStateChecks();
 void RunMixerChecks();
 void RunParameterChecks();
 void RunProcessorChecks();
+void RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
 void RunBandPathChecks();
@@ -25,7 +28,9 @@ int main()
   CHECK(!galah::VersionString().empty());
 
   RunBandSplitterChecks();
+  RunBiasChecks();
   RunChainChecks();
+  RunDcBlockerChecks();
   RunDelayChecks();
   RunGainChecks();
   RunGraphChecks();
@@ -36,6 +41,7 @@ int main()
   RunMixerChecks();
   RunParameterChecks();
   RunProcessorChecks();
+  RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
   RunBandPathChecks();

@@ -1,14 +1,14 @@
 # Processor contract
 
-**Status:** G6 update, 2026-12-18. The graph runner supports feedback cycles;
-the standalone GraphLab is next.
+**Status:** 2026-12-21. Reflects the implemented core (through feedback cycles,
+G6) and the current processor vocabulary.
 **Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
 
 ## Scope
 
 This is the core contract: ports, block processing, latency, lifecycle, graph
 compilation and invalid input. Parameters, state encoding and the lock-free
-handoff are proposed here but not implemented yet.
+handoff are implemented and documented below.
 
 ## Implemented
 
@@ -33,6 +33,37 @@ handoff are proposed here but not implemented yet.
 - `tests/test_processor.cpp`, `tests/test_graph.cpp` and
   `tests/test_graph_runner.cpp` - a trivial gain processor, the validation
   cases and the runner tests with gain, delay, mixer and splitter processors.
+
+## Processor vocabulary
+
+Every DSP capability is a small `Processor`; a pedal or product is a graph that
+chains them. A document names a node by the registry id stored in
+`NodeDesc::typeId`, which is the processor's `TypeId()`: `MixerProcessor`
+reports `mixer2`/`mixer4` for its configured input count.
+
+| Processor | `TypeId()` | Ports | Parameters | Notes |
+|---|---|---|---|---|
+| `LinearGainProcessor` | `gain` | 1 in, 1 out (mono or stereo at construction) | `gain` - linear amplitude, shown as % | 10 ms smoothing |
+| `DecibelGainProcessor` | `gain_db` | same | `gain` - dB | 10 ms smoothing |
+| `SvfProcessor` | `svf` | mono 1 in, 1 out | `mode` (stepped: LP, HP, BP, notch, peak, bell, LP shelf, HP shelf), `frequency` (Hz), `q`, `gain` (dB) | one filter stage; a band-pass is an HP -> LP composite |
+| `WaveshaperProcessor` | `waveshaper` | mono 1 in, 1 out | `mode` (stepped: Soft, Hard, Cubic, Fold) | curve as data; 4x oversampled, reports 24 samples of latency |
+| `BiasProcessor` | `bias` | mono 1 in, 1 out | `bias` - DC offset, unbounded | 10 ms smoothing; pair with `dc_block` after a nonlinearity |
+| `DcBlockerProcessor` | `dc_block` | mono 1 in, 1 out | `frequency` (Hz, default 10) | one-pole high-pass |
+| `SampleDelayProcessor` | `delay` | mono 1 in, 1 out | `delay` (samples, stepped; max at construction) | reports its delay as latency and as a feedback break |
+| `MillisecondDelayProcessor` | `delay_ms` | mono 1 in, 1 out | `delay` (ms; max at construction) | converted at the project sample rate |
+| `MixerProcessor` | `mixer2`/`mixer4` | N mono in, 1 mono out | `gain0`..`gain<N-1>` - linear amplitude, % | port count fixed at construction |
+| `DownmixProcessor` | `downmix` | stereo in, mono out | none | averages the channels |
+| `UpmixProcessor` | `upmix` | mono in, stereo out | none | duplicates into both channels |
+| `NamModelProcessor` | `nam_model` | mono 1 in, 1 out | none | opaque node state for the model file; latency from the model |
+| `IrProcessor` | `ir` | mono 1 in, 1 out | none | opaque node state for the IR file; convolution latency |
+| `StereoIrProcessor` | `ir_stereo` | mono in, 2 mono out (L, R) | none | stereo IRs only |
+| `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor |
+
+The band splitter and its post filter are graph builders
+(`MakeBandSplitterGraph`, `MakeBandPostFilterGraph`), not node types: each
+returns a composite graph of `svf` and `gain` nodes. File-backed processors
+interpret their opaque state keys themselves; Galah only stores the key/value
+pairs.
 
 ## Decisions in this draft
 

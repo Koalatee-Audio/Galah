@@ -53,6 +53,17 @@ in the product repository.
 
 - One responsibility per file; headers are self-contained and include their
   direct dependencies.
+- **Compose, don't combine.** A pedal or product is a graph of small
+  processors. One node does one job (shape, filter, gain, delay) and a
+  variation is a parameter of that node (`Svf`'s mode), not a new type. Add a
+  combined node only when splitting would duplicate work the graph cannot
+  share (oversampling around a nonlinearity, a model plus its cab).
+- **Composites are processors too.** A composite (a band splitter, a pedal,
+  a product) implements the same `Processor` contract and is used like any
+  other node - the graph does not special-case it. Internally it is a graph
+  of nodes, and that inner graph stays available: the lab should offer a way
+  to explode a composite into its components so a chain is edited instead of
+  rebuilt by hand.
 - Prefer small named functions and explicit ownership.
 - A transformation declares its ports and latency; the graph owns the buffers
   and the routing.

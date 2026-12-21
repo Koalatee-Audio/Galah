@@ -1,0 +1,137 @@
+#include "galah/Waveshaper.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "test_harness.h"
+
+namespace
+{
+constexpr double kPi = 3.14159265358979323846;
+
+struct Runner
+{
+  galah::WaveshaperProcessor processor;
+  galah::ParameterStore store;
+
+  explicit Runner(double mode)
+  {
+    store.Resize(1);
+    store.Set(0, mode);
+    processor.SetParameterValues(store.Data(0));
+    processor.Prepare({48000.0, 4096});
+  }
+
+  /** Processes in chunks of chunkFrames (0 = one block) to exercise state
+   *  across block boundaries. */
+  std::vector<double> Process(const std::vector<double>& input, int chunkFrames = 0)
+  {
+    std::vector<double> in = input;
+    std::vector<double> out(input.size(), 0.0);
+    const int frames = static_cast<int>(input.size());
+    const int block = chunkFrames > 0 ? chunkFrames : frames;
+
+    for (int start = 0; start < frames; start += block)
+    {
+      const int count = std::min(block, frames - start);
+      double* inChannels[1] = {in.data() + start};
+      double* outChannels[1] = {out.data() + start};
+      galah::AudioBlock inBlock{inChannels, 1, count};
+      galah::AudioBlock outBlock{outChannels, 1, count};
+      galah::AudioBlock* inPointers[1] = {&inBlock};
+      galah::AudioBlock* outPointers[1] = {&outBlock};
+      processor.Process(galah::ProcessContext{count}, inPointers, outPointers);
+    }
+
+    return out;
+  }
+};
+} // namespace
+
+void RunWaveshaperChecks()
+{
+  {
+    galah::WaveshaperProcessor shaper;
+    const std::vector<galah::ParameterDesc> descs = shaper.GetParameterDescs();
+    CHECK_EQ(descs.size(), std::size_t{1});
+    CHECK_EQ(descs[0].id, std::string("mode"));
+    CHECK(galah::HasFlag(descs[0].flags, galah::ParameterFlags::Stepped));
+    CHECK_EQ(descs[0].valueLabels.size(), std::size_t{4});
+    CHECK(shaper.LatencySamples() > 0);
+  }
+
+  // A constant input settles to the curve at that value: the oversampling
+  // filters have DC gain 1.
+  {
+    Runner hard(1.0);
+    const std::vector<double> out = hard.Process(std::vector<double>(2048, 3.0));
+    CHECK_NEAR(out.back(), 1.0, 1e-9);
+  }
+
+  {
+    Runner soft(0.0);
+    const std::vector<double> out = soft.Process(std::vector<double>(2048, 1.0));
+    CHECK_NEAR(out.back(), std::tanh(1.0), 1e-9);
+  }
+
+  {
+    Runner cubic(2.0);
+    const std::vector<double> out = cubic.Process(std::vector<double>(2048, 0.5));
+    CHECK_NEAR(out.back(), 1.5 * (0.5 - 0.125 / 3.0), 1e-9);
+  }
+
+  {
+    Runner fold(3.0);
+    const std::vector<double> out = fold.Process(std::vector<double>(2048, 1.5));
+    CHECK_NEAR(out.back(), 0.5, 1e-9);
+
+    // The fold stays bounded however hot the input is.
+    const std::vector<double> hot = fold.Process(std::vector<double>(2048, 10.0));
+    CHECK_NEAR(hot.back(), 0.0, 1e-9);
+  }
+
+  // A small low-frequency sine passes almost unchanged, delayed by exactly the
+  // reported latency.
+  {
+    Runner soft(0.0);
+    const int frames = 4096;
+    std::vector<double> input(frames);
+
+    for (int i = 0; i < frames; ++i)
+      input[static_cast<std::size_t>(i)] = 0.01 * std::sin(2.0 * kPi * 100.0 * i / 48000.0);
+
+    const std::vector<double> out = soft.Process(input);
+    const int latency = soft.processor.LatencySamples();
+    double maxError = 0.0;
+
+    for (int i = 1024; i + latency < frames; ++i)
+      maxError = std::max(maxError, std::fabs(out[static_cast<std::size_t>(i + latency)] -
+                                             input[static_cast<std::size_t>(i)]));
+
+    CHECK(maxError < 1e-4);
+  }
+
+  // Block size must not change the result: the filter and shaper state carry
+  // across calls exactly.
+  {
+    Runner whole(2.0);
+    Runner split(2.0);
+    std::vector<double> input(1024);
+
+    for (int i = 0; i < 1024; ++i)
+      input[static_cast<std::size_t>(i)] = 0.8 * std::sin(2.0 * kPi * 400.0 * i / 48000.0);
+
+    const std::vector<double> a = whole.Process(input);
+    const std::vector<double> b = split.Process(input, 61);
+
+    bool identical = true;
+
+    for (std::size_t i = 0; i < input.size(); ++i)
+      identical = identical && a[i] == b[i];
+
+    CHECK(identical);
+  }
+}

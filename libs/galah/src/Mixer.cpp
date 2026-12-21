@@ -7,7 +7,10 @@
 
 namespace galah
 {
-MixerProcessor::MixerProcessor(int inputs) : mInputs(std::max(inputs, 1)) {}
+MixerProcessor::MixerProcessor(int inputs)
+: mInputs(std::max(inputs, 1)), mTypeId("mixer" + std::to_string(mInputs))
+{
+}
 
 std::vector<ParameterDesc> MixerProcessor::GetParameterDescs() const
 {

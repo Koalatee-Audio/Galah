@@ -450,7 +450,7 @@ IrProcessor::~IrProcessor() = default;
 
 std::string_view IrProcessor::TypeId() const
 {
-  return "ir_convolution";
+  return "ir";
 }
 
 int IrProcessor::NumInputPorts() const
@@ -523,7 +523,7 @@ StereoIrProcessor::~StereoIrProcessor() = default;
 
 std::string_view StereoIrProcessor::TypeId() const
 {
-  return "ir_convolution_stereo";
+  return "ir_stereo";
 }
 
 int StereoIrProcessor::NumInputPorts() const
