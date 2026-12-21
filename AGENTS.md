@@ -59,6 +59,10 @@ in the product repository.
 - Description (UI thread) and runtime (audio thread) graphs are separate;
   edits move one way through a handoff.
 - Geometry and drawing live in `galahiplug`, never in `galah`.
+- Icons come from the icon fonts (`galahiplug/Icons.h`); never hand-draw an
+  icon from lines and rects.
+- Controls are theme-driven: a `galahiplug` control takes a `Theme` (or a
+  style built from one); no hard-coded palette values.
 - Keep the control gallery current: `examples/ControlGallery` is the visual
   reference for the `galahiplug` kit, one row per component with its class
   name, its parameter description and a live example. A change that adds,
@@ -74,6 +78,9 @@ in the product repository.
   `pCamelCase` pointer arguments.
 - Namespaces are lowercase: `galah::`, `galah::iplug::`.
 - Qualify iPlug types (`iplug::`, `igraphics::`) in headers.
+- iPlug rect helpers use outer padding: `IRECT::GetPadded` expands with
+  positive values (use negative to inset), and `IRECT::Empty()` is only true
+  for an all-zero rect - check the size explicitly after translating.
 - Do not mix reformatting with behaviour changes.
 
 ## Verification
@@ -86,11 +93,15 @@ ctest --preset release
 
 - Build before claiming a change works, and report exactly what was and was
   not verified.
+- UI changes: build, launch the app off-screen and capture the window; a
+  compile is not a verification for layout work.
 - DSP changes: run the test suite (and the ASan build when it exists).
 
 ## Plans and handoff
 
 - Active plans go in `.agent/plans/`; long-lived plans in `docs/plans/`.
+- Read the active phase's checklist in `docs/plans/` before starting, and
+  update it as items land so a fresh session can pick up.
 - Keep one task per change set, update checkboxes and record deviations in the
   plan.
 
