@@ -358,7 +358,7 @@ public:
       const ::iplug::igraphics::IRECT cell(
         mRECT.L + column * cellWidth, mRECT.T + row * kCellHeight,
         mRECT.L + (column + 1) * cellWidth, mRECT.T + (row + 1) * kCellHeight);
-      const ::iplug::igraphics::IRECT swatch = cell.GetFromLeft(18.f).GetPadded(0.f, 4.f, 0.f, 4.f);
+      const ::iplug::igraphics::IRECT swatch = cell.GetFromLeft(18.f).GetPadded(0.f, -4.f, 0.f, -4.f);
       g.FillRect(swatches[index].color, swatch);
       g.DrawRect(mTheme.panelBorder, swatch, nullptr, 1.f);
       g.DrawText(::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Near,
@@ -744,11 +744,6 @@ void ControlGallery::Layout(IGraphics* pGraphics)
 
   // Row heights are explicit per component; the text column wraps to fit.
   const float themeRowHeight = PaletteControl::PreferredHeight(theme) + 24.f;
-  const float rowsHeight = themeRowHeight + 150.f + 180.f + 80.f + 80.f + 90.f + 90.f + 80.f +
-                           70.f + 130.f + 140.f + 120.f + 80.f + 80.f + 160.f + 90.f + 90.f +
-                           300.f;
-  pViewport->SetContentHeight(rowsHeight);
-
   float y = 0.f;
 
   const auto nextRow = [&](float height, const char* name, const char* description) -> IRECT
@@ -1204,4 +1199,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   pGraphics->AttachControl(mConfirm);
   mConfirm->SetModalStack(&mModalStack);
   mConfirm->Hide(true);
+
+  // The row list knows its height only once every row is built.
+  pViewport->SetContentHeight(y);
+  pViewport->ScrollTo(0.f);
 }
