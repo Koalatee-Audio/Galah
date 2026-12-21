@@ -40,6 +40,20 @@ const Theme& DefaultLightTheme()
   return theme;
 }
 
+void SetThemeMode(Theme& theme, Theme::Mode mode)
+{
+  const Theme& palette = mode == Theme::Mode::Light ? DefaultLightTheme() : DefaultDarkTheme();
+  theme.mode = palette.mode;
+  theme.background = palette.background;
+  theme.panel = palette.panel;
+  theme.panelBorder = palette.panelBorder;
+  theme.header = palette.header;
+  theme.text = palette.text;
+  theme.dimText = palette.dimText;
+  theme.accent = palette.accent;
+  theme.danger = palette.danger;
+}
+
 void ThemePopupMenu(::iplug::igraphics::IPopupMenuControl& menu, const Theme& theme)
 {
   menu.SetPanelColor(theme.panel);

@@ -370,9 +370,27 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     renamed for their units. Both share one ring-buffer base.
   - [x] **File-backed nodes:** a full-width, ellipsized file row in the node
     body instead of the cramped footer.
-- [ ] **G10 - Pedal library and product wrapper.** (Was G9, and G7 before
-  that.) `galahost` plus the first generated product. The lab-file-to-product
-  design (exposed parameters, UI spec, packaging) is in
+- [ ] **G10 - Light theme.** Make `DefaultLightTheme()` a real product theme
+  and let it be toggled live: an icon button in the header of GalahLab and the
+  control gallery switches between dark and light.
+  - Audit every `galahiplug` control against the light palette: text and
+    border contrast, meter zones, canvas wires and node chrome, modal
+    backdrop, popup menu, text entry and the pedal-board colors later.
+  - Each app owns its `Theme` as a value and re-runs its layout on toggle, so
+    no control keeps a stale theme reference.
+  - The toggle icon reflects the active mode (a sun/moon glyph from Remix
+    Icon) and the dark title bar is only applied in dark mode.
+  - Keep both themes semantic: the same eight color roles, no per-control
+    light variants.
+  - **2026-12-21:** The header toggle is in for GalahLab and the gallery:
+    `SetThemeMode()` swaps the palette in place (keeping fonts, sizes and
+    padding), both apps defer the layout rebuild to `OnIdle` so the button is
+    not deleted mid-callback, and the standalone title bar follows the mode.
+    Both apps were captured in light mode; the detailed control audit is
+    still open.
+- [ ] **G11 - Pedal library and product wrapper.** (Was G10, G9, and G7
+  before that.) `galahost` plus the first generated product. The
+  lab-file-to-product design (exposed parameters, UI spec, packaging) is in
   `docs/plans/product-from-graph.md`.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.

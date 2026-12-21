@@ -51,4 +51,6 @@ private:
   galah::iplug::GainMeterControl* mMeter = nullptr;
   // Drives the meter demo; there is no audio in the gallery.
   double mPhase = 0.0;
+  // The header toggle rebuilds the layout from OnIdle, not mid-callback.
+  bool mThemeDirty = false;
 };

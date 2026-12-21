@@ -674,6 +674,19 @@ void ControlGallery::ProcessBlock(sample** /*inputs*/, sample** outputs, int nFr
 
 void ControlGallery::OnIdle()
 {
+  if (mThemeDirty)
+  {
+    mThemeDirty = false;
+    galah::iplug::SetThemeMode(
+      mTheme, mTheme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::Theme::Mode::Light
+                                                            : galah::iplug::Theme::Mode::Dark);
+
+    if (IGraphics* pGraphics = GetUI())
+      LayoutUI(pGraphics);
+
+    return;
+  }
+
   if (mMeter == nullptr)
     return;
 
@@ -702,7 +715,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   const galah::iplug::Theme& theme = mTheme;
 
 #ifdef OS_WIN
-  galah::iplug::ApplyDarkTitleBar(pGraphics->GetWindow());
+  galah::iplug::ApplyDarkTitleBar(pGraphics->GetWindow(),
+                                 theme.mode == galah::iplug::Theme::Mode::Dark);
 #endif
 
   pGraphics->AttachPanelBackground(theme.background);
@@ -729,10 +743,18 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                            "Galah control gallery",
                                            IText(theme.textTitle, EAlign::Near, theme.text)
                                              .WithFont(theme.fontDisplay)));
-  pGraphics->AttachControl(new ITextControl(header.GetPadded(-12.f, 0.f, -12.f, 0.f),
-                                           "galahiplug component preview",
-                                           IText(theme.textSmall, EAlign::Far, theme.dimText)
-                                             .WithFont(theme.fontBody)));
+
+  const IRECT themeToggleRect(header.R - 36.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    themeToggleRect, [this](IControl*) { mThemeDirty = true; },
+    theme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::kIconRiSunLine
+                                                 : galah::iplug::kIconRiMoonLine,
+    IText(theme.textNormal, EAlign::Center, theme.dimText).WithFont(galah::iplug::kRemixIconFont),
+    theme.text));
+  pGraphics->AttachControl(new ITextControl(
+    IRECT(header.L + 220.f, header.T, themeToggleRect.L - 8.f, header.B),
+    "galahiplug component preview",
+    IText(theme.textSmall, EAlign::Far, theme.dimText).WithFont(theme.fontBody)));
 
   const float textWidth = std::clamp(body.W() * 0.42f, 280.f, 680.f);
   // Document coordinates are relative to the viewport's top-left corner.

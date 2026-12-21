@@ -68,6 +68,10 @@ const Theme& DefaultDarkTheme();
 /** The standard light theme. */
 const Theme& DefaultLightTheme();
 
+/** Swaps the theme's palette to the standard one for mode, keeping everything
+ *  else (fonts, sizes, padding) that the caller customized. */
+void SetThemeMode(Theme& theme, Theme::Mode mode);
+
 /** Applies the theme to iPlug's in-app popup menu control. */
 void ThemePopupMenu(::iplug::igraphics::IPopupMenuControl& menu, const Theme& theme);
 } // namespace galah::iplug

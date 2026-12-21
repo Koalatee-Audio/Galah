@@ -84,6 +84,12 @@ private:
   galah::iplug::ConfirmModal* mConfirm = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
+  // Owned theme value so the header toggle can switch modes; controls reference
+  // this object, which is rebuilt in place.
+  galah::iplug::Theme mTheme;
+  // The toggle defers its layout rebuild to OnIdle: re-laying out from the
+  // button's own action would delete the button mid-callback.
+  bool mThemeDirty = false;
   galah::GraphHandoff mHandoff;
   galah::RuntimeGraph* mActiveGraph = nullptr; // Owned by mHandoff.
   std::vector<galah::ParameterInfo> mParameters;

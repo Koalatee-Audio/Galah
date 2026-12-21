@@ -53,6 +53,7 @@ struct ParameterMessage
 
 GalahLab::GalahLab(const InstanceInfo& info)
 : iplug::Plugin(info, MakeConfig(kNumParams, kNumPresets))
+, mTheme(galah::iplug::DefaultDarkTheme())
 {
   GetParam(kOutputGain)->InitDouble("Output", 0.0, -60.0, 12.0, 0.1, "dB");
 
@@ -87,11 +88,12 @@ GalahLab::GalahLab(const InstanceInfo& info)
     mConfirm = nullptr;
     mCanvas = nullptr;
 
-    const galah::iplug::Theme& theme = galah::iplug::DefaultDarkTheme();
+    const galah::iplug::Theme& theme = mTheme;
 
 #ifdef OS_WIN
-    // The system theme is light; at least match the title bar to the UI.
-    galah::iplug::ApplyDarkTitleBar(pGraphics->GetWindow());
+    // The system theme is light by default; match the title bar to the UI.
+    galah::iplug::ApplyDarkTitleBar(pGraphics->GetWindow(),
+                                   theme.mode == galah::iplug::Theme::Mode::Dark);
 #endif
 
     pGraphics->AttachPanelBackground(theme.background);
@@ -124,7 +126,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
                                                .WithFont(theme.fontDisplay)));
 
     // Project actions live in the header; the status line sits before them.
-    const IRECT iconArea(header.R - 126.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
+    const IRECT iconArea(header.R - 156.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
     IRECT iconColumn = iconArea;
     const auto nextIcon = [&iconColumn]()
     {
@@ -155,6 +157,11 @@ GalahLab::GalahLab(const InstanceInfo& info)
       theme.text));
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
       nextIcon(), [this](IControl*) { LoadDocument(); }, galah::iplug::kIconRiFolderOpenLine,
+      iconText, theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(), [this](IControl*) { mThemeDirty = true; },
+      theme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::kIconRiSunLine
+                                                   : galah::iplug::kIconRiMoonLine,
       iconText, theme.text));
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
       nextIcon(),
@@ -331,6 +338,19 @@ void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
 void GalahLab::OnIdle()
 {
 #if IPLUG_EDITOR
+  if (mThemeDirty)
+  {
+    mThemeDirty = false;
+    galah::iplug::SetThemeMode(
+      mTheme, mTheme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::Theme::Mode::Light
+                                                            : galah::iplug::Theme::Mode::Dark);
+
+    if (IGraphics* pGraphics = GetUI())
+      LayoutUI(pGraphics);
+
+    return;
+  }
+
   if (mGraphDirty.exchange(false))
   {
 #if IPLUG_DSP
