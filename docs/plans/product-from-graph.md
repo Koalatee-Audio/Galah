@@ -17,20 +17,22 @@ Exactly one product for now, so the plan is proven end to end before it grows:
 - **What:** a boutique black-metal distortion pedal - cold, aggressive,
   treble-forward, tight low end - with a fancy enclosure look.
 - **Graph:** input -> drive (distortion node) -> low cut -> high cut ->
-  presence -> level -> output, plus a bypass path. Optional later: gate and
-  a cathedral-ish ambience.
+  presence -> level -> output, plus a bypass path. For testing it continues
+  into a clean NAM amp model and a cab IR so it plays like a full rig (the
+  repo's example `.nam`/`.wav` assets stand in until a clean model is
+  chosen). Optional later: gate and a cathedral-ish ambience.
 - **Exposed parameters:** Drive, Bias, Low, High, Presence, Level (the host
   parameter list), with a footswitch for bypass and an LED in the UI.
 - **UI:** a boutique skin from the Theme: six knobs, a footswitch, an LED,
   a product wordmark. The pedal-board view is not involved (it is deferred).
 - **Deliverable:** a `galahost` standalone app (VST3 when the wrapper is
-  ready) built from the product document, with presets that save and reload.
+  ready) built from the product document. No presets: it is a demo product.
 - **Acceptance:** the same document that designs it builds it, and playing
   through the app sounds the same as the lab.
 
-The rest of this plan describes the mechanism that product needs: P0-P5 plus
-the preset basics of P7. The designer polish (P6) and the logic blocks (P8)
-can wait until after it ships.
+The rest of this plan describes the mechanism that product needs: P0-P5.
+Presets (P7) are out of scope for the demo, and the designer polish (P6) and
+logic blocks (P8) can wait until after it ships.
 
 ## Goal
 

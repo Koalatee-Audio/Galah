@@ -412,9 +412,12 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - UI: the kit's knobs and toggles plus a footswitch and an LED (new
     `galahiplug` controls, each with a gallery row), in the light/dark Theme.
   - Packaging: `galahost` builds the standalone app (and VST3 once the
-    wrapper is ready) from the document; presets save and reload.
-  - Acceptance: play through it, save and reload a preset, and the same
-    document builds the app with no per-product graph code.
+    wrapper is ready) from the document. No preset system: it is a demo
+    product.
+  - Test rig: after the pedal, a clean NAM amp model and a cab IR so it plays
+    like a full rig (the repo's example `.nam`/`.wav` assets stand in until a
+    clean model is chosen).
+  - Acceptance: play through it, and the app sounds the same as the lab.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
