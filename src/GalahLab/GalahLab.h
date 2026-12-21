@@ -17,6 +17,7 @@
 
 namespace galah::iplug
 {
+class ConfirmModal;
 class GraphCanvasControl;
 }
 
@@ -58,6 +59,8 @@ private:
   void AddNode(const std::string& typeId);
   /** Resets the document to the default in -> gain -> out chain. */
   void NewDocument();
+  /** Removes a node and schedules the graph rebuild. */
+  void RemoveNode(std::uint64_t nodeId);
   void SaveDocument();
   void LoadDocument();
   /** Sends the current graph to the DSP module (split Wasm builds). */
@@ -78,7 +81,7 @@ private:
   galah::iplug::GraphCanvasControl* mCanvas = nullptr;
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
-  galah::iplug::ModalPopupControl* mConfirmNew = nullptr;
+  galah::iplug::ConfirmModal* mConfirm = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
   galah::GraphHandoff mHandoff;

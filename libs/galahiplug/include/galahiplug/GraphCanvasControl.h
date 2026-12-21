@@ -52,6 +52,9 @@ public:
   std::function<void(std::uint64_t, const std::string&, double)> OnParameterChanged;
   /** A node asked for a file: (node, state key, extension). */
   std::function<void(std::uint64_t, const std::string&, const std::string&)> OnRequestFile;
+  /** The node trash was clicked. When set, the owner confirms or otherwise
+   *  handles the removal; otherwise the node is removed immediately. */
+  std::function<void(std::uint64_t)> OnRequestRemoveNode;
 
   static constexpr float kNodeWidth = 190.f;
 
@@ -131,8 +134,6 @@ private:
   float mPanY = 0.f;
   // Node whose trash affordance is under the mouse (0 when none).
   std::uint64_t mHoverTrash = 0;
-  // Node armed for removal: the trash needs a second click.
-  std::uint64_t mPendingRemove = 0;
   // Wire (or boundary wire) whose delete button is under the mouse.
   int mHoverWire = -1;
   int mHoverBoundary = 0;

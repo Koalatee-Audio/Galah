@@ -696,6 +696,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
 
   mModalStack.Clear();
   mModal = nullptr;
+  mConfirm = nullptr;
   mMeter = nullptr;
 
   const galah::iplug::Theme& theme = mTheme;
@@ -744,7 +745,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   // Row heights are explicit per component; the text column wraps to fit.
   const float themeRowHeight = PaletteControl::PreferredHeight(theme) + 24.f;
   const float rowsHeight = themeRowHeight + 150.f + 180.f + 80.f + 80.f + 90.f + 90.f + 80.f +
-                           70.f + 130.f + 140.f + 120.f + 80.f + 80.f + 160.f + 90.f + 300.f;
+                           70.f + 130.f + 140.f + 120.f + 80.f + 80.f + 160.f + 90.f + 90.f +
+                           300.f;
   pViewport->SetContentHeight(rowsHeight);
 
   float y = 0.f;
@@ -1125,6 +1127,38 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       buttonRect);
   }
 
+  // Confirm modal.
+  {
+    const IRECT area = nextRow(
+      90.f, "galah::iplug::ConfirmModal",
+      "(bounds, panelBounds, theme); Show(title, body, confirmLabel, onConfirm). A reusable "
+      "confirmation on the shared modal stack with a danger-styled confirm and a cancel; one "
+      "instance is reused by swapping its text and callback.");
+    const IRECT buttonRect = area.GetFromTop(30.f).GetFromLeft(std::min(160.f, area.W()));
+    const IRECT captionRect(area.L, buttonRect.B + 8.f, area.R, buttonRect.B + 26.f);
+    auto* pCaption = new ITextControl(captionRect, "not confirmed yet",
+                                      IText(theme.textSmall, EAlign::Near, theme.dimText)
+                                        .WithFont(theme.fontBody));
+    pViewport->AddChild(pCaption, captionRect);
+    pViewport->AddChild(
+      new galah::iplug::ActionButtonControl(
+        buttonRect,
+        [this, pCaption](IControl*)
+        {
+          mConfirm->Show("Delete something?", "This example has nothing to delete.",
+                         "DELETE",
+                         [pCaption]()
+                         {
+                           pCaption->SetStr("confirmed");
+                           pCaption->SetDirty(false);
+                         });
+          mModalStack.Open(mConfirm);
+        },
+        "open confirm", theme, theme.panel,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
+      buttonRect);
+  }
+
   // Graph canvas over the demo document.
   {
     const IRECT area = nextRow(
@@ -1144,4 +1178,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   pGraphics->AttachControl(mModal);
   mModal->SetModalStack(&mModalStack);
   mModal->Hide(true);
+
+  mConfirm = new galah::iplug::ConfirmModal(bounds, panelBounds, theme);
+  pGraphics->AttachControl(mConfirm);
+  mConfirm->SetModalStack(&mModalStack);
+  mConfirm->Hide(true);
 }

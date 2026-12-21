@@ -5,6 +5,7 @@
 
 #include "galahiplug/Buttons.h"
 #include "galahiplug/ChromeControls.h"
+#include "galahiplug/ConfirmModal.h"
 #include "galahiplug/DialKnobControl.h"
 #include "galahiplug/DrawHelpers.h"
 #include "galahiplug/GainMeterControl.h"

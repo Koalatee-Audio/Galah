@@ -665,22 +665,9 @@ void GraphCanvasControl::Draw(IGraphics& g)
                  fileRow.GetReducedFromLeft(24.f));
     }
 
-    if (mPendingRemove == node.id)
-    {
-      // Armed: a second click removes the node.
-      g.FillRoundRect(mTheme.danger, trash.GetPadded(-2.f), 3.f);
-      IconButtonControl::DrawGlyph(g, trash,
-                                   IText(mTheme.textNormal, EAlign::Center,
-                                         mTheme.background)
-                                     .WithFont(kRemixIconFont),
-                                   kIconRiDeleteBinFill, false, mTheme.background);
-    }
-    else
-    {
-      IconButtonControl::DrawGlyph(
-        g, trash, IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
-        kIconRiDeleteBinLine, mHoverTrash == node.id, mTheme.danger.WithContrast(0.3f));
-    }
+    IconButtonControl::DrawGlyph(
+      g, trash, IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
+      kIconRiDeleteBinLine, mHoverTrash == node.id, mTheme.danger.WithContrast(0.3f));
   }
 
   // Boundary nodes on top.
@@ -749,10 +736,6 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   const float worldY = y - mRECT.T + mPanY;
   const Hit hit = HitTest(worldX, worldY);
 
-  // Any click that is not on the armed trash cancels a pending removal.
-  if (!hit.remove || hit.node != mPendingRemove)
-    mPendingRemove = 0;
-
   if (hit.wire >= 0)
   {
     if (mDocument.RemoveWire(hit.wire) && OnStructureChanged)
@@ -786,17 +769,9 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 
   if (hit.remove)
   {
-    // Two steps: the first click arms the trash, the second removes the node.
-    if (mPendingRemove != hit.node)
-    {
-      mPendingRemove = hit.node;
-      SetDirty(false);
-      return;
-    }
-
-    mPendingRemove = 0;
-
-    if (mDocument.RemoveNode(hit.node) && OnStructureChanged)
+    if (OnRequestRemoveNode)
+      OnRequestRemoveNode(hit.node);
+    else if (mDocument.RemoveNode(hit.node) && OnStructureChanged)
       OnStructureChanged();
 
     ClampPan();

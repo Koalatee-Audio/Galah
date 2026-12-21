@@ -20,6 +20,7 @@
 #include "IControls.h"
 
 #include "galah/ProcessorRegistry.h"
+#include "galahiplug/ConfirmModal.h"
 #include "galahiplug/Controls.h"
 #include "galahiplug/FileDialogPath.h"
 #include "galahiplug/GraphCanvasControl.h"
@@ -47,72 +48,6 @@ struct ParameterMessage
 {
   double value = 0.0;
   char path[96] = {};
-};
-
-/**
- * Small confirmation modal on the shared modal stack: a title, a body line and
- * a confirm/cancel pair.
- */
-class ConfirmModal final : public galah::iplug::ModalPopupControl
-{
-public:
-  ConfirmModal(const IRECT& bounds, const IRECT& panelBounds,
-               const galah::iplug::Theme& theme, const char* title, const char* body,
-               const char* confirmLabel, std::function<void()> onConfirm)
-  : ModalPopupControl(bounds, panelBounds, theme)
-  , mTheme(theme)
-  , mOnConfirm(std::move(onConfirm))
-  {
-    mTitle.Set(title);
-    mBody.Set(body);
-    mConfirmLabel.Set(confirmLabel);
-    SetIgnoreMouse(false);
-    SetAttachFunc(
-      [this](::iplug::igraphics::IContainerBase*, const ::iplug::igraphics::IRECT&)
-      {
-        const IText textStyle =
-          IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
-        const IRECT buttonRow(mPanelBounds.L + 18.f, mPanelBounds.B - 40.f,
-                              mPanelBounds.R - 18.f, mPanelBounds.B - 12.f);
-        const float width = 0.5f * (buttonRow.W() - 8.f);
-
-        AddChildControl(new galah::iplug::ActionButtonControl(
-          IRECT(buttonRow.L, buttonRow.T, buttonRow.L + width, buttonRow.B),
-          [this](::iplug::igraphics::IControl*)
-          {
-            if (mOnConfirm)
-              mOnConfirm();
-
-            Hide(true);
-          },
-          mConfirmLabel.Get(), mTheme, mTheme.danger, textStyle));
-        AddChildControl(new galah::iplug::ActionButtonControl(
-          IRECT(buttonRow.R - width, buttonRow.T, buttonRow.R, buttonRow.B),
-          [this](::iplug::igraphics::IControl*) { Hide(true); }, "cancel", mTheme, mTheme.panel,
-          textStyle));
-      });
-    SetEscapeAction([this]() { Hide(true); });
-  }
-
-  void Draw(::iplug::igraphics::IGraphics& g) override
-  {
-    DrawChrome(g);
-    g.DrawText(IText(mTheme.textLarge, EAlign::Center, mTheme.text).WithFont(mTheme.fontDisplay),
-               mTitle.Get(),
-               IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 18.f, mPanelBounds.R - 20.f,
-                     mPanelBounds.T + 46.f));
-    g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody),
-               mBody.Get(),
-               IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 50.f, mPanelBounds.R - 20.f,
-                     mPanelBounds.T + 74.f));
-  }
-
-private:
-  const galah::iplug::Theme& mTheme;
-  std::function<void()> mOnConfirm;
-  WDL_String mTitle;
-  WDL_String mBody;
-  WDL_String mConfirmLabel;
 };
 } // namespace
 
@@ -149,7 +84,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
       pGraphics->RemoveControls(1);
 
     mModalStack.Clear();
-    mConfirmNew = nullptr;
+    mConfirm = nullptr;
     mCanvas = nullptr;
 
     const galah::iplug::Theme& theme = galah::iplug::DefaultDarkTheme();
@@ -204,9 +139,15 @@ GalahLab::GalahLab(const InstanceInfo& info)
       [this](IControl*)
       {
         if (mDirty)
-          mModalStack.Open(mConfirmNew);
+        {
+          mConfirm->Show("Start a new project?", "The current graph has unsaved changes.",
+                         "DISCARD", [this]() { NewDocument(); });
+          mModalStack.Open(mConfirm);
+        }
         else
+        {
           NewDocument();
+        }
       },
       galah::iplug::kIconRiFileAddLine, iconText, theme.text));
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
@@ -251,6 +192,12 @@ GalahLab::GalahLab(const InstanceInfo& info)
     canvasControl->OnRequestFile =
       [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
     { RequestFileForNode(nodeId, stateKey, extension); };
+    canvasControl->OnRequestRemoveNode = [this](std::uint64_t nodeId)
+    {
+      mConfirm->Show("Remove node?", "The node and its connections are removed.", "DELETE",
+                     [this, nodeId]() { RemoveNode(nodeId); });
+      mModalStack.Open(mConfirm);
+    };
     pGraphics->AttachControl(canvasControl, kCanvasTag);
     mCanvas = canvasControl;
 
@@ -281,12 +228,10 @@ GalahLab::GalahLab(const InstanceInfo& info)
     // Attached last so it draws above everything else.
     const IRECT panelBounds(bounds.MW() - 220.f, bounds.MH() - 90.f, bounds.MW() + 220.f,
                             bounds.MH() + 90.f);
-    mConfirmNew = new ConfirmModal(bounds, panelBounds, theme, "Start a new project?",
-                                   "The current graph has unsaved changes.", "discard",
-                                   [this]() { NewDocument(); });
-    pGraphics->AttachControl(mConfirmNew);
-    mConfirmNew->SetModalStack(&mModalStack);
-    mConfirmNew->Hide(true);
+    mConfirm = new galah::iplug::ConfirmModal(bounds, panelBounds, theme);
+    pGraphics->AttachControl(mConfirm);
+    mConfirm->SetModalStack(&mModalStack);
+    mConfirm->Hide(true);
   };
 #endif
 }
@@ -504,6 +449,17 @@ void GalahLab::NewDocument()
   RebuildGraph(false);
   RefreshCanvas();
   mStatus = "new project";
+  RefreshStatus();
+}
+
+void GalahLab::RemoveNode(std::uint64_t nodeId)
+{
+  if (!mDocument.RemoveNode(nodeId))
+    return;
+
+  mDirty = true;
+  mGraphDirty = true;
+  RefreshCanvas();
   RefreshStatus();
 }
 
