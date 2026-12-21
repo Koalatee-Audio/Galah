@@ -398,10 +398,23 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `SetDisabled(true)` blocks input (buttons already did; text entry, slider
     and list now do too) and dims the drawing through iPlug's disabled blend.
     The gallery has a Disabled state row with enabled/disabled twins.
-- [ ] **G11 - Pedal library and product wrapper.** (Was G10, G9, and G7
-  before that.) `galahost` plus the first generated product. The
-  lab-file-to-product design (exposed parameters, UI spec, packaging) is in
-  `docs/plans/product-from-graph.md`.
+- [ ] **G11 - The first product.** (Was G10, G9, and G7 before that.)
+  Build one complete product instead of a pedal library: a boutique
+  black-metal distortion pedal, packaged by `galahost`. It proves the
+  lab-file-to-product design in `docs/plans/product-from-graph.md`; the wider
+  pedal library comes once one product ships.
+  - Working name "Frostbite" (brand, look and final name are open).
+  - DSP: a cold, high-gain distortion - drive into a waveshaper with bias, a
+    tight low cut, a biting high cut and a presence band, then level. `galah`
+    gains a distortion node; the filters and gains already exist.
+  - Product document: the graph, a handful of exposed parameters (Drive,
+    Bias, Low, High, Presence, Level) and a UI spec with a boutique skin.
+  - UI: the kit's knobs and toggles plus a footswitch and an LED (new
+    `galahiplug` controls, each with a gallery row), in the light/dark Theme.
+  - Packaging: `galahost` builds the standalone app (and VST3 once the
+    wrapper is ready) from the document; presets save and reload.
+  - Acceptance: play through it, save and reload a preset, and the same
+    document builds the app with no per-product graph code.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 

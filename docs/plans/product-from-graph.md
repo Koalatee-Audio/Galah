@@ -1,12 +1,36 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** draft, not started.
+**Status:** draft, not started. Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
 side; `galah` graph/state and `galahiplug` controls for the runtime side.
 **Basis:** discussion on 2026-12-20 about turning a designed graph into a
-product, and the `galahost` idea in `docs/plans/galah-platform.md`.
+product, and the `galahost` idea in `docs/plans/galah-platform.md`. On
+2026-12-21 the scope was cut from a pedal library to a single product: a
+boutique black-metal distortion pedal.
 **Rules:** root `AGENTS.md`.
+
+## First product (G11)
+
+Exactly one product for now, so the plan is proven end to end before it grows:
+
+- **What:** a boutique black-metal distortion pedal - cold, aggressive,
+  treble-forward, tight low end - with a fancy enclosure look.
+- **Graph:** input -> drive (distortion node) -> low cut -> high cut ->
+  presence -> level -> output, plus a bypass path. Optional later: gate and
+  a cathedral-ish ambience.
+- **Exposed parameters:** Drive, Bias, Low, High, Presence, Level (the host
+  parameter list), with a footswitch for bypass and an LED in the UI.
+- **UI:** a boutique skin from the Theme: six knobs, a footswitch, an LED,
+  a product wordmark. The pedal-board view is not involved (it is deferred).
+- **Deliverable:** a `galahost` standalone app (VST3 when the wrapper is
+  ready) built from the product document, with presets that save and reload.
+- **Acceptance:** the same document that designs it builds it, and playing
+  through the app sounds the same as the lab.
+
+The rest of this plan describes the mechanism that product needs: P0-P5 plus
+the preset basics of P7. The designer polish (P6) and the logic blocks (P8)
+can wait until after it ships.
 
 ## Goal
 
