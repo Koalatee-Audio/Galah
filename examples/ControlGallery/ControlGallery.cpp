@@ -962,6 +962,56 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     }
   }
 
+  // Disabled state.
+  {
+    const IRECT area = nextRow(
+      130.f, "Disabled state",
+      "SetDisabled(true) on any clickable control blocks its input and dims its drawing through "
+      "iPlug's disabled blend; the bounds stay the same so the layout does not move.");
+    const IText buttonText =
+      IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody);
+    const IText iconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
+                             .WithFont(galah::iplug::kRemixIconFont);
+
+    IRECT row = area.GetFromTop(32.f);
+    const IRECT actionRect = row.GetFromLeft(130.f);
+    row = row.GetReducedFromLeft(138.f);
+    const IRECT actionOffRect = row.GetFromLeft(130.f);
+    row = row.GetReducedFromLeft(138.f);
+    const IRECT flagOffRect = row.GetFromLeft(130.f);
+    row = row.GetReducedFromLeft(138.f);
+    const IRECT iconOffRect = row.GetFromLeft(28.f);
+
+    pViewport->AddChild(
+      new galah::iplug::ActionButtonControl(actionRect, [](IControl*) {}, "enabled", theme,
+                                           theme.accent, buttonText),
+      actionRect);
+    auto* pActionOff = new galah::iplug::ActionButtonControl(
+      actionOffRect, [](IControl*) {}, "disabled", theme, theme.accent, buttonText);
+    pActionOff->SetDisabled(true);
+    pViewport->AddChild(pActionOff, actionOffRect);
+    auto* pFlagOff = new galah::iplug::FlagButtonControl(
+      flagOffRect, kNoParameter, "flag", theme, theme.accent, theme.panel, buttonText);
+    pFlagOff->SetDisabled(true);
+    pViewport->AddChild(pFlagOff, flagOffRect);
+    auto* pIconOff = new galah::iplug::IconButtonControl(
+      iconOffRect, [](IControl*) {}, galah::iplug::kIconRiSettings3Line, iconText, theme.text);
+    pIconOff->SetDisabled(true);
+    pViewport->AddChild(pIconOff, iconOffRect);
+
+    IRECT row2 = IRECT(area.L, area.T + 44.f, area.R, area.T + 74.f);
+    const IRECT sliderOffRect = row2.GetFromLeft(240.f);
+    row2 = row2.GetReducedFromLeft(248.f);
+    const IRECT entryOffRect = row2.GetFromLeft(240.f);
+
+    auto* pSliderOff = new galah::iplug::SliderControl(sliderOffRect, kKnobGain, "Gain", theme);
+    pSliderOff->SetDisabled(true);
+    pViewport->AddChild(pSliderOff, sliderOffRect);
+    auto* pEntryOff = new galah::iplug::TextEntryControl(entryOffRect, "", theme, "disabled");
+    pEntryOff->SetDisabled(true);
+    pViewport->AddChild(pEntryOff, entryOffRect);
+  }
+
   // Icon fonts.
   {
     const IRECT area = nextRow(

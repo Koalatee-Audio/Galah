@@ -393,6 +393,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     (keeping the old one painted the previous mode's color around the
     chrome); parameter field value boxes are inset inside their rows; and the
     modes swap their accent so text always contrasts with accent fills.
+  - **2026-12-21:** Clickable kit controls gained a disabled state:
+    `SetDisabled(true)` blocks input (buttons already did; text entry, slider
+    and list now do too) and dims the drawing through iPlug's disabled blend.
+    The gallery has a Disabled state row with enabled/disabled twins.
 - [ ] **G11 - Pedal library and product wrapper.** (Was G10, G9, and G7
   before that.) `galahost` plus the first generated product. The
   lab-file-to-product design (exposed parameters, UI spec, packaging) is in

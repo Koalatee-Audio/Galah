@@ -22,6 +22,7 @@ public:
 
   void Draw(::iplug::igraphics::IGraphics& g) override
   {
+    const ::iplug::igraphics::IBlend* pBlend = IsDisabled() ? &mBlend : nullptr;
     const ::iplug::IParam* pParam = GetParam(0);
     const double normalized =
       pParam != nullptr ? pParam->ToNormalized(pParam->Value()) : GetValue();
@@ -30,7 +31,7 @@ public:
     g.DrawText(::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Near,
                                         mTheme.text)
                  .WithFont(mTheme.fontBody),
-               mLabel.Get(), textRow);
+               mLabel.Get(), textRow, pBlend);
 
     if (pParam != nullptr)
     {
@@ -39,25 +40,25 @@ public:
       g.DrawText(::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Far,
                                           mTheme.dimText)
                    .WithFont(mTheme.fontBody),
-                 display.Get(), textRow);
+                 display.Get(), textRow, pBlend);
     }
 
     const ::iplug::igraphics::IRECT track = TrackRect();
-    g.FillRoundRect(mTheme.panelBorder, track, 2.f);
+    g.FillRoundRect(mTheme.panelBorder, track, 2.f, pBlend);
 
     const float filled = track.W() * static_cast<float>(std::clamp(normalized, 0.0, 1.0));
 
     if (filled > 0.f)
       g.FillRoundRect(mTheme.accent,
                       ::iplug::igraphics::IRECT(track.L, track.T, track.L + filled, track.B),
-                      2.f);
+                      2.f, pBlend);
 
-    g.FillRoundRect(mTheme.text, ThumbRect(normalized), 2.f);
+    g.FillRoundRect(mTheme.text, ThumbRect(normalized), 2.f, pBlend);
   }
 
   void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
   {
-    if (mod.L)
+    if (mod.L && !IsDisabled())
       SetFromMouse(x);
 
     SetDirty(false);
@@ -65,7 +66,7 @@ public:
 
   void OnMouseDrag(float x, float y, float, float, const ::iplug::igraphics::IMouseMod& mod) override
   {
-    if (mod.L)
+    if (mod.L && !IsDisabled())
       SetFromMouse(x);
 
     SetDirty(false);

@@ -36,9 +36,10 @@ public:
   static void DrawGlyph(::iplug::igraphics::IGraphics& g,
                         const ::iplug::igraphics::IRECT& bounds,
                         const ::iplug::igraphics::IText& text, const char* icon,
-                        bool mouseOver, const ::iplug::igraphics::IColor& hoverColor)
+                        bool mouseOver, const ::iplug::igraphics::IColor& hoverColor,
+                        const ::iplug::igraphics::IBlend* pBlend = nullptr)
   {
-    g.DrawText(mouseOver ? text.WithFGColor(hoverColor) : text, icon, bounds);
+    g.DrawText(mouseOver ? text.WithFGColor(hoverColor) : text, icon, bounds, pBlend);
   }
 
   void SetIcon(const char* icon)
@@ -49,7 +50,9 @@ public:
 
   void Draw(::iplug::igraphics::IGraphics& g) override
   {
-    DrawGlyph(g, mRECT, mText, mIcon.Get(), GetMouseIsOver(), mHoverColor);
+    // A disabled button keeps its place but dims to the disabled blend.
+    DrawGlyph(g, mRECT, mText, mIcon.Get(), GetMouseIsOver() && !IsDisabled(), mHoverColor,
+              IsDisabled() ? &mBlend : nullptr);
   }
 
   void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override

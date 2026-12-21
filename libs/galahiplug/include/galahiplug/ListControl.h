@@ -63,6 +63,7 @@ public:
 
   void Draw(::iplug::igraphics::IGraphics& g) override
   {
+    const ::iplug::igraphics::IBlend* pBlend = IsDisabled() ? &mBlend : nullptr;
     g.FillRoundRect(mTheme.background, mRECT, 4.f);
 
     for (const Row& row : mRows)
@@ -80,11 +81,12 @@ public:
                      .WithFont(mTheme.fontBody),
                    row.label.c_str(),
                    ::iplug::igraphics::IRECT(bounds.L + 10.f, bounds.T, bounds.R - 10.f,
-                                             bounds.B));
+                                             bounds.B),
+                   pBlend);
       }
       else
       {
-        if (row.id == mHoverId)
+        if (!IsDisabled() && row.id == mHoverId)
           g.FillRect(mTheme.header, bounds);
 
         g.DrawText(::iplug::igraphics::IText(mTheme.textSmall,
@@ -92,7 +94,8 @@ public:
                      .WithFont(mTheme.fontBody),
                    row.label.c_str(),
                    ::iplug::igraphics::IRECT(bounds.L + 18.f, bounds.T, bounds.R - 10.f,
-                                             bounds.B));
+                                             bounds.B),
+                   pBlend);
       }
     }
 
@@ -104,7 +107,7 @@ public:
 
   void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
   {
-    if (!mod.L)
+    if (!mod.L || IsDisabled())
       return;
 
     const ::iplug::igraphics::IRECT track = TrackRect();
@@ -143,6 +146,9 @@ public:
 
   void OnMouseWheel(float, float, const ::iplug::igraphics::IMouseMod&, float d) override
   {
+    if (IsDisabled())
+      return;
+
     mScrollY = std::clamp(mScrollY - d * 40.f, 0.f, MaxScroll());
     SetDirty(false);
   }
@@ -153,12 +159,15 @@ public:
 
     std::string hover;
 
-    for (const Row& row : mRows)
+    if (!IsDisabled())
     {
-      if (!row.header && RowBounds(row).Contains(x, y))
+      for (const Row& row : mRows)
       {
-        hover = row.id;
-        break;
+        if (!row.header && RowBounds(row).Contains(x, y))
+        {
+          hover = row.id;
+          break;
+        }
       }
     }
 

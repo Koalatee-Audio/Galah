@@ -39,8 +39,10 @@ public:
 
   void Draw(::iplug::igraphics::IGraphics& g) override
   {
-    g.FillRoundRect(mTheme.background, mRECT, 3.f);
-    g.DrawRoundRect(mTheme.panelBorder, FramedButtonRect(mRECT), 3.f, nullptr, 1.f);
+    const ::iplug::igraphics::IBlend* pBlend = IsDisabled() ? &mBlend : nullptr;
+
+    g.FillRoundRect(mTheme.background, mRECT, 3.f, pBlend);
+    g.DrawRoundRect(mTheme.panelBorder, FramedButtonRect(mRECT), 3.f, pBlend, 1.f);
 
     const ::iplug::igraphics::IRECT textBounds = InsetTextEntryRect(
       mRECT, mTheme.padding, 0.f);
@@ -48,12 +50,12 @@ public:
     g.DrawText(::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Near,
                                         empty ? mTheme.dimText : mTheme.text)
                  .WithFont(mTheme.fontBody),
-               empty ? mPlaceholder.Get() : mText.Get(), textBounds);
+               empty ? mPlaceholder.Get() : mText.Get(), textBounds, pBlend);
   }
 
   void OnMouseDown(float, float, const ::iplug::igraphics::IMouseMod& mod) override
   {
-    if (!mod.L)
+    if (!mod.L || IsDisabled())
       return;
 
     // Same entry styling as ParameterField: the theme's field colors, not
