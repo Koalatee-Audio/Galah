@@ -31,7 +31,7 @@ float ParameterField::Height() const
 
 IRECT ParameterField::ValueBounds(const IRECT& bounds) const
 {
-  return bounds.GetFromRight(std::min(92.f, bounds.W() * 0.6f)).GetPadded(0.f, 3.f, 0.f, 3.f);
+  return bounds.GetFromRight(std::min(92.f, bounds.W() * 0.6f)).GetPadded(0.f, -3.f, 0.f, -3.f);
 }
 
 std::string ParameterField::Format() const

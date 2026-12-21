@@ -701,11 +701,13 @@ void ControlGallery::OnIdle()
 void ControlGallery::Layout(IGraphics* pGraphics)
 {
   // Layout re-runs on every resize: keep the resizer from the first call and
-  // rebuild everything above it.
+  // rebuild everything else. The resizer is not in the control list, so remove
+  // all controls - control 0 is the panel background, which must be recreated
+  // with the current theme.
   if (pGraphics->NControls() == 0)
     pGraphics->AttachCornerResizer(EUIResizerMode::Size, true);
   else
-    pGraphics->RemoveControls(1);
+    pGraphics->RemoveControls(0);
 
   mModalStack.Clear();
   mModal = nullptr;

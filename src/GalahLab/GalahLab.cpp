@@ -82,7 +82,9 @@ GalahLab::GalahLab(const InstanceInfo& info)
     if (pGraphics->NControls() == 0)
       pGraphics->AttachCornerResizer(EUIResizerMode::Size, true);
     else
-      pGraphics->RemoveControls(1);
+      // Keep nothing: the first control is the panel background, and keeping
+      // it would leave the old theme color painting over the new one.
+      pGraphics->RemoveControls(0);
 
     mModalStack.Clear();
     mConfirm = nullptr;

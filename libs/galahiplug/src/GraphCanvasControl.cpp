@@ -129,7 +129,7 @@ IRECT GraphCanvasControl::ParameterValueBounds(std::uint64_t id, int row) const
   const IRECT bounds = ParameterRowBounds(id, row);
   const ::galah::iplug::ParameterField* field = FindField(id, row);
   return field != nullptr ? field->ValueBounds(bounds)
-                          : bounds.GetFromRight(92.f).GetPadded(0.f, 3.f, 0.f, 3.f);
+                          : bounds.GetFromRight(92.f).GetPadded(0.f, -3.f, 0.f, -3.f);
 }
 
 void GraphCanvasControl::RebuildFields()

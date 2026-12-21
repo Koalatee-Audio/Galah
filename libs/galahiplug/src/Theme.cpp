@@ -13,7 +13,8 @@ const Theme& DefaultDarkTheme()
     value.header = ::iplug::igraphics::IColor(255, 26, 29, 35);
     value.text = ::iplug::igraphics::IColor(255, 236, 238, 242);
     value.dimText = ::iplug::igraphics::IColor(255, 178, 186, 198);
-    value.accent = ::iplug::igraphics::IColor(255, 112, 152, 208);
+    // Dark fill here so light text reads on it; light mode uses the reverse.
+    value.accent = ::iplug::igraphics::IColor(255, 52, 96, 160);
     value.danger = ::iplug::igraphics::IColor(255, 186, 66, 66);
     return value;
   }();
@@ -32,7 +33,8 @@ const Theme& DefaultLightTheme()
     value.header = ::iplug::igraphics::IColor(255, 222, 226, 232);
     value.text = ::iplug::igraphics::IColor(255, 20, 22, 26);
     value.dimText = ::iplug::igraphics::IColor(255, 90, 96, 106);
-    value.accent = ::iplug::igraphics::IColor(255, 52, 96, 160);
+    // Light fill here so dark text reads on it (the mirror of dark mode).
+    value.accent = ::iplug::igraphics::IColor(255, 112, 152, 208);
     value.danger = ::iplug::igraphics::IColor(255, 180, 60, 60);
     return value;
   }();

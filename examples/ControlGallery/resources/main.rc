@@ -55,7 +55,6 @@ END
 IDD_DIALOG_MAIN DIALOG 0, 0, 300, 300
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_MINIMIZEBOX | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "ControlGallery"
-MENU IDR_MENU1
 FONT 8, "MS Sans Serif"
 BEGIN
 END
@@ -63,27 +62,9 @@ END
 /////////////////////////////////////////////////////////////////////////////
 // Menu
 
-IDR_MENU1 MENU
-BEGIN
-    POPUP "&File"
-    BEGIN
-        MENUITEM "&Preferences...\tCtrl+,",     ID_PREFERENCES
-        MENUITEM "&Quit",                       ID_QUIT
-    END
-    POPUP "&Debug"
-    BEGIN
-        MENUITEM "&Live Edit Mode\tCtrl+E",     ID_LIVE_EDIT
-        MENUITEM "&Show Control Bounds\tCtrl+B", ID_SHOW_BOUNDS
-        MENUITEM "&Show Drawn Area\tCtrl+D",    ID_SHOW_DRAWN
-        MENUITEM "&Show FPS\tCtrl+F",           ID_SHOW_FPS
-        MENUITEM SEPARATOR
-        MENUITEM "&Save Screenshot\tCtrl+Shift+S", ID_SCREENSHOT
-    END
-    POPUP "&Help"
-    BEGIN
-        MENUITEM "&About",                      ID_ABOUT
-    END
-END
+// No menu bar: nothing here sends audio through a host, so there is no
+// preferences dialog to open. The accelerator table stays for the debug
+// shortcuts.
 
 /////////////////////////////////////////////////////////////////////////////
 // Accelerator
