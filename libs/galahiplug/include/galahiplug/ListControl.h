@@ -25,8 +25,9 @@ struct ListItem
 /**
  * Grouped, vertically scrollable list. Rows are flat text lines - the panel is
  * the only chrome, so it reads as a list rather than a stack of buttons - with
- * group headers, a hover highlight and wheel scrolling. One control draws and
- * hit-tests every row, so filtering never adds or removes child controls.
+ * group headers, a hover highlight, wheel scrolling and a scrollbar when the
+ * content overflows. One control draws and hit-tests every row, so filtering
+ * never adds or removes child controls.
  */
 class ListControl final : public ::iplug::igraphics::IControl
 {
@@ -63,7 +64,6 @@ public:
   void Draw(::iplug::igraphics::IGraphics& g) override
   {
     g.FillRoundRect(mTheme.background, mRECT, 4.f);
-    g.DrawRoundRect(mTheme.panelBorder, mRECT, 4.f, nullptr, 1.f);
 
     for (const Row& row : mRows)
     {
@@ -95,12 +95,28 @@ public:
                                              bounds.B));
       }
     }
+
+    DrawScrollbar(g);
+    // Border last: a partially scrolled row may reach the edge, and the frame
+    // stays on top of it.
+    g.DrawRoundRect(mTheme.panelBorder, mRECT, 4.f, nullptr, 1.f);
   }
 
   void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
   {
     if (!mod.L)
       return;
+
+    const ::iplug::igraphics::IRECT track = TrackRect();
+    const ::iplug::igraphics::IRECT thumb = ThumbRect();
+
+    if (!thumb.Empty() && track.Contains(x, y))
+    {
+      mDragOffset = thumb.Contains(x, y) ? y - thumb.T : 0.5f * thumb.H();
+      mDragging = true;
+      ScrollToThumb(y - mDragOffset);
+      return;
+    }
 
     for (const Row& row : mRows)
     {
@@ -114,10 +130,20 @@ public:
     }
   }
 
+  void OnMouseDrag(float, float y, float, float, const ::iplug::igraphics::IMouseMod&) override
+  {
+    if (mDragging)
+      ScrollToThumb(y - mDragOffset);
+  }
+
+  void OnMouseUp(float, float, const ::iplug::igraphics::IMouseMod&) override
+  {
+    mDragging = false;
+  }
+
   void OnMouseWheel(float, float, const ::iplug::igraphics::IMouseMod&, float d) override
   {
-    const float maxScroll = std::max(0.f, mContentHeight - mRECT.H() + 8.f);
-    mScrollY = std::clamp(mScrollY - d * 40.f, 0.f, maxScroll);
+    mScrollY = std::clamp(mScrollY - d * 40.f, 0.f, MaxScroll());
     SetDirty(false);
   }
 
@@ -176,6 +202,47 @@ private:
     return row.bounds.GetTranslated(mRECT.L, mRECT.T - mScrollY);
   }
 
+  float MaxScroll() const { return std::max(0.f, mContentHeight - mRECT.H() + 8.f); }
+
+  ::iplug::igraphics::IRECT TrackRect() const
+  {
+    return ::iplug::igraphics::IRECT(mRECT.R - 9.f, mRECT.T + 4.f, mRECT.R - 3.f, mRECT.B - 4.f);
+  }
+
+  ::iplug::igraphics::IRECT ThumbRect() const
+  {
+    const ::iplug::igraphics::IRECT track = TrackRect();
+    const float maxScroll = MaxScroll();
+
+    if (maxScroll <= 0.f || mContentHeight <= 0.f)
+      return ::iplug::igraphics::IRECT();
+
+    const float thumbHeight = std::max(24.f, track.H() * mRECT.H() / mContentHeight);
+    const float position = (track.H() - thumbHeight) * (mScrollY / maxScroll);
+    return ::iplug::igraphics::IRECT(track.L, track.T + position, track.R,
+                                     track.T + position + thumbHeight);
+  }
+
+  void ScrollToThumb(float thumbTop)
+  {
+    const ::iplug::igraphics::IRECT track = TrackRect();
+    const float thumbHeight = ThumbRect().H();
+    const float span = std::max(1.f, track.H() - thumbHeight);
+    mScrollY = std::clamp((thumbTop - track.T) / span, 0.f, 1.f) * MaxScroll();
+    SetDirty(false);
+  }
+
+  void DrawScrollbar(::iplug::igraphics::IGraphics& g) const
+  {
+    const ::iplug::igraphics::IRECT thumb = ThumbRect();
+
+    if (thumb.Empty())
+      return;
+
+    g.FillRoundRect(mTheme.panel, TrackRect(), 3.f);
+    g.FillRoundRect(mTheme.dimText, thumb, 3.f);
+  }
+
   void Rebuild()
   {
     mRows.clear();
@@ -197,7 +264,8 @@ private:
 
         group = item.group;
         mRows.push_back({group, group,
-                         ::iplug::igraphics::IRECT(0.f, y, mRECT.W(), y + kHeaderHeight), true});
+                         ::iplug::igraphics::IRECT(0.f, y, mRECT.W() - 6.f, y + kHeaderHeight),
+                         true});
         y += kHeaderHeight;
       }
       else if (item.group.empty())
@@ -205,9 +273,9 @@ private:
         group.clear();
       }
 
-      mRows.push_back(
-        {item.id, item.label, ::iplug::igraphics::IRECT(4.f, y, mRECT.W() - 4.f, y + kRowHeight),
-         false});
+      mRows.push_back({item.id, item.label,
+                       ::iplug::igraphics::IRECT(4.f, y, mRECT.W() - 12.f, y + kRowHeight),
+                       false});
       y += kRowHeight;
     }
 
@@ -224,5 +292,7 @@ private:
   std::string mHoverId;
   float mScrollY = 0.f;
   float mContentHeight = 0.f;
+  float mDragOffset = 0.f;
+  bool mDragging = false;
 };
 } // namespace galah::iplug
