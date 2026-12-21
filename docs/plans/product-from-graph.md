@@ -132,6 +132,12 @@ Loading keeps the document on failure and reports why (the current
 every UI binding resolves in the graph, and flags stale entries instead of
 dropping them silently.
 
+The file is one document, but the model is split by library: `galah` owns the
+headless `ProductDescriptor` (graph, exposed parameters, macros, calculations
+and product metadata) with its codec and validation; `galahiplug` owns the
+editor half (node positions and the UI spec). The app joins both when it reads
+or writes the file.
+
 ### Exposed parameters
 
 - The lab lists the graph's flattened parameters (already available from a
@@ -318,15 +324,20 @@ product proves it needs the CPU or the topology difference.
   `config.h` is the alternative if plugin metadata must be compile-time.
 - How far the UI designer goes: form-based spec (v1) versus a full WYSIWYG
   with skins.
-- Whether the product document model belongs in `galahiplug` (next to
-  `GraphDocument`) or in `galah` (headless, easier to test) with only the UI
-  spec in `galahiplug`.
 - How host automation values map onto graph parameters with skew and
   narrowed ranges, and how macros appear to the host (one param, targets
   hidden).
 - Asset pipeline for skins (fonts, images) and how they are referenced.
 - Where the product descriptor is stored for a distributed plugin: embedded
   resource versus a file in the bundle.
+
+## Resolved questions
+
+- **Product document placement:** split by library, one document file. `galah`
+  owns the headless `ProductDescriptor` (graph, exposed parameters, macros,
+  calculations, product metadata) with its codec and validation;
+  `galahiplug` owns the editor half (node positions and the UI spec). The app
+  joins both when it reads or writes the file.
 
 ## Risks
 
