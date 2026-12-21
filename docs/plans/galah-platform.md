@@ -427,12 +427,12 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
 ## Open questions
 
-- Does `galahiplug` stay a second target in this repository or become its own
-  repository once it has a second consumer? (Current default: same repo.)
 - Sample-accurate automation or per-block parameter updates only?
 
 ## Resolved questions
 
+- `galahiplug` stays in this repository: this is the "tools to build a
+  plugin/app on the Galah library" repository, not a library-per-repo split.
 - `Processor` is the public name (`Transform` was only a short form).
 - Host parameter surface: iPlug2 parameter counts are runtime ints, so a
   product registers a curated list of exposed parameters and maps them onto the
