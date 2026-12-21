@@ -370,12 +370,13 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     renamed for their units. Both share one ring-buffer base.
   - [x] **File-backed nodes:** a full-width, ellipsized file row in the node
     body instead of the cramped footer.
-- [ ] **G10 - Light theme.** Make `DefaultLightTheme()` a real product theme
+- [x] **G10 - Light theme.** Make `DefaultLightTheme()` a real product theme
   and let it be toggled live: an icon button in the header of GalahLab and the
   control gallery switches between dark and light.
-  - Audit every `galahiplug` control against the light palette: text and
+  - [x] Audit every `galahiplug` control against the light palette: text and
     border contrast, meter zones, canvas wires and node chrome, modal
-    backdrop, popup menu, text entry and the pedal-board colors later.
+    backdrop, popup menu and text entry all pass. The pedal-board colors move
+    with the pedal-board rework in G11.
   - Each app owns its `Theme` as a value and re-runs its layout on toggle, so
     no control keeps a stale theme reference.
   - The toggle icon reflects the active mode (a sun/moon glyph from Remix
