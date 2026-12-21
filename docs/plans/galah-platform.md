@@ -403,7 +403,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   black-metal distortion pedal, packaged by `galahost`. It proves the
   lab-file-to-product design in `docs/plans/product-from-graph.md`; the wider
   pedal library comes once one product ships.
-  - Working name "Frostbite" (brand, look and final name are open).
+  - Named "Bin Chicken" (the ibis), with a boutique black-metal look.
   - DSP: a cold, high-gain distortion - drive into a waveshaper with bias, a
     tight low cut, a biting high cut and a presence band, then level. `galah`
     gains a distortion node; the filters and gains already exist.

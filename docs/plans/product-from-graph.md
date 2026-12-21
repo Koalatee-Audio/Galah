@@ -14,8 +14,9 @@ boutique black-metal distortion pedal.
 
 Exactly one product for now, so the plan is proven end to end before it grows:
 
-- **What:** a boutique black-metal distortion pedal - cold, aggressive,
-  treble-forward, tight low end - with a fancy enclosure look.
+- **What:** "Bin Chicken", a boutique black-metal distortion pedal - cold,
+  aggressive, treble-forward, tight low end - with a fancy enclosure look
+  (the ibis gets its revenge).
 - **Graph:** input -> drive (distortion node) -> low cut -> high cut ->
   presence -> level -> output, plus a bypass path. The product graph is the
   pedal alone. To audition it, the lab test setup continues from it into a
