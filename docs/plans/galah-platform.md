@@ -427,10 +427,12 @@ Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
 ## Open questions
 
-- Sample-accurate automation or per-block parameter updates only?
+None right now.
 
 ## Resolved questions
 
+- Parameter updates stay per-block for v1; sample-accurate automation is on the
+  backlog (`docs/plans/backlog.md`).
 - `galahiplug` stays in this repository: this is the "tools to build a
   plugin/app on the Galah library" repository, not a library-per-repo split.
 - `Processor` is the public name (`Transform` was only a short form).
