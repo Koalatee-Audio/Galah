@@ -762,6 +762,11 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   if (hit.node == 0)
   {
     mDrag = Drag::Pan;
+    // Absolute pan tracking: the drag branches below use these instead of the
+    // event deltas.
+    mDragOrigin = {mPanX, mPanY};
+    mGrabX = x;
+    mGrabY = y;
     mDocument.Select(0);
     SetDirty(false);
     return;
@@ -837,7 +842,7 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   SetDirty(false);
 }
 
-void GraphCanvasControl::OnMouseDrag(float x, float y, float dX, float dY,
+void GraphCanvasControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
                                      const IMouseMod& /*mod*/)
 {
   const float worldX = x - mRECT.L + mPanX;
@@ -858,8 +863,10 @@ void GraphCanvasControl::OnMouseDrag(float x, float y, float dX, float dY,
   }
   else if (mDrag == Drag::Pan)
   {
-    mPanX -= dX;
-    mPanY -= dY;
+    // Absolute, not the event deltas: a wheel message leaves iPlug's last
+    // cursor position in screen coordinates, which corrupts the next delta.
+    mPanX = mDragOrigin.x - (x - mGrabX);
+    mPanY = mDragOrigin.y - (y - mGrabY);
     ClampPan();
     SetDirty(false);
   }
