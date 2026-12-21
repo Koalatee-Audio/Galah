@@ -55,6 +55,9 @@ public:
 
   static constexpr float kNodeWidth = 190.f;
 
+  /** Document position that centers a node of the given size in the view. */
+  GraphDocument::Position CenterPosition(float width, float height) const;
+
 private:
   struct Hit
   {

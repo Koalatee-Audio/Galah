@@ -180,6 +180,11 @@ public:
 
   void OnMouseWheel(float, float, const ::iplug::igraphics::IMouseMod&, float d) override
   {
+    // Do not scroll while another control is being dragged: the grabbed
+    // control would move under the mouse.
+    if (GetUI() != nullptr && GetUI()->ControlIsCaptured())
+      return;
+
     ScrollBy(-d * 60.f);
   }
 
@@ -738,8 +743,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
 
   // Row heights are explicit per component; the text column wraps to fit.
   const float themeRowHeight = PaletteControl::PreferredHeight(theme) + 24.f;
-  const float rowsHeight = themeRowHeight + 150.f + 180.f + 90.f + 90.f + 90.f + 70.f + 130.f +
-                           140.f + 120.f + 80.f + 80.f + 160.f + 90.f + 300.f;
+  const float rowsHeight = themeRowHeight + 150.f + 180.f + 80.f + 80.f + 90.f + 90.f + 80.f +
+                           70.f + 130.f + 140.f + 120.f + 80.f + 80.f + 160.f + 90.f + 300.f;
   pViewport->SetContentHeight(rowsHeight);
 
   float y = 0.f;
@@ -831,6 +836,39 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     pViewport->AddChild(new FieldInspectorControl(area, theme, std::move(descs)), area);
   }
 
+  // Text entry.
+  {
+    const IRECT area = nextRow(
+      80.f, "galah::iplug::TextEntryControl",
+      "(bounds, text, theme, placeholder = \"\"); SetText(text); Text(); OnChange(text). "
+      "One-line themed input with a dimmed placeholder; clicking opens iPlug's drawn text "
+      "entry with the theme's field colors.");
+    const IRECT entryRect(area.L, area.T, std::min(area.L + 320.f, area.R), area.T + 30.f);
+    const IRECT captionRect(area.L, entryRect.B + 8.f, area.R, entryRect.B + 26.f);
+    auto* pCaption = new ITextControl(
+      captionRect, "type me...",
+      IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody));
+    pViewport->AddChild(pCaption, captionRect);
+    auto* pEntry = new galah::iplug::TextEntryControl(entryRect, "", theme, "type here");
+    pEntry->OnChange = [pCaption](const char* text)
+    {
+      pCaption->SetStr(text);
+      pCaption->SetDirty(false);
+    };
+    pViewport->AddChild(pEntry, entryRect);
+  }
+
+  // Parameter slider.
+  {
+    const IRECT area = nextRow(
+      80.f, "galah::iplug::SliderControl",
+      "(bounds, paramIdx, label, theme). Horizontal parameter slider: label and display value "
+      "above a flat rounded track, accent-filled up to the thumb; drag anywhere on it.");
+    const IRECT sliderRect(area.L, area.T, std::min(area.L + 360.f, area.R), area.T + 30.f);
+    pViewport->AddChild(new galah::iplug::SliderControl(sliderRect, kKnobGain, "Gain", theme),
+                        sliderRect);
+  }
+
   // Action button.
   {
     const IRECT area = nextRow(
@@ -876,6 +914,31 @@ void ControlGallery::Layout(IGraphics* pGraphics)
         IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody),
         IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody)),
       buttonRect);
+  }
+
+  // Icon button.
+  {
+    const IRECT area = nextRow(
+      80.f, "galah::iplug::IconButtonControl",
+      "(bounds, action, icon, textStyle, hoverColor). Borderless glyph button: the text style "
+      "supplies the size, font and normal color, hoverColor applies while the mouse is over "
+      "it. DrawGlyph() is shared with controls that draw their own affordances.");
+    constexpr float kSize = 28.f;
+    const IText iconText =
+      IText(theme.textLarge, EAlign::Center, theme.dimText).WithFont(galah::iplug::kRemixIconFont);
+    const char* icons[] = {galah::iplug::kIconRiSettings3Line, galah::iplug::kIconRiPencilLine,
+                           galah::iplug::kIconRiDeleteBinLine, galah::iplug::kIconRiCloseFill};
+    IRECT column = area;
+
+    for (const char* icon : icons)
+    {
+      const IRECT buttonRect(column.L, column.T, column.L + kSize, column.T + kSize);
+      pViewport->AddChild(
+        new galah::iplug::IconButtonControl(buttonRect, [](IControl*) {}, icon, iconText,
+                                           theme.text),
+        buttonRect);
+      column = column.GetReducedFromLeft(kSize + 6.f);
+    }
   }
 
   // Icon fonts.

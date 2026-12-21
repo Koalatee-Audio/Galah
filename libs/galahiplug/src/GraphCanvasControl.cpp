@@ -297,8 +297,12 @@ void GraphCanvasControl::DrawWireDelete(IGraphics& g, const IRECT& bounds,
              kIconRiCloseLine, bounds);
 }
 
-IRECT GraphCanvasControl::ContentBounds() const
+GraphDocument::Position GraphCanvasControl::CenterPosition(float width, float height) const
 {
+  return {mPanX + 0.5f * (mRECT.W() - width), mPanY + 0.5f * (mRECT.H() - height)};
+}
+
+IRECT GraphCanvasControl::ContentBounds() const{
   IRECT content = NodeBounds(GraphDocument::kGraphInputId).Union(
     NodeBounds(GraphDocument::kGraphOutputId));
 
@@ -311,11 +315,18 @@ IRECT GraphCanvasControl::ContentBounds() const
 IRECT GraphCanvasControl::PanLimits() const
 {
   const IRECT content = ContentBounds();
-  // Keep a sliver of the graph visible; the range widens as nodes are dragged
-  // outward because the content bounds grow with them.
   constexpr float kKeepVisible = 60.f;
-  return IRECT(content.L + kKeepVisible - mRECT.W(), content.T + kKeepVisible - mRECT.H(),
-               content.R - kKeepVisible, content.B - kKeepVisible);
+
+  // When the graph fits in the canvas, allow only the range that keeps all of
+  // it visible; otherwise keep at least a sliver on screen. Each axis is
+  // decided on its own, so a one-axis drag never moves the other scrollbar.
+  const float minX = content.W() <= mRECT.W() ? content.R - mRECT.W()
+                                             : content.L + kKeepVisible - mRECT.W();
+  const float maxX = content.W() <= mRECT.W() ? content.L : content.R - kKeepVisible;
+  const float minY = content.H() <= mRECT.H() ? content.B - mRECT.H()
+                                             : content.T + kKeepVisible - mRECT.H();
+  const float maxY = content.H() <= mRECT.H() ? content.T : content.B - kKeepVisible;
+  return IRECT(minX, minY, maxX, maxY);
 }
 
 void GraphCanvasControl::ClampPan()

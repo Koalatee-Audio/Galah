@@ -150,6 +150,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
     mModalStack.Clear();
     mConfirmNew = nullptr;
+    mCanvas = nullptr;
 
     const galah::iplug::Theme& theme = galah::iplug::DefaultDarkTheme();
 
@@ -251,6 +252,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
       [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
     { RequestFileForNode(nodeId, stateKey, extension); };
     pGraphics->AttachControl(canvasControl, kCanvasTag);
+    mCanvas = canvasControl;
 
     // Sidebar: search field, grouped processor list and the output gain.
     const std::vector<galah::iplug::NodeTypeSource>& types = galah::lab::LabTypes();
@@ -273,13 +275,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pSearch->OnChange = [pList](const char* query) { pList->SetFilter(query); };
     pGraphics->AttachControl(pSearch);
 
-    pGraphics->AttachControl(new IVSliderControl(
-      outputArea, kOutputGain, "Output",
-      DEFAULT_STYLE.WithLabelText(IText(theme.textSmall, EAlign::Near, theme.dimText)
-                                    .WithFont(theme.fontBody))
-        .WithValueText(IText(theme.textSmall, EAlign::Far, theme.dimText)
-                         .WithFont(theme.fontBody)),
-      false, EDirection::Horizontal));
+    pGraphics->AttachControl(
+      new galah::iplug::SliderControl(outputArea, kOutputGain, "Output", theme));
 
     // Attached last so it draws above everything else.
     const IRECT panelBounds(bounds.MW() - 220.f, bounds.MH() - 90.f, bounds.MW() + 220.f,
@@ -475,7 +472,17 @@ void GalahLab::AddNode(const std::string& typeId)
 {
   const int count = static_cast<int>(mDocument.Description().nodes.size());
   const float offset = 18.f * static_cast<float>(count % 8);
-  mDocument.Select(mDocument.AddNode(typeId, {24.f + offset, 24.f + offset}));
+  galah::iplug::GraphDocument::Position position{24.f + offset, 24.f + offset};
+
+  // Spawn where the user is looking, not at the document origin.
+  if (mCanvas != nullptr)
+  {
+    position = mCanvas->CenterPosition(galah::iplug::GraphCanvasControl::kNodeWidth, 110.f);
+    position.x += offset;
+    position.y += offset;
+  }
+
+  mDocument.Select(mDocument.AddNode(typeId, position));
   mGraphDirty = true;
   mDirty = true;
   RefreshCanvas();

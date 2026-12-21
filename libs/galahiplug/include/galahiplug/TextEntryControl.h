@@ -64,7 +64,9 @@ public:
                                                    mTheme.text),
                           mTheme)
         .WithFont(mTheme.fontBody);
-    GetUI()->CreateTextEntry(*this, entryText, InsetTextEntryRect(mRECT, mTheme.padding, 0.f),
+    // Vertical inset too: the entry's own background must stay inside the
+    // control's border instead of covering it.
+    GetUI()->CreateTextEntry(*this, entryText, InsetTextEntryRect(mRECT, mTheme.padding, 2.f),
                              mText.Get(), 0);
   }
 

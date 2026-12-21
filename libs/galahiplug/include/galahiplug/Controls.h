@@ -15,6 +15,7 @@
 #include "galahiplug/Modal.h"
 #include "galahiplug/ParameterField.h"
 #include "galahiplug/SegmentStripControl.h"
+#include "galahiplug/SliderControl.h"
 #include "galahiplug/SplitButtonControl.h"
 #include "galahiplug/TabSwitchControl.h"
 #include "galahiplug/TextEntryControl.h"

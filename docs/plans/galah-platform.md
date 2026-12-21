@@ -332,6 +332,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     sidebar is a search field plus a grouped, scrollable list. Save/load moved
     to header icon buttons, plain wheel panning is gone, wires carry their own
     delete buttons, and panning is clamped so the graph cannot be lost.
+  - **2026-12-21:** Review fixes: the theme palette is down to eight semantic
+    colors, the kit gained `TextEntryControl` and `SliderControl`, canvas pan
+    limits apply per axis, new nodes spawn at the view center, and the gallery
+    list ignores the wheel while a control is being dragged.
 
   - [x] **Processor list:** search/filter and a grouped list instead of a flat
     row of buttons; processor types carry categories.

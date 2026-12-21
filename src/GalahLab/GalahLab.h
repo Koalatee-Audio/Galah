@@ -15,6 +15,11 @@
 #include "galahiplug/Modal.h"
 #include "galahiplug/NodeCatalog.h"
 
+namespace galah::iplug
+{
+class GraphCanvasControl;
+}
+
 const int kNumPresets = 1;
 
 enum EParams
@@ -69,6 +74,8 @@ private:
 
   galah::iplug::GraphDocument mDocument;
   std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::GraphCanvasControl* mCanvas = nullptr;
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ModalPopupControl* mConfirmNew = nullptr;
