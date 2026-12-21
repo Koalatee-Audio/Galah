@@ -418,18 +418,25 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     model and a cab IR (the repo's example `.nam`/`.wav` assets stand in until
     a clean model is chosen). The product graph stays the pedal alone.
   - Acceptance: play through it, and the app sounds the same as the lab.
+- [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
+  around the Galah graph model (the pedal-board view deferred from G8): a chain
+  becomes a graph document and the board is one view over it. Scope and
+  acceptance to be filled in with the product adoption.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
 ## Open questions
 
-- Is `Processor` or `Transformation` the public name? (`Processor` is the
-  current default; `Transform` is the short form.)
-- How much of the parameter surface does a product expose to the host, and how
-  do dynamic graph parameters map to iPlug2's fixed compile-time count?
 - Does `galahiplug` stay a second target in this repository or become its own
   repository once it has a second consumer? (Current default: same repo.)
 - Sample-accurate automation or per-block parameter updates only?
+
+## Resolved questions
+
+- `Processor` is the public name (`Transform` was only a short form).
+- Host parameter surface: iPlug2 parameter counts are runtime ints, so a
+  product registers a curated list of exposed parameters and maps them onto the
+  graph's flattened namespace (see `docs/plans/product-from-graph.md`).
 
 ## Risks
 
