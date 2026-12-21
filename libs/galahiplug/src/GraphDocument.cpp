@@ -13,7 +13,9 @@ namespace galah::iplug
 {
 namespace
 {
-constexpr int kDocumentVersion = 1;
+// Version 2 adds the product sections and the UI spec; version 1 (graph and
+// positions only) is still accepted and upgraded on load.
+constexpr int kDocumentVersion = 2;
 
 /** Drops a node index from a wire list and shifts the ones after it. */
 void RemoveNodeFromWires(std::vector<Wire>& wires, int index)
@@ -283,6 +285,17 @@ std::string GraphDocument::SaveDocumentJson() const
     positions[std::to_string(id)] = nlohmann::json{{"x", position.x}, {"y", position.y}};
 
   root["positions"] = std::move(positions);
+
+  // The product sections and the UI spec share the document with the graph.
+  galah::ProductDescriptor descriptor = mProduct;
+  descriptor.graph = mDescription;
+  const nlohmann::json sections =
+    nlohmann::json::parse(galah::SaveProductSectionsJson(descriptor));
+
+  for (const auto& item : sections.items())
+    root[item.key()] = item.value();
+
+  root["ui"] = nlohmann::json::parse(SaveUiJson(mUi));
   return root.dump(2);
 }
 
@@ -300,11 +313,13 @@ bool GraphDocument::LoadDocumentJson(const std::string& json, std::string& error
   const auto versionIt = root.find("version");
 
   if (versionIt == root.end() || !versionIt->is_number_integer() ||
-      versionIt->get<int>() != kDocumentVersion)
+      versionIt->get<int>() < 1 || versionIt->get<int>() > kDocumentVersion)
   {
     error = "unsupported document version";
     return false;
   }
+
+  const int version = versionIt->get<int>();
 
   const auto graphIt = root.find("graph");
 
@@ -362,9 +377,31 @@ bool GraphDocument::LoadDocumentJson(const std::string& json, std::string& error
 
   nextId = std::max(nextId, std::uint64_t{3});
 
+  galah::ProductDescriptor product;
+  UiSpec ui;
+
+  if (version >= 2)
+  {
+    galah::ProductError productError;
+
+    if (!galah::LoadProductSectionsJson(root.dump(), product, productError))
+    {
+      error = productError.message;
+      return false;
+    }
+
+    const auto uiIt = root.find("ui");
+
+    if (uiIt != root.end() && !LoadUiJson(uiIt->dump(), ui, error))
+      return false;
+  }
+
   mDescription = std::move(description);
   mPositions = std::move(positions);
   mNextId = nextId;
+  mProduct = std::move(product);
+  mProduct.graph = mDescription;
+  mUi = std::move(ui);
   mSelected = 0;
   ++mRevision;
   return true;

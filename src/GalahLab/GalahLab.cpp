@@ -158,8 +158,21 @@ GalahLab::GalahLab(const InstanceInfo& info)
       nextIcon(), [this](IControl*) { SaveDocument(); }, galah::iplug::kIconRiSave3Line, iconText,
       theme.text));
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(), [this](IControl*) { LoadDocument(); }, galah::iplug::kIconRiFolderOpenLine,
-      iconText, theme.text));
+      nextIcon(),
+      [this](IControl*)
+      {
+        if (mDirty)
+        {
+          mConfirm->Show("Open a project?", "The current graph has unsaved changes.",
+                         "DISCARD", [this]() { LoadDocument(); });
+          mModalStack.Open(mConfirm);
+        }
+        else
+        {
+          LoadDocument();
+        }
+      },
+      galah::iplug::kIconRiFolderOpenLine, iconText, theme.text));
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
       nextIcon(), [this](IControl*) { mThemeDirty = true; },
       theme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::kIconRiSunLine

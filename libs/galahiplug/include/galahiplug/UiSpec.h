@@ -1,0 +1,56 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace galah::iplug
+{
+/** Element kinds a product UI spec can place. */
+enum class UiElementType
+{
+  Knob,
+  Slider,
+  Button,
+  Toggle,
+  Meter,
+  Label,
+  Panel,
+  Tab
+};
+
+/** Lowercase name used in the JSON and for diagnostics. */
+const char* UiElementTypeName(UiElementType type);
+
+/** One placed control in the designed product UI. */
+struct UiElement
+{
+  std::string id;
+  UiElementType type = UiElementType::Knob;
+  float x = 0.f;
+  float y = 0.f;
+  float width = 0.f;
+  float height = 0.f;
+  /** Exposed parameter id this element binds to; empty for labels and panels. */
+  std::string parameter;
+  std::string text;
+  int style = 0;
+};
+
+/**
+ * The editor half of the product document: the designed UI layout. Declarative
+ * on purpose - galahost and the lab preview both render it through the same
+ * galahiplug mapping.
+ */
+struct UiSpec
+{
+  int width = 0;
+  int height = 0;
+  std::vector<UiElement> elements;
+};
+
+/** Serializes the spec as the document's "ui" object. */
+std::string SaveUiJson(const UiSpec& spec);
+
+/** Parses a "ui" object; the target is only replaced on success. */
+bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error);
+} // namespace galah::iplug

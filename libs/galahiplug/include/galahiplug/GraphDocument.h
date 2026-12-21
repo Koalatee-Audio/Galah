@@ -5,12 +5,16 @@
 #include <string>
 
 #include "galah/Graph.h"
+#include "galah/Product.h"
+
+#include "galahiplug/UiSpec.h"
 
 namespace galah::iplug
 {
 /**
- * Editable graph plus editor-only state: stable node ids, node positions and
- * the current selection.
+ * The product document's editor: the editable graph plus editor-only state
+ * (stable node ids, node positions, selection), the product sections from
+ * galah (exposed parameters, macros, metadata) and the UI spec.
  *
  * Structural edits (add/remove/connect/disconnect) bump Revision() so the
  * owner can rebuild the runtime graph; moving a node or changing a parameter
@@ -65,6 +69,15 @@ public:
   const GraphDesc& Description() const { return mDescription; }
   int Revision() const { return mRevision; }
 
+  /** Product sections (exposed parameters, macros, metadata); its graph
+   *  mirrors Description() after a save or load. */
+  const galah::ProductDescriptor& Product() const { return mProduct; }
+  galah::ProductDescriptor& Product() { return mProduct; }
+
+  /** Designed product UI (elements and their bounds). */
+  const UiSpec& Ui() const { return mUi; }
+  UiSpec& Ui() { return mUi; }
+
   std::uint64_t Selected() const { return mSelected; }
   void Select(std::uint64_t id) { mSelected = id; }
 
@@ -86,6 +99,8 @@ public:
 
 private:
   GraphDesc mDescription;
+  galah::ProductDescriptor mProduct;
+  UiSpec mUi;
   std::map<std::uint64_t, Position> mPositions;
   // 1 and 2 are the editor's boundary nodes.
   std::uint64_t mNextId = 3;

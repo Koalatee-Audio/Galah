@@ -212,12 +212,9 @@ bool ReadMetadata(const nlohmann::json& entry, ProductMetadata& metadata, Produc
 }
 } // namespace
 
-std::string SaveProductJson(const ProductDescriptor& descriptor)
+std::string SaveProductSectionsJson(const ProductDescriptor& descriptor)
 {
   nlohmann::json root;
-  root["version"] = ProductDescriptor::kVersion;
-  root["graph"] = nlohmann::json::parse(SaveGraphJson(descriptor.graph));
-
   nlohmann::json parameters = nlohmann::json::array();
 
   for (const ExposedParameter& parameter : descriptor.parameters)
@@ -264,6 +261,75 @@ std::string SaveProductJson(const ProductDescriptor& descriptor)
   return root.dump(2);
 }
 
+std::string SaveProductJson(const ProductDescriptor& descriptor)
+{
+  nlohmann::json root = nlohmann::json::parse(SaveProductSectionsJson(descriptor));
+  root["version"] = ProductDescriptor::kVersion;
+  root["graph"] = nlohmann::json::parse(SaveGraphJson(descriptor.graph));
+  return root.dump(2);
+}
+
+namespace
+{
+/** Reads the product sections of a parsed document into descriptor. */
+bool ReadSections(const nlohmann::json& root, ProductDescriptor& descriptor,
+                  ProductError& error)
+{
+  descriptor.parameters.clear();
+  descriptor.macros.clear();
+  descriptor.product = {};
+
+  const auto parameters = root.find("parameters");
+
+  if (parameters != root.end())
+  {
+    if (!parameters->is_array())
+      return Fail(error, "parameters must be an array");
+
+    int index = 0;
+
+    for (const nlohmann::json& entry : *parameters)
+    {
+      ExposedParameter parameter;
+      const std::string context = "parameter " + std::to_string(index++);
+
+      if (!ReadParameter(entry, parameter, error, context))
+        return false;
+
+      descriptor.parameters.push_back(std::move(parameter));
+    }
+  }
+
+  const auto macros = root.find("macros");
+
+  if (macros != root.end())
+  {
+    if (!macros->is_array())
+      return Fail(error, "macros must be an array");
+
+    int index = 0;
+
+    for (const nlohmann::json& entry : *macros)
+    {
+      Macro macro;
+      const std::string context = "macro " + std::to_string(index++);
+
+      if (!ReadMacro(entry, macro, error, context))
+        return false;
+
+      descriptor.macros.push_back(std::move(macro));
+    }
+  }
+
+  const auto product = root.find("product");
+
+  if (product != root.end() && !ReadMetadata(*product, descriptor.product, error))
+    return false;
+
+  return true;
+}
+} // namespace
+
 bool LoadProductJson(const std::string& json, ProductDescriptor& descriptor,
                      ProductError& error)
 {
@@ -290,51 +356,25 @@ bool LoadProductJson(const std::string& json, ProductDescriptor& descriptor,
   if (!LoadGraphJson(graph->dump(), loaded.graph, stateError))
     return Fail(error, stateError.message);
 
-  const auto parameters = root.find("parameters");
+  if (!ReadSections(root, loaded, error))
+    return false;
 
-  if (parameters != root.end())
-  {
-    if (!parameters->is_array())
-      return Fail(error, "parameters must be an array");
+  descriptor = std::move(loaded);
+  return true;
+}
 
-    int index = 0;
+bool LoadProductSectionsJson(const std::string& json, ProductDescriptor& descriptor,
+                             ProductError& error)
+{
+  error.message.clear();
+  const nlohmann::json root = nlohmann::json::parse(json, nullptr, false);
 
-    for (const nlohmann::json& entry : *parameters)
-    {
-      ExposedParameter parameter;
-      const std::string context = "parameter " + std::to_string(index++);
+  if (root.is_discarded() || !root.is_object())
+    return Fail(error, "not a Galah product document");
 
-      if (!ReadParameter(entry, parameter, error, context))
-        return false;
+  ProductDescriptor loaded = descriptor;
 
-      loaded.parameters.push_back(std::move(parameter));
-    }
-  }
-
-  const auto macros = root.find("macros");
-
-  if (macros != root.end())
-  {
-    if (!macros->is_array())
-      return Fail(error, "macros must be an array");
-
-    int index = 0;
-
-    for (const nlohmann::json& entry : *macros)
-    {
-      Macro macro;
-      const std::string context = "macro " + std::to_string(index++);
-
-      if (!ReadMacro(entry, macro, error, context))
-        return false;
-
-      loaded.macros.push_back(std::move(macro));
-    }
-  }
-
-  const auto product = root.find("product");
-
-  if (product != root.end() && !ReadMetadata(*product, loaded.product, error))
+  if (!ReadSections(root, loaded, error))
     return false;
 
   descriptor = std::move(loaded);

@@ -107,6 +107,20 @@ bool LoadProductJson(const std::string& json, ProductDescriptor& descriptor,
                      ProductError& error);
 
 /**
+ * Serializes only the product sections (parameters, macros, product metadata)
+ * as one JSON object, so an editor document can embed them next to its own
+ * fields without duplicating the codec. The graph is not included.
+ */
+std::string SaveProductSectionsJson(const ProductDescriptor& descriptor);
+
+/**
+ * Reads sections written by SaveProductSectionsJson() into descriptor,
+ * keeping its graph. Same failure rules as LoadProductJson.
+ */
+bool LoadProductSectionsJson(const std::string& json, ProductDescriptor& descriptor,
+                             ProductError& error);
+
+/**
  * Checks ids, ranges and references. When graph is non-null, every exposed
  * path and macro target must also resolve in its flattened namespace and an
  * exposed range must stay inside the graph parameter's declared domain.

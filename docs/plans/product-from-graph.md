@@ -289,8 +289,14 @@ product proves it needs the CPU or the topology difference.
     the versioned JSON codec (`SaveProductJson`/`LoadProductJson`) and
     `ValidateProduct` against a compiled graph's flattened namespace - stale
     paths and exposed ranges that widen a parameter's domain are errors.
-    Round-trip and invalid-document tests in `tests/test_product.cpp`. The
-    editor half (positions and UI spec in `galahiplug`) is still open.
+    Round-trip and invalid-document tests in `tests/test_product.cpp`.
+  - **2026-12-21 (partial):** The editor half landed: `galahiplug/UiSpec.h`
+    (declarative element list with bounds and parameter bindings) and
+    `GraphDocument` now carries the product sections plus the UI spec under
+    document version 2 (version 1 documents still load). The product sections
+    are shared through `SaveProductSectionsJson`/`LoadProductSectionsJson`.
+    Both Bin Chicken documents upgrade and round-trip. The lab's expose/design
+    UI and a committed test for the UI codec are still open.
 - [ ] **P1 - Exposed parameters in the lab.** Toggle on each flattened
   parameter, edit name/group/range, list and reorder; the document verifies
   paths against the compiled graph.
