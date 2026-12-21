@@ -1,0 +1,117 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "galah/Graph.h"
+#include "galah/Parameter.h"
+
+namespace galah
+{
+class RuntimeGraph;
+
+/**
+ * One graph parameter exposed by a product: a curated entry from the graph's
+ * flattened namespace with a stable product id and its own display policy.
+ *
+ * The graph keeps the honest domain. The exposed range may narrow it for the
+ * UI or the host, never widen it; ValidateProduct() checks that against a
+ * compiled graph.
+ */
+struct ExposedParameter
+{
+  /** Stable product id ("drive"); survives graph edits. */
+  std::string id;
+  /** Graph parameter path: "n<nodeId>/<parameter id>". */
+  std::string path;
+  /** Display name. */
+  std::string name;
+  /** Grouping label for the UI and the host ("Amp"); may be empty. */
+  std::string group;
+  double minValue = 0.0;
+  double maxValue = 0.0;
+  double defaultValue = 0.0;
+  /** Display skew (1 = linear); must be positive. */
+  double skew = 1.0;
+  /** Display unit ("dB", "Hz"); may be empty. */
+  std::string unit;
+  ParameterFlags flags = ParameterFlags::None;
+  /** Optional display names for stepped values. */
+  std::vector<std::string> valueLabels;
+};
+
+/** One graph parameter a macro drives, with its weight and offset. */
+struct MacroTarget
+{
+  /** Graph parameter path. */
+  std::string path;
+  double scale = 1.0;
+  double offset = 0.0;
+};
+
+/**
+ * One control that drives several graph parameters: the host and the UI see
+ * the macro, and the UI thread writes each target as offset + scale * value.
+ * It is not part of the audio path.
+ */
+struct Macro
+{
+  /** Stable product id, unique among parameters and macros. */
+  std::string id;
+  std::string name;
+  std::vector<MacroTarget> targets;
+};
+
+/** Metadata a host or a build manifest needs. */
+struct ProductMetadata
+{
+  std::string name;
+  std::string manufacturer;
+  /** Four-character plugin id ("BnCk"); empty while drafting. */
+  std::string uniqueId;
+  /** Target formats ("app", "vst3", "clap"); empty while drafting. */
+  std::vector<std::string> formats;
+};
+
+/**
+ * The headless half of a product document: the graph plus the parameter map,
+ * macros and metadata that a host and the runtime need. The editor half (node
+ * positions and the UI spec) lives in galahiplug and is joined by the app.
+ */
+struct ProductDescriptor
+{
+  /** Format version written by SaveProductJson and accepted by LoadProductJson. */
+  static constexpr int kVersion = 1;
+
+  GraphDesc graph;
+  std::vector<ExposedParameter> parameters;
+  std::vector<Macro> macros;
+  ProductMetadata product;
+};
+
+/** One problem found in a descriptor; message names the field and entry. */
+struct ProductError
+{
+  std::string message;
+};
+
+/** Serializes the descriptor as versioned JSON (the graph uses its own codec). */
+std::string SaveProductJson(const ProductDescriptor& descriptor);
+
+/**
+ * Parses JSON written by SaveProductJson(). The target is only replaced on
+ * success; malformed documents, a newer version and invalid fields are
+ * reported through error.
+ */
+bool LoadProductJson(const std::string& json, ProductDescriptor& descriptor,
+                     ProductError& error);
+
+/**
+ * Checks ids, ranges and references. When graph is non-null, every exposed
+ * path and macro target must also resolve in its flattened namespace and an
+ * exposed range must stay inside the graph parameter's declared domain.
+ * Returns true when no error was added.
+ */
+bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* graph,
+                     std::vector<ProductError>& errors);
+} // namespace galah

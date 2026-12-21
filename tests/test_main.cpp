@@ -16,6 +16,7 @@ void RunGraphStateChecks();
 void RunMixerChecks();
 void RunParameterChecks();
 void RunProcessorChecks();
+void RunProductChecks();
 void RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
@@ -41,6 +42,7 @@ int main()
   RunMixerChecks();
   RunParameterChecks();
   RunProcessorChecks();
+  RunProductChecks();
   RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM

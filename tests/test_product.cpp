@@ -1,0 +1,187 @@
+#include "galah/Product.h"
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "galah/Gain.h"
+#include "galah/GraphJson.h"
+#include "galah/ProcessorRegistry.h"
+#include "galah/RuntimeGraph.h"
+#include "galah/SvfProcessor.h"
+#include "test_harness.h"
+
+namespace
+{
+galah::ProcessorRegistry MakeRegistry()
+{
+  galah::ProcessorRegistry registry;
+  registry.Register("gain", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::DecibelGainProcessor>(
+                        galah::ChannelLayout::Mono); });
+  registry.Register("svf", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::SvfProcessor>(); });
+  return registry;
+}
+
+galah::GraphDesc MakeGraph()
+{
+  galah::GraphDesc graph;
+  graph.nodes = {{.typeId = "gain"}, {.typeId = "svf"}};
+  graph.wires = {{0, 0, 1, 0}};
+  graph.inputs = {{0, 0}};
+  graph.outputs = {{1, 0}};
+  return graph;
+}
+
+galah::ProductDescriptor MakeDescriptor()
+{
+  galah::ProductDescriptor descriptor;
+  descriptor.graph = MakeGraph();
+
+  galah::ExposedParameter drive;
+  drive.id = "drive";
+  drive.path = "n0/gain";
+  drive.name = "Drive";
+  drive.group = "Gain";
+  drive.minValue = -24.0;
+  drive.maxValue = 24.0;
+  drive.defaultValue = 6.0;
+  drive.unit = "dB";
+  descriptor.parameters.push_back(drive);
+
+  galah::ExposedParameter tone;
+  tone.id = "tone";
+  tone.path = "n1/frequency";
+  tone.name = "Tone";
+  tone.minValue = 200.0;
+  tone.maxValue = 8000.0;
+  tone.defaultValue = 1200.0;
+  tone.unit = "Hz";
+  tone.skew = 0.5;
+  tone.flags = galah::ParameterFlags::Stepped;
+  descriptor.parameters.push_back(tone);
+
+  galah::Macro macro;
+  macro.id = "brightness";
+  macro.name = "Brightness";
+  macro.targets = {{"n1/q", 1.0, 0.0}};
+  descriptor.macros.push_back(macro);
+
+  descriptor.product.name = "Bin Chicken";
+  descriptor.product.manufacturer = "Koalatee Audio";
+  descriptor.product.uniqueId = "BnCk";
+  descriptor.product.formats = {"app", "vst3"};
+  return descriptor;
+}
+} // namespace
+
+void RunProductChecks()
+{
+  // Round-trip through JSON keeps every entry.
+  {
+    const galah::ProductDescriptor descriptor = MakeDescriptor();
+    const std::string json = galah::SaveProductJson(descriptor);
+
+    galah::ProductDescriptor loaded;
+    galah::ProductError error;
+    CHECK(galah::LoadProductJson(json, loaded, error));
+    CHECK_EQ(loaded.parameters.size(), std::size_t{2});
+    CHECK_EQ(loaded.parameters[0].id, std::string("drive"));
+    CHECK_EQ(loaded.parameters[0].path, std::string("n0/gain"));
+    CHECK_EQ(loaded.parameters[0].unit, std::string("dB"));
+    CHECK_EQ(loaded.parameters[1].flags, galah::ParameterFlags::Stepped);
+    CHECK_EQ(loaded.parameters[1].skew, 0.5);
+    CHECK_EQ(loaded.macros.size(), std::size_t{1});
+    CHECK_EQ(loaded.macros[0].targets.size(), std::size_t{1});
+    CHECK_EQ(loaded.macros[0].targets[0].path, std::string("n1/q"));
+    CHECK_EQ(loaded.product.name, std::string("Bin Chicken"));
+    CHECK_EQ(loaded.product.uniqueId, std::string("BnCk"));
+    CHECK_EQ(loaded.product.formats.size(), std::size_t{2});
+    CHECK_EQ(loaded.graph.nodes.size(), std::size_t{2});
+  }
+
+  // A valid descriptor passes validation, with and without the graph.
+  {
+    const galah::ProductDescriptor descriptor = MakeDescriptor();
+    std::vector<galah::ProductError> errors;
+    CHECK(galah::ValidateProduct(descriptor, nullptr, errors));
+    CHECK_EQ(errors.size(), std::size_t{0});
+
+    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
+    CHECK(compiled.Succeeded());
+    CHECK(galah::ValidateProduct(descriptor, compiled.graph.get(), errors));
+    CHECK_EQ(errors.size(), std::size_t{0});
+  }
+
+  // Validation against the graph catches stale paths and widened domains.
+  {
+    galah::ProductDescriptor descriptor = MakeDescriptor();
+    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
+    CHECK(compiled.Succeeded());
+
+    descriptor.parameters[0].path = "n9/gain";
+    // The Svf frequency domain starts at 0; -1 would widen it.
+    descriptor.parameters[1].minValue = -1.0;
+
+    std::vector<galah::ProductError> errors;
+    CHECK(!galah::ValidateProduct(descriptor, compiled.graph.get(), errors));
+    CHECK_EQ(errors.size(), std::size_t{2});
+  }
+
+  // Duplicate ids and paths, and a bad range, fail without a graph too.
+  {
+    galah::ProductDescriptor descriptor = MakeDescriptor();
+    descriptor.parameters[1].id = descriptor.parameters[0].id;
+    descriptor.parameters[1].path = descriptor.parameters[0].path;
+    descriptor.parameters[0].defaultValue = 100.0;
+
+    std::vector<galah::ProductError> errors;
+    CHECK(!galah::ValidateProduct(descriptor, nullptr, errors));
+    CHECK_EQ(errors.size(), std::size_t{3});
+  }
+
+  // Loading rejects malformed documents and keeps the target on failure.
+  {
+    galah::ProductDescriptor target;
+    target.product.name = "keep";
+    galah::ProductError error;
+
+    CHECK(!galah::LoadProductJson("[]", target, error));
+    CHECK(!galah::LoadProductJson("{\"version\": 99}", target, error));
+    CHECK(!galah::LoadProductJson("{\"version\": 1}", target, error));
+    CHECK_EQ(target.product.name, std::string("keep"));
+  }
+
+  // Section type errors name the section.
+  {
+    const std::string graph = galah::SaveGraphJson(MakeGraph());
+    galah::ProductDescriptor target;
+    galah::ProductError error;
+
+    CHECK(!galah::LoadProductJson("{\"version\": 1, \"graph\": " + graph +
+                                    ", \"parameters\": 5}",
+                                  target, error));
+    CHECK(!galah::LoadProductJson("{\"version\": 1, \"graph\": " + graph +
+                                    ", \"macros\": 5}",
+                                  target, error));
+    CHECK(!galah::LoadProductJson("{\"version\": 1, \"graph\": " + graph +
+                                    ", \"product\": 5}",
+                                  target, error));
+  }
+
+  // An unknown flag is a load error, not a silently dropped bit.
+  {
+    std::string json = galah::SaveProductJson(MakeDescriptor());
+    const std::string from = "\"stepped\"";
+    const std::size_t position = json.find(from);
+    CHECK(position != std::string::npos);
+    json.replace(position, from.size(), "\"nope\"");
+
+    galah::ProductDescriptor target;
+    galah::ProductError error;
+    CHECK(!galah::LoadProductJson(json, target, error));
+    CHECK(!error.message.empty());
+  }
+}

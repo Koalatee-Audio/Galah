@@ -15,6 +15,7 @@ add_library(galah_core STATIC
   src/GraphJson.cpp
   src/GraphState.cpp
   src/Mixer.cpp
+  src/Product.cpp
   src/RuntimeGraph.cpp
   src/SvfProcessor.cpp
   src/Version.cpp

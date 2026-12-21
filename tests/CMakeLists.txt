@@ -14,6 +14,7 @@ set(GALAH_TEST_SOURCES
   test_mixer.cpp
   test_parameters.cpp
   test_processor.cpp
+  test_product.cpp
   test_waveshaper.cpp)
 
 if(TARGET galah_nam_runtime)

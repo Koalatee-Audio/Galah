@@ -1,0 +1,447 @@
+#include "galah/Product.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
+#include <utility>
+
+#include <nlohmann/json.hpp>
+
+#include "galah/GraphJson.h"
+#include "galah/RuntimeGraph.h"
+
+namespace galah
+{
+namespace
+{
+struct FlagName
+{
+  ParameterFlags flag;
+  const char* name;
+};
+
+constexpr FlagName kFlagNames[] = {
+  {ParameterFlags::Stepped, "stepped"},
+  {ParameterFlags::Boolean, "boolean"},
+  {ParameterFlags::Hidden, "hidden"},
+  {ParameterFlags::RequiresPrepare, "requiresPrepare"},
+};
+
+bool Fail(ProductError& error, std::string message)
+{
+  error.message = std::move(message);
+  return false;
+}
+
+nlohmann::json FlagsToJson(ParameterFlags flags)
+{
+  nlohmann::json list = nlohmann::json::array();
+
+  for (const FlagName& entry : kFlagNames)
+  {
+    if (HasFlag(flags, entry.flag))
+      list.push_back(entry.name);
+  }
+
+  return list;
+}
+
+bool ParseFlags(const nlohmann::json& entry, ParameterFlags& flags, ProductError& error,
+                const std::string& context)
+{
+  flags = ParameterFlags::None;
+
+  if (!entry.is_array())
+    return Fail(error, context + ": flags must be an array");
+
+  for (const nlohmann::json& item : entry)
+  {
+    if (!item.is_string())
+      return Fail(error, context + ": flags must be strings");
+
+    const std::string name = item.get<std::string>();
+    const auto match = std::find_if(std::begin(kFlagNames), std::end(kFlagNames),
+                                   [&name](const FlagName& candidate)
+                                   { return name == candidate.name; });
+
+    if (match == std::end(kFlagNames))
+      return Fail(error, context + ": unknown flag \"" + name + "\"");
+
+    flags = flags | match->flag;
+  }
+
+  return true;
+}
+
+bool ReadString(const nlohmann::json& object, const char* key, std::string& value, bool required,
+                ProductError& error, const std::string& context)
+{
+  const auto it = object.find(key);
+
+  if (it == object.end())
+  {
+    if (required)
+      return Fail(error, context + ": missing " + key);
+
+    return true;
+  }
+
+  if (!it->is_string())
+    return Fail(error, context + ": " + key + " must be a string");
+
+  value = it->get<std::string>();
+  return true;
+}
+
+bool ReadNumber(const nlohmann::json& object, const char* key, double& value, bool required,
+                ProductError& error, const std::string& context)
+{
+  const auto it = object.find(key);
+
+  if (it == object.end())
+  {
+    if (required)
+      return Fail(error, context + ": missing " + key);
+
+    return true;
+  }
+
+  if (!it->is_number())
+    return Fail(error, context + ": " + key + " must be a number");
+
+  value = it->get<double>();
+  return true;
+}
+
+bool ReadStrings(const nlohmann::json& object, const char* key, std::vector<std::string>& values,
+                 ProductError& error, const std::string& context)
+{
+  const auto it = object.find(key);
+
+  if (it == object.end())
+    return true;
+
+  if (!it->is_array())
+    return Fail(error, context + ": " + key + " must be an array");
+
+  values.clear();
+
+  for (const nlohmann::json& item : *it)
+  {
+    if (!item.is_string())
+      return Fail(error, context + ": " + key + " must hold strings");
+
+    values.push_back(item.get<std::string>());
+  }
+
+  return true;
+}
+
+bool ReadParameter(const nlohmann::json& entry, ExposedParameter& parameter, ProductError& error,
+                   const std::string& context)
+{
+  if (!entry.is_object())
+    return Fail(error, context + " must be an object");
+
+  if (!ReadString(entry, "id", parameter.id, true, error, context) ||
+      !ReadString(entry, "path", parameter.path, true, error, context) ||
+      !ReadString(entry, "name", parameter.name, true, error, context) ||
+      !ReadString(entry, "group", parameter.group, false, error, context) ||
+      !ReadString(entry, "unit", parameter.unit, false, error, context) ||
+      !ReadNumber(entry, "min", parameter.minValue, true, error, context) ||
+      !ReadNumber(entry, "max", parameter.maxValue, true, error, context) ||
+      !ReadNumber(entry, "default", parameter.defaultValue, true, error, context) ||
+      !ReadNumber(entry, "skew", parameter.skew, false, error, context) ||
+      !ReadStrings(entry, "valueLabels", parameter.valueLabels, error, context))
+    return false;
+
+  const auto flags = entry.find("flags");
+  return flags == entry.end() || ParseFlags(*flags, parameter.flags, error, context);
+}
+
+bool ReadMacro(const nlohmann::json& entry, Macro& macro, ProductError& error,
+               const std::string& context)
+{
+  if (!entry.is_object())
+    return Fail(error, context + " must be an object");
+
+  if (!ReadString(entry, "id", macro.id, true, error, context))
+    return false;
+
+  macro.name = macro.id;
+
+  if (!ReadString(entry, "name", macro.name, false, error, context))
+    return false;
+
+  const auto targets = entry.find("targets");
+
+  if (targets == entry.end() || !targets->is_array())
+    return Fail(error, context + ": targets must be an array");
+
+  int index = 0;
+
+  for (const nlohmann::json& item : *targets)
+  {
+    const std::string targetContext = context + " target " + std::to_string(index++);
+
+    if (!item.is_object())
+      return Fail(error, targetContext + " must be an object");
+
+    MacroTarget target;
+
+    if (!ReadString(item, "path", target.path, true, error, targetContext) ||
+        !ReadNumber(item, "scale", target.scale, false, error, targetContext) ||
+        !ReadNumber(item, "offset", target.offset, false, error, targetContext))
+      return false;
+
+    macro.targets.push_back(std::move(target));
+  }
+
+  return true;
+}
+
+bool ReadMetadata(const nlohmann::json& entry, ProductMetadata& metadata, ProductError& error)
+{
+  if (!entry.is_object())
+    return Fail(error, "product must be an object");
+
+  return ReadString(entry, "name", metadata.name, false, error, "product") &&
+         ReadString(entry, "manufacturer", metadata.manufacturer, false, error, "product") &&
+         ReadString(entry, "uniqueId", metadata.uniqueId, false, error, "product") &&
+         ReadStrings(entry, "formats", metadata.formats, error, "product");
+}
+} // namespace
+
+std::string SaveProductJson(const ProductDescriptor& descriptor)
+{
+  nlohmann::json root;
+  root["version"] = ProductDescriptor::kVersion;
+  root["graph"] = nlohmann::json::parse(SaveGraphJson(descriptor.graph));
+
+  nlohmann::json parameters = nlohmann::json::array();
+
+  for (const ExposedParameter& parameter : descriptor.parameters)
+  {
+    parameters.push_back({
+      {"id", parameter.id},
+      {"path", parameter.path},
+      {"name", parameter.name},
+      {"group", parameter.group},
+      {"min", parameter.minValue},
+      {"max", parameter.maxValue},
+      {"default", parameter.defaultValue},
+      {"skew", parameter.skew},
+      {"unit", parameter.unit},
+      {"flags", FlagsToJson(parameter.flags)},
+      {"valueLabels", parameter.valueLabels},
+    });
+  }
+
+  root["parameters"] = std::move(parameters);
+
+  nlohmann::json macros = nlohmann::json::array();
+
+  for (const Macro& macro : descriptor.macros)
+  {
+    nlohmann::json targets = nlohmann::json::array();
+
+    for (const MacroTarget& target : macro.targets)
+      targets.push_back(
+        {{"path", target.path}, {"scale", target.scale}, {"offset", target.offset}});
+
+    macros.push_back({{"id", macro.id}, {"name", macro.name}, {"targets", std::move(targets)}});
+  }
+
+  root["macros"] = std::move(macros);
+
+  root["product"] = {
+    {"name", descriptor.product.name},
+    {"manufacturer", descriptor.product.manufacturer},
+    {"uniqueId", descriptor.product.uniqueId},
+    {"formats", descriptor.product.formats},
+  };
+
+  return root.dump(2);
+}
+
+bool LoadProductJson(const std::string& json, ProductDescriptor& descriptor,
+                     ProductError& error)
+{
+  error.message.clear();
+  const nlohmann::json root = nlohmann::json::parse(json, nullptr, false);
+
+  if (root.is_discarded() || !root.is_object())
+    return Fail(error, "not a Galah product descriptor");
+
+  const auto version = root.find("version");
+
+  if (version == root.end() || !version->is_number_integer() ||
+      version->get<int>() != ProductDescriptor::kVersion)
+    return Fail(error, "unsupported product descriptor version");
+
+  const auto graph = root.find("graph");
+
+  if (graph == root.end())
+    return Fail(error, "missing graph");
+
+  ProductDescriptor loaded;
+  GraphStateError stateError;
+
+  if (!LoadGraphJson(graph->dump(), loaded.graph, stateError))
+    return Fail(error, stateError.message);
+
+  const auto parameters = root.find("parameters");
+
+  if (parameters != root.end())
+  {
+    if (!parameters->is_array())
+      return Fail(error, "parameters must be an array");
+
+    int index = 0;
+
+    for (const nlohmann::json& entry : *parameters)
+    {
+      ExposedParameter parameter;
+      const std::string context = "parameter " + std::to_string(index++);
+
+      if (!ReadParameter(entry, parameter, error, context))
+        return false;
+
+      loaded.parameters.push_back(std::move(parameter));
+    }
+  }
+
+  const auto macros = root.find("macros");
+
+  if (macros != root.end())
+  {
+    if (!macros->is_array())
+      return Fail(error, "macros must be an array");
+
+    int index = 0;
+
+    for (const nlohmann::json& entry : *macros)
+    {
+      Macro macro;
+      const std::string context = "macro " + std::to_string(index++);
+
+      if (!ReadMacro(entry, macro, error, context))
+        return false;
+
+      loaded.macros.push_back(std::move(macro));
+    }
+  }
+
+  const auto product = root.find("product");
+
+  if (product != root.end() && !ReadMetadata(*product, loaded.product, error))
+    return false;
+
+  descriptor = std::move(loaded);
+  return true;
+}
+
+bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* graph,
+                     std::vector<ProductError>& errors)
+{
+  const std::size_t before = errors.size();
+  const auto add = [&errors](std::string message) { errors.push_back({std::move(message)}); };
+
+  std::set<std::string> productIds;
+  std::set<std::string> exposedPaths;
+
+  for (const ExposedParameter& parameter : descriptor.parameters)
+  {
+    const std::string context = "parameter \"" + parameter.id + "\"";
+
+    if (parameter.id.empty())
+      add("parameter: empty id");
+    else if (!productIds.insert(parameter.id).second)
+      add(context + ": duplicate product id");
+
+    if (parameter.path.empty())
+      add(context + ": empty graph path");
+    else if (!exposedPaths.insert(parameter.path).second)
+      add(context + ": graph path exposed twice");
+
+    if (parameter.name.empty())
+      add(context + ": empty name");
+
+    if (parameter.minValue > parameter.maxValue)
+      add(context + ": min is above max");
+
+    if (parameter.defaultValue < parameter.minValue ||
+        parameter.defaultValue > parameter.maxValue)
+      add(context + ": default is outside the exposed range");
+
+    if (!(parameter.skew > 0.0))
+      add(context + ": skew must be positive");
+  }
+
+  for (const Macro& macro : descriptor.macros)
+  {
+    const std::string context = "macro \"" + macro.id + "\"";
+
+    if (macro.id.empty())
+      add("macro: empty id");
+    else if (!productIds.insert(macro.id).second)
+      add(context + ": duplicate product id");
+
+    if (macro.targets.empty())
+      add(context + ": no targets");
+
+    std::set<std::string> targets;
+
+    for (const MacroTarget& target : macro.targets)
+    {
+      if (target.path.empty())
+        add(context + ": empty target path");
+      else if (!targets.insert(target.path).second)
+        add(context + ": target path twice");
+    }
+  }
+
+  if (descriptor.product.name.empty())
+    add("product: empty name");
+
+  if (!descriptor.product.uniqueId.empty() && descriptor.product.uniqueId.size() != 4)
+    add("product: uniqueId must be four characters");
+
+  if (graph != nullptr)
+  {
+    std::map<std::string, const ParameterInfo*> byPath;
+
+    for (const ParameterInfo& info : graph->GetParameters())
+      byPath.emplace(info.path, &info);
+
+    for (const ExposedParameter& parameter : descriptor.parameters)
+    {
+      const auto it = byPath.find(parameter.path);
+
+      if (it == byPath.end())
+      {
+        add("parameter \"" + parameter.id + "\": path \"" + parameter.path +
+            "\" does not resolve in the graph");
+        continue;
+      }
+
+      const ParameterDesc& domain = it->second->desc;
+
+      if (parameter.minValue < domain.minValue || parameter.maxValue > domain.maxValue)
+        add("parameter \"" + parameter.id + "\": range widens the graph parameter's domain");
+    }
+
+    for (const Macro& macro : descriptor.macros)
+    {
+      for (const MacroTarget& target : macro.targets)
+      {
+        if (byPath.find(target.path) == byPath.end())
+          add("macro \"" + macro.id + "\": target \"" + target.path +
+              "\" does not resolve in the graph");
+      }
+    }
+  }
+
+  return errors.size() == before;
+}
+} // namespace galah

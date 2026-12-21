@@ -284,6 +284,13 @@ product proves it needs the CPU or the topology difference.
 - [ ] **P0 - Descriptor model.** `ProductDocument` types plus the versioned
   JSON codec and validation, next to `GraphDocument`; round-trip and
   invalid-document tests. Feeds nothing yet.
+  - **2026-12-21 (partial):** The headless half landed: `galah::ProductDescriptor`
+    in `galah/Product.h` (graph, exposed parameters, macros, product metadata),
+    the versioned JSON codec (`SaveProductJson`/`LoadProductJson`) and
+    `ValidateProduct` against a compiled graph's flattened namespace - stale
+    paths and exposed ranges that widen a parameter's domain are errors.
+    Round-trip and invalid-document tests in `tests/test_product.cpp`. The
+    editor half (positions and UI spec in `galahiplug`) is still open.
 - [ ] **P1 - Exposed parameters in the lab.** Toggle on each flattened
   parameter, edit name/group/range, list and reorder; the document verifies
   paths against the compiled graph.
