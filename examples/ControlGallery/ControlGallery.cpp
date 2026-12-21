@@ -1134,29 +1134,50 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       "(bounds, panelBounds, theme); Show(title, body, confirmLabel, onConfirm). A reusable "
       "confirmation on the shared modal stack with a danger-styled confirm and a cancel; one "
       "instance is reused by swapping its text and callback.");
-    const IRECT buttonRect = area.GetFromTop(30.f).GetFromLeft(std::min(160.f, area.W()));
-    const IRECT captionRect(area.L, buttonRect.B + 8.f, area.R, buttonRect.B + 26.f);
+    const IRECT buttonRow = area.GetFromTop(30.f);
+    const float width = std::min(150.f, 0.5f * (buttonRow.W() - 8.f));
+    const IRECT dangerRect(buttonRow.L, buttonRow.T, buttonRow.L + width, buttonRow.B);
+    const IRECT primaryRect(dangerRect.R + 8.f, buttonRow.T, dangerRect.R + 8.f + width,
+                            buttonRow.B);
+    const IRECT captionRect(area.L, buttonRow.B + 8.f, area.R, buttonRow.B + 26.f);
     auto* pCaption = new ITextControl(captionRect, "not confirmed yet",
                                       IText(theme.textSmall, EAlign::Near, theme.dimText)
                                         .WithFont(theme.fontBody));
     pViewport->AddChild(pCaption, captionRect);
+    const IText buttonText =
+      IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody);
     pViewport->AddChild(
       new galah::iplug::ActionButtonControl(
-        buttonRect,
+        dangerRect,
         [this, pCaption](IControl*)
         {
           mConfirm->Show("Delete something?", "This example has nothing to delete.",
                          "DELETE",
                          [pCaption]()
                          {
-                           pCaption->SetStr("confirmed");
+                           pCaption->SetStr("confirmed (danger)");
                            pCaption->SetDirty(false);
                          });
           mModalStack.Open(mConfirm);
         },
-        "open confirm", theme, theme.panel,
-        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
-      buttonRect);
+        "open danger", theme, theme.panel, buttonText),
+      dangerRect);
+    pViewport->AddChild(
+      new galah::iplug::ActionButtonControl(
+        primaryRect,
+        [this, pCaption](IControl*)
+        {
+          mConfirm->Show("Apply changes?", "Nothing is actually changed here.", "APPLY",
+                         [pCaption]()
+                         {
+                           pCaption->SetStr("confirmed (primary)");
+                           pCaption->SetDirty(false);
+                         },
+                         galah::iplug::ConfirmModal::Kind::Primary);
+          mModalStack.Open(mConfirm);
+        },
+        "open primary", theme, theme.panel, buttonText),
+      primaryRect);
   }
 
   // Graph canvas over the demo document.
