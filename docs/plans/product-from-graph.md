@@ -17,10 +17,11 @@ Exactly one product for now, so the plan is proven end to end before it grows:
 - **What:** a boutique black-metal distortion pedal - cold, aggressive,
   treble-forward, tight low end - with a fancy enclosure look.
 - **Graph:** input -> drive (distortion node) -> low cut -> high cut ->
-  presence -> level -> output, plus a bypass path. For testing it continues
-  into a clean NAM amp model and a cab IR so it plays like a full rig (the
-  repo's example `.nam`/`.wav` assets stand in until a clean model is
-  chosen). Optional later: gate and a cathedral-ish ambience.
+  presence -> level -> output, plus a bypass path. The product graph is the
+  pedal alone. To audition it, the lab test setup continues from it into a
+  clean NAM amp model and a cab IR (the repo's example `.nam`/`.wav` assets
+  stand in until a clean model is chosen). Optional later: gate and a
+  cathedral-ish ambience.
 - **Exposed parameters:** Drive, Bias, Low, High, Presence, Level (the host
   parameter list), with a footswitch for bypass and an LED in the UI.
 - **UI:** a boutique skin from the Theme: six knobs, a footswitch, an LED,
