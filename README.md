@@ -22,12 +22,6 @@ ctest --preset release
 
 Requirements: CMake 3.21+ and a C++20 compiler (MSVC 2022/2026 on Windows).
 
-## Naming
-
-Galah is the pink-and-grey cockatoo. The platform and its products use
-Australian creature names (Galah, Dropbear Loader), and the mode vocabulary
-uses its habitat (`den`, `roam`).
-
 ## License
 
 Not decided yet. Every dependency and contribution must stay compatible with
