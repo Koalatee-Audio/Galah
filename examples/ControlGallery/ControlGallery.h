@@ -15,6 +15,7 @@ enum EParams
   kKnobGain = 0,
   kKnobMix,
   kKnobTone,
+  kFootswitch,
   kNumParams
 };
 

@@ -18,6 +18,7 @@
 #include "galah/SvfProcessor.h"
 
 #include "galahiplug/GraphCanvasControl.h"
+#include "galahiplug/PedalControls.h"
 #include "galahiplug/WindowChrome.h"
 
 namespace
@@ -637,6 +638,7 @@ ControlGallery::ControlGallery(const InstanceInfo& info)
   GetParam(kKnobGain)->InitDouble("Gain", 0.0, -60.0, 12.0, 0.1, "dB");
   GetParam(kKnobMix)->InitDouble("Mix", 50.0, 0.0, 100.0, 1.0, "%");
   GetParam(kKnobTone)->InitDouble("Tone", 0.0, -12.0, 12.0, 0.1, "dB");
+  GetParam(kFootswitch)->InitBool("Footswitch", false);
 
   mDemoCatalog = std::make_unique<galah::iplug::NodeCatalog>(MakeDemoRegistry(), DemoTypes());
 
@@ -1075,6 +1077,19 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       new galah::iplug::DialKnobControl(knobMix, kKnobMix, theme, "Mix", knobStyle), knobMix);
     pViewport->AddChild(
       new galah::iplug::DialKnobControl(knobTone, kKnobTone, theme, "Tone", knobStyle), knobTone);
+  }
+
+  // Pedal footswitch and LED.
+  {
+    const IRECT area = nextRow(
+      120.f, "galah::iplug::FootswitchControl / LedControl",
+      "(bounds, paramIdx, theme[, invert]). The footswitch toggles its parameter on click; "
+      "the LED lights while it is on (invert flips it for a bypass parameter).");
+    const IRECT switchRect(area.L, area.T, area.L + 90.f, area.B);
+    const IRECT ledRect(area.L + 110.f, area.T + 20.f, area.L + 150.f, area.T + 60.f);
+    pViewport->AddChild(new galah::iplug::FootswitchControl(switchRect, kFootswitch, theme),
+                       switchRect);
+    pViewport->AddChild(new galah::iplug::LedControl(ledRect, kFootswitch, theme), ledRect);
   }
 
   // Gain meter.
