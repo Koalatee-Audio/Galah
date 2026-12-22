@@ -1,6 +1,7 @@
 #include "galah/Product.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <map>
@@ -637,48 +638,115 @@ double NoteDivisionFraction(std::string_view division)
 }
 
 bool CalculationRuntime::Prepare(const ProductDescriptor& descriptor,
-                                 const RuntimeGraph& graph, std::string& error)
+                                 const RuntimeGraph& graph, double sampleRate,
+                                 std::string& error)
 {
   error.clear();
-  mEntries.clear();
+  mTempoEntries.clear();
+  mConversionEntries.clear();
+
+  const auto fail = [&error](const std::string& context, const std::string& message)
+  { error += (error.empty() ? "" : " | ") + context + ": " + message; };
+
+  // from/to unit pair to a conversion; time units use the sample rate.
+  const auto resolveConversion = [sampleRate](const std::string& from, const std::string& to,
+                                              Conversion& conversion, double& factor)
+  {
+    conversion = Conversion::Multiply;
+    factor = 1.0;
+
+    if (from == to)
+      return true;
+
+    if (from == "percent" && to == "linear")
+      factor = 0.01;
+    else if (from == "linear" && to == "percent")
+      factor = 100.0;
+    else if (from == "hz" && to == "khz")
+      factor = 0.001;
+    else if (from == "khz" && to == "hz")
+      factor = 1000.0;
+    else if (from == "samples" && to == "ms" && sampleRate > 0.0)
+      factor = 1000.0 / sampleRate;
+    else if (from == "ms" && to == "samples" && sampleRate > 0.0)
+      factor = sampleRate / 1000.0;
+    else if (from == "linear" && to == "db")
+      conversion = Conversion::ToDb;
+    else if (from == "db" && to == "linear")
+      conversion = Conversion::FromDb;
+    else
+      return false;
+
+    return true;
+  };
 
   for (const Calculation& calculation : descriptor.calculations)
   {
     const std::string context = "calculation \"" + calculation.target + "\"";
-    const auto fail = [&error, &context](const std::string& message)
-    { error += (error.empty() ? "" : " | ") + context + ": " + message; };
-
-    if (calculation.kind != "tempo_sync")
-    {
-      fail("unknown kind \"" + calculation.kind + "\"");
-      continue;
-    }
-
-    const auto division = calculation.arguments.find("division");
-
-    if (division == calculation.arguments.end())
-    {
-      fail("missing division");
-      continue;
-    }
-
-    const double fraction = NoteDivisionFraction(division->second);
-
-    if (!(fraction > 0.0))
-    {
-      fail("unknown division \"" + division->second + "\"");
-      continue;
-    }
-
     const int targetIndex = FindParameterIndex(graph, calculation.target);
 
     if (targetIndex < 0)
     {
-      fail("target does not resolve in the graph");
+      fail(context, "target does not resolve in the graph");
       continue;
     }
 
-    mEntries.push_back({targetIndex, fraction});
+    if (calculation.kind == "tempo_sync")
+    {
+      const auto division = calculation.arguments.find("division");
+
+      if (division == calculation.arguments.end())
+      {
+        fail(context, "missing division");
+        continue;
+      }
+
+      const double fraction = NoteDivisionFraction(division->second);
+
+      if (!(fraction > 0.0))
+      {
+        fail(context, "unknown division \"" + division->second + "\"");
+        continue;
+      }
+
+      mTempoEntries.push_back({targetIndex, fraction});
+    }
+    else if (calculation.kind == "unit_conversion")
+    {
+      const auto source = calculation.arguments.find("source");
+      const auto from = calculation.arguments.find("from");
+      const auto to = calculation.arguments.find("to");
+
+      if (source == calculation.arguments.end() ||
+          from == calculation.arguments.end() || to == calculation.arguments.end())
+      {
+        fail(context, "unit_conversion needs source, from and to");
+        continue;
+      }
+
+      const int sourceIndex = FindParameterIndex(graph, source->second);
+
+      if (sourceIndex < 0)
+      {
+        fail(context, "source does not resolve in the graph");
+        continue;
+      }
+
+      Conversion conversion = Conversion::Multiply;
+      double factor = 1.0;
+
+      if (!resolveConversion(from->second, to->second, conversion, factor))
+      {
+        fail(context, "cannot convert \"" + from->second + "\" to \"" + to->second + "\"");
+        continue;
+      }
+
+      mConversionEntries.push_back({targetIndex, sourceIndex, conversion, factor});
+    }
+    else
+    {
+      fail(context, "unknown kind \"" + calculation.kind + "\"");
+    }
   }
 
   return error.empty();
@@ -686,13 +754,26 @@ bool CalculationRuntime::Prepare(const ProductDescriptor& descriptor,
 
 void CalculationRuntime::Process(RuntimeGraph& graph, double hostTempoBpm) const
 {
-  if (!(hostTempoBpm > 0.0))
-    return;
+  if (hostTempoBpm > 0.0)
+  {
+    // A whole note is four quarter beats of 60000 / bpm milliseconds.
+    const double wholeNoteMs = 240000.0 / hostTempoBpm;
 
-  // A whole note is four quarter beats of 60000 / bpm milliseconds.
-  const double wholeNoteMs = 240000.0 / hostTempoBpm;
+    for (const TempoEntry& entry : mTempoEntries)
+      graph.SetParameter(entry.targetIndex, entry.fraction * wholeNoteMs);
+  }
 
-  for (const Entry& entry : mEntries)
-    graph.SetParameter(entry.targetIndex, entry.fraction * wholeNoteMs);
+  for (const ConversionEntry& entry : mConversionEntries)
+  {
+    const double source = graph.GetParameter(entry.sourceIndex);
+    double value = source * entry.factor;
+
+    if (entry.conversion == Conversion::ToDb)
+      value = source > 0.0 ? 20.0 * std::log10(source) : -100.0;
+    else if (entry.conversion == Conversion::FromDb)
+      value = std::pow(10.0, source / 20.0);
+
+    graph.SetParameter(entry.targetIndex, value);
+  }
 }
 } // namespace galah

@@ -838,7 +838,7 @@ void GalahLab::ApplyPreviewCalculations()
   galah::CalculationRuntime calculations;
   std::string error;
 
-  if (!calculations.Prepare(mDocument.Product(), *mActiveGraph, error))
+  if (!calculations.Prepare(mDocument.Product(), *mActiveGraph, GetSampleRate(), error))
   {
     mStatus = "calculation: " + error;
     RefreshStatus();

@@ -175,7 +175,7 @@ void BinChicken::OnReset()
   {
     std::string calculationError;
 
-    if (!mCalculations.Prepare(mRuntime.Document().Product(), *mRuntime.Graph(),
+    if (!mCalculations.Prepare(mRuntime.Document().Product(), *mRuntime.Graph(), sampleRate,
                                calculationError))
       DBGMSG("Bin Chicken calculations: %s\n", calculationError.c_str());
   }

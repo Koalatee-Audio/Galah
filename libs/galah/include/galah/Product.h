@@ -175,25 +175,43 @@ double NoteDivisionFraction(std::string_view division);
 class CalculationRuntime
 {
 public:
-  /** Resolves the descriptor's calculations against graph. Reports every
-   *  problem in error and returns false when one remains. */
+  /** Resolves the descriptor's calculations against graph. sampleRate feeds
+   *  the time conversions. Reports every problem in error and returns false
+   *  when one remains. */
   bool Prepare(const ProductDescriptor& descriptor, const RuntimeGraph& graph,
-               std::string& error);
+               double sampleRate, std::string& error);
 
-  /** Writes every tempo-synced target for the host tempo. Allocation free, so
-   *  it can run from the audio thread (or the UI thread in the lab). */
+  /** Writes every derived target: tempo-synced values for the host tempo and
+   *  unit conversions from their source parameters. Allocation free, so it can
+   *  run from the audio thread (or the UI thread in the lab). */
   void Process(RuntimeGraph& graph, double hostTempoBpm) const;
 
-  bool IsEmpty() const { return mEntries.empty(); }
+  bool IsEmpty() const { return mTempoEntries.empty() && mConversionEntries.empty(); }
 
 private:
-  struct Entry
+  enum class Conversion
+  {
+    Multiply,
+    ToDb,
+    FromDb
+  };
+
+  struct TempoEntry
   {
     int targetIndex = -1;
     // Note length as a fraction of a whole note.
     double fraction = 0.0;
   };
 
-  std::vector<Entry> mEntries;
+  struct ConversionEntry
+  {
+    int targetIndex = -1;
+    int sourceIndex = -1;
+    Conversion conversion = Conversion::Multiply;
+    double factor = 1.0;
+  };
+
+  std::vector<TempoEntry> mTempoEntries;
+  std::vector<ConversionEntry> mConversionEntries;
 };
 } // namespace galah

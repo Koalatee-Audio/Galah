@@ -1,5 +1,6 @@
 #include "galah/Product.h"
 
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -192,13 +193,58 @@ void RunProductChecks()
 
     galah::CalculationRuntime calculations;
     std::string error;
-    CHECK(calculations.Prepare(descriptor, *compiled.graph, error));
+    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
     CHECK(error.empty());
 
     calculations.Process(*compiled.graph, 120.0);
     const int index = galah::FindParameterIndex(*compiled.graph, "n1/q");
     CHECK(index >= 0);
     CHECK_NEAR(compiled.graph->GetParameter(index), 62.5, 1e-9);
+  }
+
+  // Unit conversion: a linear source turned into dB.
+  {
+    galah::ProductDescriptor descriptor = MakeDescriptor();
+    descriptor.calculations.clear();
+    descriptor.calculations.push_back(
+      {"n1/q", "unit_conversion", {{"source", "n0/gain"}, {"from", "linear"}, {"to", "db"}}});
+
+    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
+    CHECK(compiled.Succeeded());
+
+    galah::CalculationRuntime calculations;
+    std::string error;
+    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
+
+    const int source = galah::FindParameterIndex(*compiled.graph, "n0/gain");
+    const int target = galah::FindParameterIndex(*compiled.graph, "n1/q");
+    CHECK(source >= 0);
+    CHECK(target >= 0);
+
+    compiled.graph->SetParameter(source, 2.0);
+    calculations.Process(*compiled.graph, 120.0);
+    CHECK_NEAR(compiled.graph->GetParameter(target), 20.0 * std::log10(2.0), 1e-9);
+  }
+
+  // Time conversion uses the sample rate: 480 samples at 48 kHz is 10 ms.
+  {
+    galah::ProductDescriptor descriptor = MakeDescriptor();
+    descriptor.calculations.clear();
+    descriptor.calculations.push_back({"n1/frequency", "unit_conversion",
+                                       {{"source", "n0/gain"},
+                                        {"from", "samples"},
+                                        {"to", "ms"}}});
+
+    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
+    galah::CalculationRuntime calculations;
+    std::string error;
+    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
+
+    compiled.graph->SetParameter(galah::FindParameterIndex(*compiled.graph, "n0/gain"), 480.0);
+    calculations.Process(*compiled.graph, 120.0);
+    CHECK_NEAR(
+      compiled.graph->GetParameter(galah::FindParameterIndex(*compiled.graph, "n1/frequency")),
+      10.0, 1e-9);
   }
 
   // An unknown division is reported, not silently skipped.
@@ -209,7 +255,7 @@ void RunProductChecks()
 
     galah::CalculationRuntime calculations;
     std::string error;
-    CHECK(!calculations.Prepare(descriptor, *compiled.graph, error));
+    CHECK(!calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
     CHECK(!error.empty());
   }
 

@@ -338,9 +338,15 @@ product proves it needs the CPU or the topology difference.
     from the flattened list, edit id/name/group/unit/min/max/default/skew,
     remove and reorder. The status line reports `ValidateProduct` against the
     live graph, so stale paths and widened ranges are visible while editing.
-- [ ] **P2 - Calculations.** The named calculation kinds (tempo sync and the
-  shared note-division table first), the UI-thread evaluator, host tempo and
-  sample rate as inputs, and a stand-in tempo in the lab preview.
+- [x] **P2 - Calculations.** The named calculation kinds (tempo sync and unit
+  conversion, with the shared note-division table), the DSP evaluator, host
+  tempo and sample rate as inputs, and a stand-in tempo in the lab preview.
+  - **2026-12-22:** Done. `CalculationRuntime` resolves targets and parses
+    arguments off the audio thread; `Process()` runs per block in the DSP and
+    is allocation free. `tempo_sync` (division table) and `unit_conversion`
+    (percent/linear/dB, Hz/kHz, samples/ms at the project rate) are the first
+    named kinds; the macro flavor lives in the macro mechanism (P8). The lab
+    evaluates with its stand-in tempo field.
 - [x] **P3 - UI spec and preview.** Element model (knob, slider, button,
   toggle, meter, label, panel, tab), a form-based editor and a live preview
   bound to the graph's parameter store through the shared galahiplug mapping.
