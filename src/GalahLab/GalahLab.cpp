@@ -58,6 +58,13 @@ GalahLab::GalahLab(const InstanceInfo& info)
 {
   GetParam(kOutputGain)->InitDouble("Output", 0.0, -60.0, 12.0, 0.1, "dB");
 
+  // Preview slots: re-initialized from the exposed parameters when the
+  // preview tab is laid out, so the real kit controls can bind to them.
+  for (int index = kPreviewParameter; index < kPreviewParameterEnd; ++index)
+    GetParam(index)->InitDouble("Preview", 0.0, 0.0, 1.0, 0.001, "");
+
+  GetParam(kPreviewBypass)->InitBool("Bypass", false);
+
   mCatalog = std::make_unique<galah::iplug::NodeCatalog>(galah::lab::MakeLabRegistry(),
                                                         galah::lab::LabTypes());
 
@@ -67,6 +74,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
   mDocument.SetGraphInput(initial, 0);
   mDocument.SetGraphOutput(initial, 0);
   mDocument.Select(initial);
+
+
 
   CreateTimer();
 
@@ -487,7 +496,30 @@ bool GalahLab::OnMessage(int msgTag, int /*ctrlTag*/, int dataSize, const void* 
 void GalahLab::OnParamChange(int paramIdx)
 {
   if (paramIdx == kOutputGain)
+  {
     ApplyOutputGain();
+    return;
+  }
+
+  // Preview controls write through the exposed parameter into the graph.
+  if (paramIdx >= kPreviewParameter && paramIdx < kPreviewParameterEnd)
+  {
+    const int exposed = paramIdx - kPreviewParameter;
+    const std::vector<galah::ExposedParameter>& parameters =
+      mDocument.Product().parameters;
+
+    if (mActiveGraph == nullptr || exposed >= static_cast<int>(parameters.size()))
+      return;
+
+    for (const galah::ParameterInfo& info : mParameters)
+    {
+      if (info.path == parameters[static_cast<std::size_t>(exposed)].path)
+      {
+        mActiveGraph->SetParameter(info.index, GetParam(paramIdx)->Value());
+        return;
+      }
+    }
+  }
 }
 
 void GalahLab::ApplyOutputGain()
@@ -817,36 +849,36 @@ void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
   const IText iconText =
     IText(theme.textNormal, EAlign::Center, theme.dimText).WithFont(galah::iplug::kRemixIconFont);
 
-  // Tabs: exposed parameters or the UI spec.
+  // Tabs: parameters, UI spec or the preview.
   IRECT content = canvas.GetPadded(-10.f);
-  const IRECT tabArea = content.GetFromTop(24.f).GetFromLeft(230.f);
+  const IRECT tabArea = content.GetFromTop(24.f).GetFromLeft(360.f);
   content = content.GetReducedFromTop(32.f);
 
   const IText tabText =
     IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody);
-  const IRECT parametersTab = tabArea.GetFromLeft(110.f);
-  const IRECT uiTab = parametersTab.GetTranslated(116.f, 0.f);
-  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
-    parametersTab,
-    [this](IControl*)
-    {
-      mProductUiMode = false;
-      mProductDirty = true;
-    },
-    "PARAMETERS", theme, mProductUiMode ? theme.header : theme.accent, tabText));
-  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
-    uiTab,
-    [this](IControl*)
-    {
-      mProductUiMode = true;
-      mProductDirty = true;
-    },
-    "UI", theme, mProductUiMode ? theme.accent : theme.header, tabText));
+  IRECT tab = tabArea.GetFromLeft(116.f);
+  const auto attachTab = [&](const char* label, int index)
+  {
+    pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+      tab,
+      [this, index](IControl*)
+      {
+        mProductTab = index;
+        mProductDirty = true;
+      },
+      label, theme, mProductTab == index ? theme.accent : theme.header, tabText));
+    tab = tab.GetTranslated(tab.W() + 6.f, 0.f);
+  };
+  attachTab("PARAMETERS", 0);
+  attachTab("UI", 1);
+  attachTab("PREVIEW", 2);
 
-  if (mProductUiMode)
+  if (mProductTab == 0)
+    AttachParameterEditor(pGraphics, sidebar, content, theme, smallText, iconText);
+  else if (mProductTab == 1)
     AttachUiEditor(pGraphics, sidebar, content, theme, smallText, iconText);
   else
-    AttachParameterEditor(pGraphics, sidebar, content, theme, smallText, iconText);
+    AttachPreview(pGraphics, sidebar, content, theme, smallText);
 }
 
 void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
@@ -1295,6 +1327,140 @@ galah::iplug::UiElement* GalahLab::FindUiElement(const std::string& id)
   }
 
   return nullptr;
+}
+
+void GalahLab::ConfigurePreviewParameters()
+{
+  const std::vector<galah::ExposedParameter>& exposed = mDocument.Product().parameters;
+
+  for (int index = 0; index < kPreviewParameterCount; ++index)
+  {
+    IParam* param = GetParam(kPreviewParameter + index);
+
+    if (index >= static_cast<int>(exposed.size()))
+    {
+      param->InitDouble("Preview", 0.0, 0.0, 1.0, 0.001, "");
+      param->Set(0.0);
+      continue;
+    }
+
+    const galah::ExposedParameter& parameter = exposed[static_cast<std::size_t>(index)];
+    const double step = std::max((parameter.maxValue - parameter.minValue) / 1000.0, 1e-6);
+    param->InitDouble(parameter.name.c_str(), parameter.defaultValue, parameter.minValue,
+                      parameter.maxValue, step, parameter.unit.c_str());
+
+    // Start from the live graph value, not the document default.
+    double value = parameter.defaultValue;
+
+    if (mActiveGraph != nullptr)
+    {
+      for (const galah::ParameterInfo& info : mParameters)
+      {
+        if (info.path == parameter.path)
+        {
+          value = mActiveGraph->GetParameter(info.index);
+          break;
+        }
+      }
+    }
+
+    param->Set(value);
+  }
+}
+
+void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& content,
+                             const galah::iplug::Theme& theme, const IText& smallText)
+{
+  // Sidebar: what the preview is.
+  IRECT column = sidebar.GetPadded(-10.f);
+  pGraphics->AttachControl(new ITextControl(column.GetFromTop(16.f), "PREVIEW", smallText));
+  column = column.GetReducedFromTop(24.f);
+  pGraphics->AttachControl(new ITextControl(
+    column.GetFromTop(24.f), "Drag a knob to hear it.",
+    IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody)));
+
+  ConfigurePreviewParameters();
+
+  // Fit the designed canvas into the content area.
+  const galah::iplug::UiSpec& spec = mDocument.Ui();
+  const float specWidth = std::max(1.f, static_cast<float>(spec.width));
+  const float specHeight = std::max(1.f, static_cast<float>(spec.height));
+  const float scale = std::min(content.W() / specWidth, content.H() / specHeight);
+  const float width = specWidth * scale;
+  const float height = specHeight * scale;
+  const IRECT frame(content.MW() - width * 0.5f, content.MH() - height * 0.5f,
+                    content.MW() + width * 0.5f, content.MH() + height * 0.5f);
+
+  pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(frame, theme));
+
+  const auto mapBounds = [&frame, scale](const galah::iplug::UiElement& element)
+  {
+    return IRECT(frame.L + element.x * scale, frame.T + element.y * scale,
+                 frame.L + (element.x + element.width) * scale,
+                 frame.T + (element.y + element.height) * scale);
+  };
+
+  const auto previewIndex = [this](const std::string& id)
+  {
+    const std::vector<galah::ExposedParameter>& parameters =
+      mDocument.Product().parameters;
+
+    for (int index = 0;
+         index < static_cast<int>(parameters.size()) && index < kPreviewParameterCount;
+         ++index)
+    {
+      if (parameters[static_cast<std::size_t>(index)].id == id)
+        return kPreviewParameter + index;
+    }
+
+    return -1;
+  };
+
+  for (const galah::iplug::UiElement& element : spec.elements)
+  {
+    const IRECT bounds = mapBounds(element);
+
+    switch (element.type)
+    {
+      case galah::iplug::UiElementType::Knob:
+      {
+        const int index = previewIndex(element.parameter);
+
+        if (index >= 0)
+          pGraphics->AttachControl(new galah::iplug::DialKnobControl(
+            bounds, index, theme, element.text.c_str()));
+        break;
+      }
+      case galah::iplug::UiElementType::Label:
+      {
+        float size = theme.textNormal;
+
+        if (element.style == 1)
+          size = theme.textTitle;
+        else if (element.style == 2)
+          size = theme.textSmall;
+
+        const ::iplug::igraphics::IColor color = element.style == 2 ? theme.dimText : theme.text;
+        pGraphics->AttachControl(new ITextControl(
+          bounds, element.text.c_str(),
+          IText(size * scale, EAlign::Center, color).WithFont(theme.fontBody)));
+        break;
+      }
+      case galah::iplug::UiElementType::Panel:
+        pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(bounds, theme));
+        break;
+      case galah::iplug::UiElementType::Footswitch:
+        pGraphics->AttachControl(
+          new galah::iplug::FootswitchControl(bounds, kPreviewBypass, theme));
+        break;
+      case galah::iplug::UiElementType::Led:
+        pGraphics->AttachControl(
+          new galah::iplug::LedControl(bounds, kPreviewBypass, theme, /*invert*/ true));
+        break;
+      default:
+        break;
+    }
+  }
 }
 #endif
 

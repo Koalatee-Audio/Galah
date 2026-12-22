@@ -15,6 +15,7 @@
 #include "galahiplug/MeterMath.h"
 #include "galahiplug/Modal.h"
 #include "galahiplug/ParameterField.h"
+#include "galahiplug/PedalControls.h"
 #include "galahiplug/SegmentStripControl.h"
 #include "galahiplug/SliderControl.h"
 #include "galahiplug/SplitButtonControl.h"

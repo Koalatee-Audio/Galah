@@ -23,9 +23,16 @@ class GraphCanvasControl;
 
 const int kNumPresets = 1;
 
+/** Host parameters reserved for the UI preview: one per exposed parameter plus
+ *  the bypass switch the footswitch and LED bind to. */
+constexpr int kPreviewParameterCount = 32;
+
 enum EParams
 {
   kOutputGain = 0,
+  kPreviewParameter = 1,
+  kPreviewParameterEnd = kPreviewParameter + kPreviewParameterCount,
+  kPreviewBypass = kPreviewParameterEnd,
   kNumParams
 };
 
@@ -85,6 +92,13 @@ private:
                       const galah::iplug::Theme& theme,
                       const ::iplug::igraphics::IText& smallText,
                       const ::iplug::igraphics::IText& iconText);
+  /** Live preview of the UI spec, bound to the graph's parameter store. */
+  void AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& content,
+                     const galah::iplug::Theme& theme,
+                     const ::iplug::igraphics::IText& smallText);
+  /** Points the preview host parameters at the exposed parameters and their
+   *  live store values. */
+  void ConfigurePreviewParameters();
   galah::ExposedParameter* FindExposed(const std::string& id);
   galah::iplug::UiElement* FindUiElement(const std::string& id);
   void ExposeParameter(const std::string& path);
@@ -105,8 +119,8 @@ private:
   // Deferred re-layout: rebuilding from inside a control's callback would
   // delete that control while it runs.
   bool mProductDirty = false;
-  // Product editor tab: parameters or the UI spec.
-  bool mProductUiMode = false;
+  // Product editor tab: 0 parameters, 1 UI spec, 2 preview.
+  int mProductTab = 0;
   // Exposed parameter being edited, by product id.
   std::string mSelectedExposed;
   // UI element being edited, by element id.
