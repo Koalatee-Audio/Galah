@@ -77,7 +77,16 @@ private:
   /** Product editing mode: exposed parameters over the compiled graph. */
   void AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& canvas,
                            const galah::iplug::Theme& theme);
+  void AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& content,
+                             const galah::iplug::Theme& theme,
+                             const ::iplug::igraphics::IText& smallText,
+                             const ::iplug::igraphics::IText& iconText);
+  void AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& content,
+                      const galah::iplug::Theme& theme,
+                      const ::iplug::igraphics::IText& smallText,
+                      const ::iplug::igraphics::IText& iconText);
   galah::ExposedParameter* FindExposed(const std::string& id);
+  galah::iplug::UiElement* FindUiElement(const std::string& id);
   void ExposeParameter(const std::string& path);
   void RemoveSelectedExposed();
   void MoveSelectedExposed(int delta);
@@ -96,8 +105,12 @@ private:
   // Deferred re-layout: rebuilding from inside a control's callback would
   // delete that control while it runs.
   bool mProductDirty = false;
+  // Product editor tab: parameters or the UI spec.
+  bool mProductUiMode = false;
   // Exposed parameter being edited, by product id.
   std::string mSelectedExposed;
+  // UI element being edited, by element id.
+  std::string mSelectedUiElement;
   // Owned theme value so the header toggle can switch modes; controls reference
   // this object, which is rebuilt in place.
   galah::iplug::Theme mTheme;

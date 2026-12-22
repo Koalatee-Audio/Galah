@@ -789,6 +789,26 @@ galah::ExposedParameter* GalahLab::FindExposed(const std::string& id)
   return nullptr;
 }
 
+#if IPLUG_EDITOR
+namespace
+{
+/** Strict number parse for the editor fields: whole string, finite value. */
+bool ParseNumber(const char* text, double& value)
+{
+  if (text == nullptr || *text == '\0')
+    return false;
+
+  char* end = nullptr;
+  const double parsed = std::strtod(text, &end);
+
+  if (end == text || *end != '\0' || !std::isfinite(parsed))
+    return false;
+
+  value = parsed;
+  return true;
+}
+} // namespace
+
 void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
                                    const IRECT& canvas, const galah::iplug::Theme& theme)
 {
@@ -797,6 +817,42 @@ void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
   const IText iconText =
     IText(theme.textNormal, EAlign::Center, theme.dimText).WithFont(galah::iplug::kRemixIconFont);
 
+  // Tabs: exposed parameters or the UI spec.
+  IRECT content = canvas.GetPadded(-10.f);
+  const IRECT tabArea = content.GetFromTop(24.f).GetFromLeft(230.f);
+  content = content.GetReducedFromTop(32.f);
+
+  const IText tabText =
+    IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody);
+  const IRECT parametersTab = tabArea.GetFromLeft(110.f);
+  const IRECT uiTab = parametersTab.GetTranslated(116.f, 0.f);
+  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+    parametersTab,
+    [this](IControl*)
+    {
+      mProductUiMode = false;
+      mProductDirty = true;
+    },
+    "PARAMETERS", theme, mProductUiMode ? theme.header : theme.accent, tabText));
+  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+    uiTab,
+    [this](IControl*)
+    {
+      mProductUiMode = true;
+      mProductDirty = true;
+    },
+    "UI", theme, mProductUiMode ? theme.accent : theme.header, tabText));
+
+  if (mProductUiMode)
+    AttachUiEditor(pGraphics, sidebar, content, theme, smallText, iconText);
+  else
+    AttachParameterEditor(pGraphics, sidebar, content, theme, smallText, iconText);
+}
+
+void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
+                                     const IRECT& content, const galah::iplug::Theme& theme,
+                                     const IText& smallText, const IText& iconText)
+{
   // Sidebar: the exposed parameters in host order, with their actions.
   IRECT column = sidebar.GetPadded(-10.f);
   const IRECT actionsArea = column.GetFromBottom(24.f);
@@ -833,7 +889,6 @@ void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
     iconText, theme.text));
 
   // Canvas: graph parameters on the left, the selected exposed one on the right.
-  const IRECT content = canvas.GetPadded(-10.f);
   const float leftWidth = content.W() * 0.46f;
   const IRECT availableColumn = content.GetFromLeft(leftWidth);
   const IRECT fieldsColumn = content.GetReducedFromLeft(leftWidth + 12.f);
@@ -896,21 +951,6 @@ void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
       return;
 
     const std::string value = text != nullptr ? text : "";
-    const auto parse = [](const std::string& source, double& number)
-    {
-      if (source.empty())
-        return false;
-
-      char* end = nullptr;
-      const double parsed = std::strtod(source.c_str(), &end);
-
-      if (end == source.c_str() || *end != '\0' || !std::isfinite(parsed))
-        return false;
-
-      number = parsed;
-      return true;
-    };
-
     double number = 0.0;
 
     switch (field)
@@ -926,19 +966,19 @@ void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
       case Field::Group: parameter->group = value; break;
       case Field::Unit: parameter->unit = value; break;
       case Field::Min:
-        if (parse(value, number))
+        if (ParseNumber(value.c_str(), number))
           parameter->minValue = number;
         break;
       case Field::Max:
-        if (parse(value, number))
+        if (ParseNumber(value.c_str(), number))
           parameter->maxValue = number;
         break;
       case Field::Default:
-        if (parse(value, number))
+        if (ParseNumber(value.c_str(), number))
           parameter->defaultValue = number;
         break;
       case Field::Skew:
-        if (parse(value, number))
+        if (ParseNumber(value.c_str(), number))
           parameter->skew = number;
         break;
     }
@@ -986,6 +1026,277 @@ void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
   addRow("Skew", format(selected->skew),
          [update](const char* text) { update(Field::Skew, text); });
 }
+
+void GalahLab::AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& content,
+                              const galah::iplug::Theme& theme, const IText& smallText,
+                              const IText& iconText)
+{
+  // Sidebar: the UI elements with their actions.
+  IRECT column = sidebar.GetPadded(-10.f);
+  const IRECT actionsArea = column.GetFromBottom(24.f);
+  column = column.GetReducedFromBottom(32.f);
+  pGraphics->AttachControl(new ITextControl(column.GetFromTop(16.f), "UI ELEMENTS", smallText));
+  const IRECT elementsArea = column.GetReducedFromTop(22.f);
+
+  std::vector<galah::iplug::ListItem> items;
+
+  for (const galah::iplug::UiElement& element : mDocument.Ui().elements)
+  {
+    items.push_back(
+      {element.id, element.id + "  " + galah::iplug::UiElementTypeName(element.type), ""});
+  }
+
+  auto* list = new galah::iplug::ListControl(elementsArea, theme, std::move(items));
+  list->OnSelect = [this](const std::string& id)
+  {
+    mSelectedUiElement = id;
+    mProductDirty = true;
+  };
+  pGraphics->AttachControl(list);
+
+  const float actionWidth = actionsArea.W() / 4.f;
+  const IRECT addArea(actionsArea.L, actionsArea.T, actionsArea.L + actionWidth, actionsArea.B);
+  const IRECT removeArea(addArea.R, actionsArea.T, addArea.R + actionWidth, actionsArea.B);
+  const IRECT upArea(removeArea.R, actionsArea.T, removeArea.R + actionWidth, actionsArea.B);
+  const IRECT downArea(upArea.R, actionsArea.T, actionsArea.R, actionsArea.B);
+
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    addArea,
+    [this](IControl*)
+    {
+      galah::iplug::UiElement element;
+      element.type = galah::iplug::UiElementType::Knob;
+
+      if (!mDocument.Product().parameters.empty())
+        element.parameter = mDocument.Product().parameters.front().id;
+
+      int suffix = 1;
+
+      while (FindUiElement("element" + std::to_string(suffix)) != nullptr)
+        ++suffix;
+
+      element.id = "element" + std::to_string(suffix);
+      mDocument.Ui().elements.push_back(element);
+      mSelectedUiElement = element.id;
+      mDirty = true;
+      mProductDirty = true;
+    },
+    galah::iplug::kIconRiAddLine, iconText, theme.text));
+
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    removeArea,
+    [this](IControl*)
+    {
+      auto& elements = mDocument.Ui().elements;
+      const auto entry = std::find_if(
+        elements.begin(), elements.end(), [this](const galah::iplug::UiElement& element)
+        { return element.id == mSelectedUiElement; });
+
+      if (entry == elements.end())
+        return;
+
+      elements.erase(entry);
+      mSelectedUiElement.clear();
+      mDirty = true;
+      mProductDirty = true;
+    },
+    galah::iplug::kIconRiDeleteBinLine, iconText, theme.text));
+
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    upArea,
+    [this](IControl*)
+    {
+      auto& elements = mDocument.Ui().elements;
+      const auto entry = std::find_if(
+        elements.begin(), elements.end(), [this](const galah::iplug::UiElement& element)
+        { return element.id == mSelectedUiElement; });
+
+      if (entry == elements.end())
+        return;
+
+      const int index = static_cast<int>(std::distance(elements.begin(), entry));
+
+      if (index > 0)
+        std::swap(elements[static_cast<std::size_t>(index)],
+                  elements[static_cast<std::size_t>(index - 1)]);
+
+      mDirty = true;
+      mProductDirty = true;
+    },
+    galah::iplug::kIconRiArrowUpLine, iconText, theme.text));
+
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    downArea,
+    [this](IControl*)
+    {
+      auto& elements = mDocument.Ui().elements;
+      const auto entry = std::find_if(
+        elements.begin(), elements.end(), [this](const galah::iplug::UiElement& element)
+        { return element.id == mSelectedUiElement; });
+
+      if (entry == elements.end())
+        return;
+
+      const int index = static_cast<int>(std::distance(elements.begin(), entry));
+
+      if (index + 1 < static_cast<int>(elements.size()))
+        std::swap(elements[static_cast<std::size_t>(index)],
+                  elements[static_cast<std::size_t>(index + 1)]);
+
+      mDirty = true;
+      mProductDirty = true;
+    },
+    galah::iplug::kIconRiArrowDownLine, iconText, theme.text));
+
+  // Fields: the spec size, then the selected element.
+  IRECT rows = content;
+  char formatted[64];
+  const auto format = [&formatted](double value)
+  {
+    std::snprintf(formatted, sizeof(formatted), "%.6g", value);
+    return std::string(formatted);
+  };
+
+  const auto addRow = [&rows, pGraphics, &theme, &smallText](
+                        const char* label, const std::string& value,
+                        std::function<void(const char*)> onChange)
+  {
+    const IRECT row = rows.GetFromTop(22.f);
+    rows = rows.GetReducedFromTop(26.f);
+    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(60.f), label, smallText));
+    auto* entry =
+      new galah::iplug::TextEntryControl(row.GetReducedFromLeft(64.f), value.c_str(), theme);
+    entry->OnChange = std::move(onChange);
+    pGraphics->AttachControl(entry);
+  };
+
+  addRow("Width", std::to_string(mDocument.Ui().width),
+         [this](const char* text)
+         {
+           double value = 0.0;
+
+           if (ParseNumber(text, value))
+             mDocument.Ui().width = static_cast<int>(value);
+
+           mDirty = true;
+         });
+  addRow("Height", std::to_string(mDocument.Ui().height),
+         [this](const char* text)
+         {
+           double value = 0.0;
+
+           if (ParseNumber(text, value))
+             mDocument.Ui().height = static_cast<int>(value);
+
+           mDirty = true;
+         });
+
+  galah::iplug::UiElement* selected = FindUiElement(mSelectedUiElement);
+
+  if (selected == nullptr)
+  {
+    pGraphics->AttachControl(new ITextControl(
+      rows.GetFromTop(24.f), "Select or add a UI element",
+      IText(theme.textNormal, EAlign::Near, theme.dimText).WithFont(theme.fontBody)));
+    return;
+  }
+
+  enum class UiField
+  {
+    Id,
+    Type,
+    X,
+    Y,
+    Width,
+    Height,
+    Parameter,
+    Text,
+    Style
+  };
+
+  const auto update = [this](UiField field, const char* text)
+  {
+    galah::iplug::UiElement* element = FindUiElement(mSelectedUiElement);
+
+    if (element == nullptr)
+      return;
+
+    const std::string value = text != nullptr ? text : "";
+    double number = 0.0;
+
+    switch (field)
+    {
+      case UiField::Id:
+        if (!value.empty())
+        {
+          element->id = value;
+          mSelectedUiElement = value;
+        }
+        break;
+      case UiField::Type:
+      {
+        galah::iplug::UiElementType type;
+
+        if (galah::iplug::UiElementTypeFromName(value.c_str(), type))
+          element->type = type;
+        break;
+      }
+      case UiField::X:
+        if (ParseNumber(value.c_str(), number))
+          element->x = static_cast<float>(number);
+        break;
+      case UiField::Y:
+        if (ParseNumber(value.c_str(), number))
+          element->y = static_cast<float>(number);
+        break;
+      case UiField::Width:
+        if (ParseNumber(value.c_str(), number))
+          element->width = static_cast<float>(number);
+        break;
+      case UiField::Height:
+        if (ParseNumber(value.c_str(), number))
+          element->height = static_cast<float>(number);
+        break;
+      case UiField::Parameter: element->parameter = value; break;
+      case UiField::Text: element->text = value; break;
+      case UiField::Style:
+        if (ParseNumber(value.c_str(), number))
+          element->style = static_cast<int>(number);
+        break;
+    }
+
+    mDirty = true;
+    mStatus = "edited " + element->id;
+    RefreshStatus();
+  };
+
+  addRow("Id", selected->id, [update](const char* text) { update(UiField::Id, text); });
+  addRow("Type", galah::iplug::UiElementTypeName(selected->type),
+         [update](const char* text) { update(UiField::Type, text); });
+  addRow("X", format(selected->x), [update](const char* text) { update(UiField::X, text); });
+  addRow("Y", format(selected->y), [update](const char* text) { update(UiField::Y, text); });
+  addRow("W", format(selected->width),
+         [update](const char* text) { update(UiField::Width, text); });
+  addRow("H", format(selected->height),
+         [update](const char* text) { update(UiField::Height, text); });
+  addRow("Parameter", selected->parameter,
+         [update](const char* text) { update(UiField::Parameter, text); });
+  addRow("Text", selected->text, [update](const char* text) { update(UiField::Text, text); });
+  addRow("Style", std::to_string(selected->style),
+         [update](const char* text) { update(UiField::Style, text); });
+}
+
+galah::iplug::UiElement* GalahLab::FindUiElement(const std::string& id)
+{
+  for (galah::iplug::UiElement& element : mDocument.Ui().elements)
+  {
+    if (element.id == id)
+      return &element;
+  }
+
+  return nullptr;
+}
+#endif
 
 void GalahLab::ExposeParameter(const std::string& path)
 {

@@ -25,6 +25,9 @@ enum class UiElementType
 /** Lowercase name used in the JSON and for diagnostics. */
 const char* UiElementTypeName(UiElementType type);
 
+/** Finds a type by its lowercase name; false when unknown. */
+bool UiElementTypeFromName(const char* name, UiElementType& type);
+
 /** One placed control in the designed product UI. */
 struct UiElement
 {

@@ -1,6 +1,6 @@
 #include "galahiplug/UiSpec.h"
 
-#include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -64,14 +64,9 @@ bool ReadElement(const nlohmann::json& entry, UiElement& element, std::string& e
     return Fail(error, context + ": type must be a string");
 
   const std::string name = type->get<std::string>();
-  const auto match = std::find_if(std::begin(kTypeNames), std::end(kTypeNames),
-                                 [&name](const TypeName& candidate)
-                                 { return name == candidate.name; });
 
-  if (match == std::end(kTypeNames))
+  if (!UiElementTypeFromName(name.c_str(), element.type))
     return Fail(error, context + ": unknown type \"" + name + "\"");
-
-  element.type = match->type;
 
   const auto bounds = entry.find("bounds");
 
@@ -112,6 +107,23 @@ const char* UiElementTypeName(UiElementType type)
   }
 
   return "unknown";
+}
+
+bool UiElementTypeFromName(const char* name, UiElementType& type)
+{
+  if (name == nullptr)
+    return false;
+
+  for (const TypeName& entry : kTypeNames)
+  {
+    if (std::strcmp(entry.name, name) == 0)
+    {
+      type = entry.type;
+      return true;
+    }
+  }
+
+  return false;
 }
 
 std::string SaveUiJson(const UiSpec& spec)
