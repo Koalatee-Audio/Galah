@@ -74,6 +74,13 @@ private:
   void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
   void RefreshCanvas();
   void RefreshStatus();
+  /** Product editing mode: exposed parameters over the compiled graph. */
+  void AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& canvas,
+                           const galah::iplug::Theme& theme);
+  galah::ExposedParameter* FindExposed(const std::string& id);
+  void ExposeParameter(const std::string& path);
+  void RemoveSelectedExposed();
+  void MoveSelectedExposed(int delta);
 
   galah::iplug::GraphDocument mDocument;
   std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
@@ -84,6 +91,13 @@ private:
   galah::iplug::ConfirmModal* mConfirm = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
+  // Product editor mode: the body shows exposed parameters instead of the graph.
+  bool mProductMode = false;
+  // Deferred re-layout: rebuilding from inside a control's callback would
+  // delete that control while it runs.
+  bool mProductDirty = false;
+  // Exposed parameter being edited, by product id.
+  std::string mSelectedExposed;
   // Owned theme value so the header toggle can switch modes; controls reference
   // this object, which is rebuilt in place.
   galah::iplug::Theme mTheme;

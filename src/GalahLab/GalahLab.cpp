@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -128,7 +129,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
                                                .WithFont(theme.fontDisplay)));
 
     // Project actions live in the header; the status line sits before them.
-    const IRECT iconArea(header.R - 156.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
+    const IRECT iconArea(header.R - 186.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
     IRECT iconColumn = iconArea;
     const auto nextIcon = [&iconColumn]()
     {
@@ -138,6 +139,16 @@ GalahLab::GalahLab(const InstanceInfo& info)
     };
     const IText iconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
                              .WithFont(galah::iplug::kRemixIconFont);
+    // Switches between the graph canvas and the product editor.
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(),
+      [this](IControl*)
+      {
+        mProductMode = !mProductMode;
+        mProductDirty = true;
+      },
+      mProductMode ? galah::iplug::kIconRiFlowChart : galah::iplug::kIconRiEqualizerLine,
+      iconText, theme.text));
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
       nextIcon(),
       [this](IControl*)
@@ -198,6 +209,24 @@ GalahLab::GalahLab(const InstanceInfo& info)
                          .WithFont(theme.fontBody)),
       kStatusTag);
 
+    // Attached last in both modes so it draws above everything else.
+    const auto attachConfirm = [&]()
+    {
+      const IRECT panelBounds(bounds.MW() - 220.f, bounds.MH() - 90.f, bounds.MW() + 220.f,
+                              bounds.MH() + 90.f);
+      mConfirm = new galah::iplug::ConfirmModal(bounds, panelBounds, theme);
+      pGraphics->AttachControl(mConfirm);
+      mConfirm->SetModalStack(&mModalStack);
+      mConfirm->Hide(true);
+    };
+
+    if (mProductMode)
+    {
+      AttachProductEditor(pGraphics, sidebar, canvas, theme);
+      attachConfirm();
+      return;
+    }
+
     auto* canvasControl = new galah::iplug::GraphCanvasControl(canvas.GetPadded(-1.f), mDocument,
                                                                *mCatalog, theme);
     canvasControl->OnStructureChanged = [this]()
@@ -247,13 +276,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachControl(
       new galah::iplug::SliderControl(outputArea, kOutputGain, "Output", theme));
 
-    // Attached last so it draws above everything else.
-    const IRECT panelBounds(bounds.MW() - 220.f, bounds.MH() - 90.f, bounds.MW() + 220.f,
-                            bounds.MH() + 90.f);
-    mConfirm = new galah::iplug::ConfirmModal(bounds, panelBounds, theme);
-    pGraphics->AttachControl(mConfirm);
-    mConfirm->SetModalStack(&mModalStack);
-    mConfirm->Hide(true);
+    attachConfirm();
   };
 #endif
 }
@@ -359,6 +382,16 @@ void GalahLab::OnIdle()
     galah::iplug::SetThemeMode(
       mTheme, mTheme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::Theme::Mode::Light
                                                             : galah::iplug::Theme::Mode::Dark);
+
+    if (IGraphics* pGraphics = GetUI())
+      LayoutUI(pGraphics);
+
+    return;
+  }
+
+  if (mProductDirty)
+  {
+    mProductDirty = false;
 
     if (IGraphics* pGraphics = GetUI())
       LayoutUI(pGraphics);
@@ -496,6 +529,7 @@ void GalahLab::NewDocument()
   mDocument.Select(node);
 
   mDirty = false;
+  mProductDirty = true;
   RebuildGraph(false);
   RefreshCanvas();
   mStatus = "new project";
@@ -583,6 +617,7 @@ void GalahLab::LoadDocument()
       if (mDocument.LoadDocumentJson(json, error))
       {
         mGraphDirty = true;
+        mProductDirty = true;
         mDirty = false;
         mStatus = "loaded " + file.filename().string();
         RefreshCanvas();
@@ -741,5 +776,302 @@ void GalahLab::RefreshStatus()
     control->SetDirty(false);
   }
 #endif
+}
+
+galah::ExposedParameter* GalahLab::FindExposed(const std::string& id)
+{
+  for (galah::ExposedParameter& parameter : mDocument.Product().parameters)
+  {
+    if (parameter.id == id)
+      return &parameter;
+  }
+
+  return nullptr;
+}
+
+void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
+                                   const IRECT& canvas, const galah::iplug::Theme& theme)
+{
+  const IText smallText =
+    IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody);
+  const IText iconText =
+    IText(theme.textNormal, EAlign::Center, theme.dimText).WithFont(galah::iplug::kRemixIconFont);
+
+  // Sidebar: the exposed parameters in host order, with their actions.
+  IRECT column = sidebar.GetPadded(-10.f);
+  const IRECT actionsArea = column.GetFromBottom(24.f);
+  column = column.GetReducedFromBottom(32.f);
+  pGraphics->AttachControl(new ITextControl(column.GetFromTop(16.f), "EXPOSED", smallText));
+  const IRECT exposedArea = column.GetReducedFromTop(22.f);
+
+  std::vector<galah::iplug::ListItem> exposedItems;
+
+  for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
+    exposedItems.push_back({parameter.id, parameter.id + "  " + parameter.path, ""});
+
+  auto* exposedList = new galah::iplug::ListControl(exposedArea, theme, std::move(exposedItems));
+  exposedList->OnSelect = [this](const std::string& id)
+  {
+    mSelectedExposed = id;
+    mProductDirty = true;
+  };
+  pGraphics->AttachControl(exposedList);
+
+  const float actionWidth = actionsArea.W() / 3.f;
+  const IRECT removeArea(actionsArea.L, actionsArea.T, actionsArea.L + actionWidth,
+                         actionsArea.B);
+  const IRECT upArea(removeArea.R, actionsArea.T, removeArea.R + actionWidth, actionsArea.B);
+  const IRECT downArea(upArea.R, actionsArea.T, actionsArea.R, actionsArea.B);
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    removeArea, [this](IControl*) { RemoveSelectedExposed(); },
+    galah::iplug::kIconRiDeleteBinLine, iconText, theme.text));
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    upArea, [this](IControl*) { MoveSelectedExposed(-1); }, galah::iplug::kIconRiArrowUpLine,
+    iconText, theme.text));
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    downArea, [this](IControl*) { MoveSelectedExposed(1); }, galah::iplug::kIconRiArrowDownLine,
+    iconText, theme.text));
+
+  // Canvas: graph parameters on the left, the selected exposed one on the right.
+  const IRECT content = canvas.GetPadded(-10.f);
+  const float leftWidth = content.W() * 0.46f;
+  const IRECT availableColumn = content.GetFromLeft(leftWidth);
+  const IRECT fieldsColumn = content.GetReducedFromLeft(leftWidth + 12.f);
+
+  std::vector<galah::iplug::ListItem> availableItems;
+
+  for (const galah::ParameterInfo& info : mParameters)
+  {
+    std::string label = info.path + "  " + info.desc.name;
+    const auto exposed = std::find_if(
+      mDocument.Product().parameters.begin(), mDocument.Product().parameters.end(),
+      [&info](const galah::ExposedParameter& parameter) { return parameter.path == info.path; });
+
+    if (exposed != mDocument.Product().parameters.end())
+      label += "  [" + exposed->id + "]";
+
+    availableItems.push_back({info.path, label, ""});
+  }
+
+  const IRECT searchArea = availableColumn.GetFromTop(24.f);
+  const IRECT availableArea = availableColumn.GetReducedFromTop(30.f);
+  auto* availableList =
+    new galah::iplug::ListControl(availableArea, theme, std::move(availableItems));
+  availableList->OnSelect = [this](const std::string& path) { ExposeParameter(path); };
+  pGraphics->AttachControl(availableList);
+
+  auto* search =
+    new galah::iplug::TextEntryControl(searchArea, "", theme, "search graph parameters...");
+  search->OnChange = [availableList](const char* query) { availableList->SetFilter(query); };
+  pGraphics->AttachControl(search);
+
+  galah::ExposedParameter* selected = FindExposed(mSelectedExposed);
+
+  if (selected == nullptr)
+  {
+    pGraphics->AttachControl(new ITextControl(
+      fieldsColumn.GetFromTop(24.f), "Select or expose a parameter",
+      IText(theme.textNormal, EAlign::Near, theme.dimText).WithFont(theme.fontBody)));
+    return;
+  }
+
+  enum class Field
+  {
+    Id,
+    Name,
+    Group,
+    Unit,
+    Min,
+    Max,
+    Default,
+    Skew
+  };
+
+  // Looks the entry up again: an id edit retargets the following edits.
+  const auto update = [this](Field field, const char* text)
+  {
+    galah::ExposedParameter* parameter = FindExposed(mSelectedExposed);
+
+    if (parameter == nullptr)
+      return;
+
+    const std::string value = text != nullptr ? text : "";
+    const auto parse = [](const std::string& source, double& number)
+    {
+      if (source.empty())
+        return false;
+
+      char* end = nullptr;
+      const double parsed = std::strtod(source.c_str(), &end);
+
+      if (end == source.c_str() || *end != '\0' || !std::isfinite(parsed))
+        return false;
+
+      number = parsed;
+      return true;
+    };
+
+    double number = 0.0;
+
+    switch (field)
+    {
+      case Field::Id:
+        if (!value.empty())
+        {
+          parameter->id = value;
+          mSelectedExposed = value;
+        }
+        break;
+      case Field::Name: parameter->name = value; break;
+      case Field::Group: parameter->group = value; break;
+      case Field::Unit: parameter->unit = value; break;
+      case Field::Min:
+        if (parse(value, number))
+          parameter->minValue = number;
+        break;
+      case Field::Max:
+        if (parse(value, number))
+          parameter->maxValue = number;
+        break;
+      case Field::Default:
+        if (parse(value, number))
+          parameter->defaultValue = number;
+        break;
+      case Field::Skew:
+        if (parse(value, number))
+          parameter->skew = number;
+        break;
+    }
+
+    mDirty = true;
+    mStatus = "edited " + parameter->id;
+    RefreshStatus();
+  };
+
+  IRECT rows = fieldsColumn;
+  const IRECT pathRow = rows.GetFromTop(20.f);
+  rows = rows.GetReducedFromTop(26.f);
+  pGraphics->AttachControl(new ITextControl(pathRow, selected->path.c_str(), smallText));
+
+  const auto addRow = [&rows, pGraphics, &theme, &smallText](
+                        const char* label, const std::string& value,
+                        std::function<void(const char*)> onChange)
+  {
+    const IRECT row = rows.GetFromTop(22.f);
+    rows = rows.GetReducedFromTop(26.f);
+    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(60.f), label, smallText));
+    auto* entry =
+      new galah::iplug::TextEntryControl(row.GetReducedFromLeft(64.f), value.c_str(), theme);
+    entry->OnChange = std::move(onChange);
+    pGraphics->AttachControl(entry);
+  };
+
+  char formatted[64];
+  const auto format = [&formatted](double value)
+  {
+    std::snprintf(formatted, sizeof(formatted), "%.6g", value);
+    return std::string(formatted);
+  };
+
+  addRow("Id", selected->id, [update](const char* text) { update(Field::Id, text); });
+  addRow("Name", selected->name, [update](const char* text) { update(Field::Name, text); });
+  addRow("Group", selected->group, [update](const char* text) { update(Field::Group, text); });
+  addRow("Unit", selected->unit, [update](const char* text) { update(Field::Unit, text); });
+  addRow("Min", format(selected->minValue),
+         [update](const char* text) { update(Field::Min, text); });
+  addRow("Max", format(selected->maxValue),
+         [update](const char* text) { update(Field::Max, text); });
+  addRow("Default", format(selected->defaultValue),
+         [update](const char* text) { update(Field::Default, text); });
+  addRow("Skew", format(selected->skew),
+         [update](const char* text) { update(Field::Skew, text); });
+}
+
+void GalahLab::ExposeParameter(const std::string& path)
+{
+  for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
+  {
+    if (parameter.path == path)
+    {
+      mSelectedExposed = parameter.id;
+      mProductDirty = true;
+      return;
+    }
+  }
+
+  for (const galah::ParameterInfo& info : mParameters)
+  {
+    if (info.path != path)
+      continue;
+
+    galah::ExposedParameter parameter;
+    parameter.path = path;
+    parameter.id = info.desc.id;
+    parameter.name = info.desc.name;
+    parameter.unit = info.desc.unit;
+    parameter.defaultValue = info.desc.defaultValue;
+    // The exposed range narrows the honest domain; an unbounded one starts as
+    // a guess the designer edits.
+    parameter.minValue =
+      std::isfinite(info.desc.minValue) ? info.desc.minValue : info.desc.defaultValue - 12.0;
+    parameter.maxValue =
+      std::isfinite(info.desc.maxValue) ? info.desc.maxValue : info.desc.defaultValue + 12.0;
+
+    if (parameter.maxValue <= parameter.minValue)
+      parameter.maxValue = parameter.minValue + 1.0;
+
+    // Product ids are unique among parameters and macros.
+    std::string id = parameter.id;
+    int suffix = 2;
+
+    while (FindExposed(id) != nullptr)
+      id = parameter.id + std::to_string(suffix++);
+
+    parameter.id = id;
+
+    mDocument.Product().parameters.push_back(parameter);
+    mSelectedExposed = parameter.id;
+    mDirty = true;
+    mProductDirty = true;
+    return;
+  }
+}
+
+void GalahLab::RemoveSelectedExposed()
+{
+  auto& parameters = mDocument.Product().parameters;
+  const auto entry = std::find_if(
+    parameters.begin(), parameters.end(),
+    [this](const galah::ExposedParameter& parameter) { return parameter.id == mSelectedExposed; });
+
+  if (entry == parameters.end())
+    return;
+
+  parameters.erase(entry);
+  mSelectedExposed.clear();
+  mDirty = true;
+  mProductDirty = true;
+}
+
+void GalahLab::MoveSelectedExposed(int delta)
+{
+  auto& parameters = mDocument.Product().parameters;
+  const auto entry = std::find_if(
+    parameters.begin(), parameters.end(),
+    [this](const galah::ExposedParameter& parameter) { return parameter.id == mSelectedExposed; });
+
+  if (entry == parameters.end())
+    return;
+
+  const int index = static_cast<int>(std::distance(parameters.begin(), entry));
+  const int target = index + delta;
+
+  if (target < 0 || target >= static_cast<int>(parameters.size()))
+    return;
+
+  std::swap(parameters[static_cast<std::size_t>(index)],
+            parameters[static_cast<std::size_t>(target)]);
+  mDirty = true;
+  mProductDirty = true;
 }
 
