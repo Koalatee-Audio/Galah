@@ -453,6 +453,12 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     the graph document plus every host parameter, is restored into the runtime
     and re-prepared on `OnRestoreState`. Loading the VST3 in a host and
     confirming the state round-trip is still to be done.
+  - **2026-12-22:** Continued in `docs/plans/product-from-graph.md`: the lab
+    product editor (parameters, UI spec, live preview with layout editing),
+    the pedal controls, tempo-synced calculations for the Fat slapback, and
+    the logic-block primitives (`switch`/`router`, structural switches through
+    `NodeDesc::enabled` with graph state v3). P0-P4 are done there; P5 needs a
+    host check and P6/P7/P8 remain open.
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and

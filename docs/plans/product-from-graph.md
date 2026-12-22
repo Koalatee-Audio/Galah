@@ -363,6 +363,11 @@ product proves it needs the CPU or the topology difference.
     `examples/std-effects/BinChicken` load the document next to the binary,
     register its parameters, run its graph and build its editor. Bypass and
     state save/restore are in the app.
+- [ ] **P4.5 - Review checkpoint (2026-12-22 session).** Before P5: review what
+  the last session did - the lab product editor (parameters, UI spec, live
+  preview, layout editing), the pedal controls, tempo-synced calculations and
+  the Fat echo, the `switch`/`router` nodes, and structural switches through
+  `NodeDesc::enabled` (graph state v3). Adjust or commit, then continue at P5.
 - [ ] **P5 - Plugin formats and packaging.** Embed the descriptor, generate
   the manifest, add `galah_add_product()`; VST3/CLAP state round-trip.
   - **2026-12-21 (partial):** The VST3 target builds and deploys, and the
@@ -375,6 +380,12 @@ product proves it needs the CPU or the topology difference.
   resize, snap), element list polish, style presets from the Theme.
   - **2026-12-22:** Full WYSIWYG confirmed as the direction, so this phase is
     in scope for the product document, not optional polish.
+  - **2026-12-22 (partial):** Layout editing in the preview: `UiLayoutControl`
+    draws each element as a box and drags or resizes it in spec coordinates,
+    reporting new bounds on mouse up (one document edit per gesture); the lab's
+    LAYOUT toggle swaps the live controls for it, and `GALAH_LAB_DOCUMENT`
+    opens a document at startup for scripts and captures. Element list polish
+    and theme style presets are still open.
 - [ ] **P7 - Presets and migration.** Default preset, preset browser, and a
   documented state version/migration path (including a DBLR v3 adapter when
   the product adopts this).
@@ -386,6 +397,18 @@ product proves it needs the CPU or the topology difference.
     after the exposed parameters, and the lab preview edits them live.
     Bin Chicken's Mix knob drives both mixer gains. Parameter switches,
     structural switches and the remaining logic blocks are open.
+  - **2026-12-22 (partial):** Parameter routing landed: `switch` (one input
+    gated into A/B outputs by a stepped parameter) and `router` (A/B into one
+    output). Paired on the same parameter they are bypass or A/B without a
+    topology change, and PDC aligns the branches - tested with a delayed
+    branch.
+  - **2026-12-22 (partial):** Structural switches landed in the model and
+    compiler: `NodeDesc::enabled` (graph state v3; v2 loads as all-enabled) and
+    a disabled node compiles to a port-matched silence processor, so node
+    indices, paths and saved state stay valid while the branch costs no
+    audio-thread CPU. Validation already treats those entries as inactive
+    instead of stale. Still open: a lab toggle to disable a node, and
+    disabling the inactive controls in the product UI.
 
 ## Open questions
 
