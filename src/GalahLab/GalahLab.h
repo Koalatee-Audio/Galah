@@ -132,6 +132,8 @@ private:
   std::string mSelectedUiElement;
   // Stand-in host tempo for the lab's calculation preview.
   double mPreviewTempo = 120.0;
+  // Preview mode: layout boxes for dragging and resizing instead of live controls.
+  bool mPreviewLayout = false;
   // Owned theme value so the header toggle can switch modes; controls reference
   // this object, which is rebuilt in place.
   galah::iplug::Theme mTheme;

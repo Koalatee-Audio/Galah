@@ -19,6 +19,7 @@ target_sources(galahiplug INTERFACE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/GraphDocument.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ParameterField.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/UiLayoutControl.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/UiSpec.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Version.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/WindowChrome.cpp)

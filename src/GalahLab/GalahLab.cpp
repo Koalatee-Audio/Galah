@@ -75,7 +75,18 @@ GalahLab::GalahLab(const InstanceInfo& info)
   mDocument.SetGraphOutput(initial, 0);
   mDocument.Select(initial);
 
+  // A document in GALAH_LAB_DOCUMENT opens at startup: scripts and captures
+  // cannot click the file dialog.
+  if (const char* path = std::getenv("GALAH_LAB_DOCUMENT"))
+  {
+    std::ifstream input(path, std::ios::binary);
+    const std::string json{std::istreambuf_iterator<char>(input),
+                           std::istreambuf_iterator<char>()};
+    std::string error;
 
+    if (!mDocument.LoadDocumentJson(json, error))
+      DBGMSG("startup document: %s\n", error.c_str());
+  }
 
   CreateTimer();
 
@@ -1467,6 +1478,18 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
     }
   };
   pGraphics->AttachControl(tempoEntry);
+  column = column.GetReducedFromTop(30.f);
+
+  // Layout mode: boxes to drag and resize instead of the live controls.
+  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+    column.GetFromTop(24.f),
+    [this](IControl*)
+    {
+      mPreviewLayout = !mPreviewLayout;
+      mProductDirty = true;
+    },
+    "LAYOUT", theme, mPreviewLayout ? theme.accent : theme.header,
+    IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)));
 
   ConfigurePreviewParameters();
 
@@ -1481,6 +1504,29 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
                     content.MW() + width * 0.5f, content.MH() + height * 0.5f);
 
   pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(frame, theme));
+
+  if (mPreviewLayout)
+  {
+    auto* layout = new galah::iplug::UiLayoutControl(frame, spec, theme);
+    layout->SetSelected(mSelectedUiElement);
+    layout->OnChange = [this](const std::string& id, const IRECT& bounds)
+    {
+      galah::iplug::UiElement* element = FindUiElement(id);
+
+      if (element == nullptr)
+        return;
+
+      element->x = bounds.L;
+      element->y = bounds.T;
+      element->width = bounds.W();
+      element->height = bounds.H();
+      mSelectedUiElement = id;
+      mDirty = true;
+      mProductDirty = true;
+    };
+    pGraphics->AttachControl(layout);
+    return;
+  }
 
   const auto mapBounds = [&frame, scale](const galah::iplug::UiElement& element)
   {

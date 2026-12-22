@@ -22,4 +22,5 @@
 #include "galahiplug/TabSwitchControl.h"
 #include "galahiplug/TextEntryControl.h"
 #include "galahiplug/TextHelpers.h"
+#include "galahiplug/UiLayoutControl.h"
 #include "galahiplug/Theme.h"
