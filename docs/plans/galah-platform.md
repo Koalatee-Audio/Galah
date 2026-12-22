@@ -447,8 +447,12 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     mapping) and `AttachProductUi` (knobs, labels, panels, footswitch and LED
     from the UI spec). `examples/std-effects/BinChicken` is the thin iPlug2
     host target; the six knobs, footswitch and LED render from the document and
-    bypass is a smoothed, latency-aligned dry/wet in the app. The standalone
-    APP target builds and runs; the VST3 target is not built yet.
+    bypass is a smoothed, latency-aligned dry/wet in the app.
+  - **2026-12-21 (partial):** The VST3 target builds and deploys next to the APP,
+    and product state save/restore is implemented: one versioned chunk carries
+    the graph document plus every host parameter, is restored into the runtime
+    and re-prepared on `OnRestoreState`. Loading the VST3 in a host and
+    confirming the state round-trip is still to be done.
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and

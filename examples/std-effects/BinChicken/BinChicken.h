@@ -31,6 +31,11 @@ public:
 
   void OnParamChange(int paramIdx) override;
 
+  // Versioned product state: the graph document plus the host parameters.
+  bool SerializeState(IByteChunk& chunk) const override;
+  int UnserializeState(const IByteChunk& chunk, int startPos) override;
+  void OnRestoreState() override;
+
 private:
   galah::host::ProductRuntime mRuntime;
   // Owned theme value: controls keep a reference to it for their lifetime.

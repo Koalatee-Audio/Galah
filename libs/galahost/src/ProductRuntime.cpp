@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "galah/GraphJson.h"
 #include "galah/Product.h"
 
 namespace galah::host
@@ -19,6 +20,21 @@ bool ProductRuntime::Load(const std::string& json, std::string& error)
   for (const ExposedParameter& parameter : mDocument.Product().parameters)
     mParameterIds.push_back(parameter.id);
 
+  return true;
+}
+
+bool ProductRuntime::RestoreGraph(const std::string& json, std::string& error)
+{
+  GraphDesc description;
+  GraphStateError stateError;
+
+  if (!LoadGraphJson(json, description, stateError))
+  {
+    error = stateError.message;
+    return false;
+  }
+
+  mDocument.ReplaceGraph(std::move(description));
   return true;
 }
 

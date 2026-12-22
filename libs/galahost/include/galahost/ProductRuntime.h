@@ -23,6 +23,10 @@ public:
   /** Parses a product document; keeps the current one on failure. */
   bool Load(const std::string& json, std::string& error);
 
+  /** Replaces the document's graph from its graph JSON (state restore). The
+   *  caller re-prepares afterwards. */
+  bool RestoreGraph(const std::string& json, std::string& error);
+
   /**
    * Compiles and prepares the document's graph and resolves every exposed
    * parameter path. Reports compile, validation or unresolved-path errors.

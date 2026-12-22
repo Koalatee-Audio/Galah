@@ -9,6 +9,8 @@
 #include "IPlug_include_in_plug_src.h"
 #include "IControls.h"
 
+#include "galah/GraphJson.h"
+
 #include "galahiplug/IconButtonControl.h"
 #include "galahiplug/Icons.h"
 #include "galahost/ProductEditor.h"
@@ -24,6 +26,8 @@
 namespace
 {
 constexpr int kMaxBlockSize = 1024;
+// Bump with a migration when the state layout changes.
+constexpr int kStateVersion = 1;
 
 std::string ResourcePath(const char* name)
 {
@@ -158,9 +162,16 @@ BinChicken::BinChicken(const InstanceInfo& info)
 #if IPLUG_DSP
 void BinChicken::OnReset()
 {
+  const double sampleRate = GetSampleRate();
+
+  // OnRestoreState can ask for a rebuild before the host configured the
+  // sample rate; a later OnReset does it properly then.
+  if (sampleRate <= 0.0)
+    return;
+
   std::string error;
 
-  if (!mRuntime.Prepare(galah::host::MakeStandardRegistry(), {GetSampleRate(), kMaxBlockSize},
+  if (!mRuntime.Prepare(galah::host::MakeStandardRegistry(), {sampleRate, kMaxBlockSize},
                         error))
     DBGMSG("Bin Chicken runtime: %s\n", error.c_str());
 
@@ -168,7 +179,7 @@ void BinChicken::OnReset()
   SetLatency(latency);
   mDryRing.assign(static_cast<std::size_t>(latency), 0.0);
   mDryWrite = 0;
-  mBypassSmoother.Prepare(static_cast<int>(0.02 * GetSampleRate()));
+  mBypassSmoother.Prepare(static_cast<int>(0.02 * sampleRate));
   mBypassSmoother.Reset(GetParam(NParams() - 1)->Value());
 
   // The host may restore parameter values before the graph exists.
@@ -253,4 +264,46 @@ void BinChicken::OnParamChange(int paramIdx)
     return;
 
   mRuntime.SetParameter(paramIdx, GetParam(paramIdx)->Value());
+}
+
+bool BinChicken::SerializeState(IByteChunk& chunk) const
+{
+  chunk.Put(&kStateVersion);
+
+  // The edited graph, then every host parameter value.
+  const std::string graph = galah::SaveGraphJson(mRuntime.Document().Description());
+  chunk.PutStr(graph.c_str());
+  return SerializeParams(chunk);
+}
+
+int BinChicken::UnserializeState(const IByteChunk& chunk, int startPos)
+{
+  int version = 0;
+  int position = chunk.Get(&version, startPos);
+
+  // An unknown version is rejected as a whole: its layout is not known.
+  if (position < 0 || version != kStateVersion)
+    return -1;
+
+  WDL_String graph;
+  position = chunk.GetStr(graph, position);
+
+  if (position < 0)
+    return -1;
+
+  std::string error;
+
+  if (!mRuntime.RestoreGraph(graph.Get(), error))
+    DBGMSG("Bin Chicken state: %s\n", error.c_str());
+
+  return UnserializeParams(chunk, position);
+}
+
+void BinChicken::OnRestoreState()
+{
+  Plugin::OnRestoreState();
+#if IPLUG_DSP
+  // The restored document may differ from the one running: rebuild it.
+  OnReset();
+#endif
 }
