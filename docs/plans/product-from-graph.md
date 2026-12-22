@@ -333,9 +333,11 @@ product proves it needs the CPU or the topology difference.
 - [ ] **P5 - Plugin formats and packaging.** Embed the descriptor, generate
   the manifest, add `galah_add_product()`; VST3/CLAP state round-trip.
   - **2026-12-21 (partial):** The VST3 target builds and deploys, and the
-    versioned state chunk (graph + parameters) is implemented. Still open:
-    embedding the descriptor (it is a file next to the binary), the manifest
-    and `galah_add_product()` helper, and a host state round-trip check.
+    versioned state chunk (graph + parameters) is implemented.
+    `galah_add_product()` is in `galahost/cmake`: it validates the document's
+    product metadata, generates the embedded document source and configures
+    the plugin targets, so the binary no longer reads a file next to it. Still
+    open: a host state round-trip check.
 - [ ] **P6 - Designer UX.** Direct manipulation in the preview (drag,
   resize, snap), element list polish, style presets from the Theme.
 - [ ] **P7 - Presets and migration.** Default preset, preset browser, and a

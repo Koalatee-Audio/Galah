@@ -1,8 +1,6 @@
 #include "BinChicken.h"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <vector>
 
@@ -23,40 +21,19 @@
 #include <windows.h>
 #endif
 
+// Embedded by galah_add_product() from BinChicken.galahlab.json.
+extern const char* const kProductDocumentJson;
+
 namespace
 {
 constexpr int kMaxBlockSize = 1024;
 // Bump with a migration when the state layout changes.
 constexpr int kStateVersion = 1;
 
-std::string ResourcePath(const char* name)
-{
-  WDL_String directory;
-  iplug::BundleResourcePath(directory);
-
-  // The standalone app has no bundle: on Windows BundleResourcePath is only
-  // implemented for VST3, so fall back to the executable's folder.
-  if (directory.GetLength() == 0)
-    iplug::PluginPath(directory, nullptr);
-
-  std::string path = directory.Get();
-
-  if (!path.empty() && path.back() != '\\' && path.back() != '/')
-    path += "/";
-
-  return path + name;
-}
-
-/** The product document, read once: it defines the parameters, graph and UI. */
+/** The product document: it defines the parameters, graph and UI. */
 const std::string& ProductJson()
 {
-  static const std::string json = []
-  {
-    std::ifstream input(ResourcePath("BinChicken.galahlab.json"), std::ios::binary);
-    return std::string{std::istreambuf_iterator<char>(input),
-                       std::istreambuf_iterator<char>()};
-  }();
-
+  static const std::string json = kProductDocumentJson;
   return json;
 }
 

@@ -18,3 +18,6 @@ if(TARGET iPlug2::IPlug)
 endif()
 
 target_compile_features(galahost INTERFACE cxx_std_20)
+
+# galah_add_product() for the product targets that link this library.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Galahost.cmake")
