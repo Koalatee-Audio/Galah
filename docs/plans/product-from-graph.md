@@ -167,11 +167,14 @@ parameters and host values:
 ```
 
 - **Inputs:** other exposed parameters (the division enum), host tempo and
-  sample rate.
-- **Evaluation:** on the UI thread whenever an input changes (and on tempo or
-  sample-rate changes), then written into the graph's `ParameterStore` like
-  any other parameter - the audio thread only ever sees a plain value, and the
-  existing smoothing covers a tempo jump.
+  sample rate; transport state, time signature or playhead position only when
+  a named kind actually needs them.
+- **Evaluation:** per block in the DSP, before the graph runs: read the host
+  values, compute each target and write it into the graph's `ParameterStore`
+  (plain atomic writes, no allocation). The audio thread only ever sees a
+  plain value, and the existing smoothing covers a tempo jump. The UI thread
+  may evaluate too for editor feedback, but it is never required - a plugin
+  can run with no editor, and tempo changes arrive on the audio thread.
 - **Division math:** one table of note values (1/4, 1/8, 1/8 dotted = 1.5x,
   1/8 triplet = 2/3x, ...) shared by the UI and the calculation, so the display
   ("1/8 dotted") and the stored milliseconds can never disagree.
@@ -188,13 +191,24 @@ parameters and host values:
 - **The lab has no host,** so a stand-in tempo field drives preview
   calculations next to the product preview.
 
-For sample-accurate tempo changes the calculation could also run per block in
-the DSP with the `ProcessContext` tempo, but that needs a control path into
-the graph; v1 stays on the UI thread.
+The DSP evaluation happens in the app's `ProcessBlock` (galahost or the lab's
+runtime), which reads the host tempo before calling the graph - no control
+path into the graph is needed, and a host tempo change takes effect on the
+next block.
 
 ### Logic blocks
 
-The exact meaning is still open. Candidates, roughly in increasing cost:
+**Working definition (2026-12-22):** a logic block is a control or routing
+element, not DSP. Example: a boolean parameter toggled by the pedal's UI
+switch, with two outputs - one while true, one while false - wired so a branch
+of the graph is bypassed. That is the "parameter node" and "switch" rows below
+grown into one idea.
+
+It raises one design question: whether those outputs are control signals (a
+control-rate graph, today a non-goal) or whether the block is an audio switch
+node - one audio input gated into two outputs by the boolean - which needs no
+new port kind. The router (N audio in -> one out by a stepped parameter) is
+the other half. Candidates, roughly in increasing cost:
 
 | Candidate | What it is | Runtime work |
 |---|---|---|
@@ -227,12 +241,18 @@ which one an element uses:
    document edit + recompile + `GraphHandoff` swap with a short crossfade -
    exactly the lab's live-edit path. It changes latency, drops tails and is not
    sample-accurate, so it suits pedal on/off style changes where the crossfade
-   covers it. The product state saves which variant is active and the hidden
-   variant's parameter values, and the rebuild must never run on the audio
-   thread (a host-automated switch defers to a worker and hands off).
+   covers it. Products do need it when the graph is large: Dropbear Loader's
+   chain alone (gate -> input gain -> a 3-band split or three duplicated amps,
+   shared effects before them, per-amp pre/post chains, three recombination
+   modes, several speaker IRs and a room IR) cannot keep every branch running.
+   The document keeps every variant: nodes carry enabled flags, so a disabled
+   branch's parameters and layout stay saved while the runtime graph excludes
+   it. The rebuild must never run on the audio thread (a host-automated switch
+   defers to a worker and hands off).
 
-Both need graph primitives: a selector/router node (n inputs to one output,
-driven by a stepped parameter) does not exist yet; wet/dry bypass can be built
+Both need graph primitives that do not exist yet: a selector/router node
+(n inputs to one output, driven by a stepped parameter) and the boolean switch
+(one input gated to the true and false outputs). Wet/dry bypass can be built
 from the existing mixer and gain.
 
 Recommendation: ship parameter switches first; structural switches only when a
@@ -354,17 +374,10 @@ product proves it needs the CPU or the topology difference.
 
 ## Open questions
 
-- What are "logic blocks" exactly - the list above is a guess. v1 can ship
-  with macros and bypass if the rest stays open.
-- Which host values feed calculations (tempo, transport, time signature,
-  sample rate), and whether tempo changes update on the UI thread or per
-  block in the DSP.
+
 - Named calculation kinds versus a small expression language: the plan
   starts with named kinds; revisit once a real product asks for a formula
   that does not fit.
-- Whether structural switches are allowed in products at all, and how the two
-  variants share saved state (one document with an enabled flag versus two
-  graphs); parameter switches cover the common case and need no such choice.
 - Runtime-loaded descriptor versus generated code: the plan favors runtime
   for the dev loop and embedding for shipping, but a fully generated
   `config.h` is the alternative if plugin metadata must be compile-time.
@@ -384,6 +397,22 @@ product proves it needs the CPU or the topology difference.
   calculations, product metadata) with its codec and validation;
   `galahiplug` owns the editor half (node positions and the UI spec). The app
   joins both when it reads or writes the file.
+- **Logic blocks:** control/routing elements rather than DSP - a boolean
+  parameter driven by a UI switch with true/false outputs that bypass parts of
+  the graph. Audio switch nodes first (the boolean-gated two-output switch and
+  the router); a control-rate graph only if a product proves it needs
+  modulation.
+- **Structural switches:** allowed in products, mainly for CPU savings on large
+  multi-branch graphs (Dropbear Loader's amp/IR chain). Saved state is one
+  document with enabled flags per node: a disabled branch keeps its parameters
+  and layout, the runtime graph excludes it, and the switch rebuilds through
+  the handoff (crossfade, latency update, never on the audio thread).
+- **Calculation inputs:** tempo and sample rate first; transport state, time
+  signature or playhead only when a named kind needs them.
+- **Calculation updates:** evaluated per block in the DSP (the app's
+  `ProcessBlock`), not on the UI thread - a plugin can run without an editor,
+  and tempo arrives on the audio thread. The UI may evaluate too, but is never
+  required.
 
 ## Risks
 
