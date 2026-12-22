@@ -59,6 +59,10 @@ struct Macro
   /** Stable product id, unique among parameters and macros. */
   std::string id;
   std::string name;
+  /** Host-facing range and default of the macro control. */
+  double minValue = 0.0;
+  double maxValue = 1.0;
+  double defaultValue = 0.0;
   std::vector<MacroTarget> targets;
 };
 
@@ -128,4 +132,14 @@ bool LoadProductSectionsJson(const std::string& json, ProductDescriptor& descrip
  */
 bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* graph,
                      std::vector<ProductError>& errors);
+
+/** Index of a graph parameter path in graph's flattened namespace, or -1. */
+int FindParameterIndex(const RuntimeGraph& graph, const std::string& path);
+
+/**
+ * Writes a macro value into the graph store: every target becomes
+ * offset + scale * value. Runs on the UI thread; the audio thread only sees
+ * the resulting plain values.
+ */
+void ApplyMacro(const Macro& macro, double value, RuntimeGraph& graph);
 } // namespace galah

@@ -53,7 +53,8 @@ const galah::iplug::GraphDocument& ProductDocument()
   return document;
 }
 
-/** Host parameter index of an exposed parameter id (document order). */
+/** Host parameter index of an exposed parameter or macro id (document order:
+ *  parameters first, then macros). */
 int HostIndex(const std::string& exposedId)
 {
   const std::vector<galah::ExposedParameter>& parameters =
@@ -65,16 +66,26 @@ int HostIndex(const std::string& exposedId)
       return index;
   }
 
+  const std::vector<galah::Macro>& macros = ProductDocument().Product().macros;
+
+  for (int index = 0; index < static_cast<int>(macros.size()); ++index)
+  {
+    if (macros[static_cast<std::size_t>(index)].id == exposedId)
+      return static_cast<int>(parameters.size()) + index;
+  }
+
   return -1;
 }
 } // namespace
 
 BinChicken::BinChicken(const InstanceInfo& info)
 : Plugin(info,
-         MakeConfig(static_cast<int>(ProductDocument().Product().parameters.size()) + 1,
+         MakeConfig(static_cast<int>(ProductDocument().Product().parameters.size()) +
+                      static_cast<int>(ProductDocument().Product().macros.size()) + 1,
                     kNumPresets))
 {
   const int exposed = static_cast<int>(ProductDocument().Product().parameters.size());
+  const int macros = static_cast<int>(ProductDocument().Product().macros.size());
 
   for (int index = 0; index < exposed; ++index)
   {
@@ -85,8 +96,16 @@ BinChicken::BinChicken(const InstanceInfo& info)
                                 parameter.unit.c_str());
   }
 
-  // The last parameter is the footswitch's bypass.
-  GetParam(exposed)->InitBool("Bypass", false);
+  // Macros follow the exposed parameters, then the footswitch's bypass.
+  for (int index = 0; index < macros; ++index)
+  {
+    const galah::Macro& macro = ProductDocument().Product().macros[static_cast<std::size_t>(index)];
+    const double step = std::max((macro.maxValue - macro.minValue) / 1000.0, 1e-6);
+    GetParam(exposed + index)->InitDouble(macro.name.c_str(), macro.defaultValue, macro.minValue,
+                                         macro.maxValue, step, "");
+  }
+
+  GetParam(exposed + macros)->InitBool("Bypass", false);
 
   std::string error;
 

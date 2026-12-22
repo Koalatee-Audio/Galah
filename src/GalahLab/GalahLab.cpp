@@ -501,23 +501,30 @@ void GalahLab::OnParamChange(int paramIdx)
     return;
   }
 
-  // Preview controls write through the exposed parameter into the graph.
+  // Preview controls write through the exposed parameter (or macro) into the
+  // graph.
   if (paramIdx >= kPreviewParameter && paramIdx < kPreviewParameterEnd)
   {
-    const int exposed = paramIdx - kPreviewParameter;
-    const std::vector<galah::ExposedParameter>& parameters =
-      mDocument.Product().parameters;
-
-    if (mActiveGraph == nullptr || exposed >= static_cast<int>(parameters.size()))
+    if (mActiveGraph == nullptr)
       return;
 
-    for (const galah::ParameterInfo& info : mParameters)
+    const int index = paramIdx - kPreviewParameter;
+    const std::vector<galah::ExposedParameter>& parameters =
+      mDocument.Product().parameters;
+    const std::vector<galah::Macro>& macros = mDocument.Product().macros;
+
+    if (index < static_cast<int>(parameters.size()))
     {
-      if (info.path == parameters[static_cast<std::size_t>(exposed)].path)
-      {
-        mActiveGraph->SetParameter(info.index, GetParam(paramIdx)->Value());
-        return;
-      }
+      const int store =
+        galah::FindParameterIndex(*mActiveGraph, parameters[static_cast<std::size_t>(index)].path);
+
+      if (store >= 0)
+        mActiveGraph->SetParameter(store, GetParam(paramIdx)->Value());
+    }
+    else if (index < static_cast<int>(parameters.size() + macros.size()))
+    {
+      galah::ApplyMacro(macros[static_cast<std::size_t>(index) - parameters.size()],
+                        GetParam(paramIdx)->Value(), *mActiveGraph);
     }
   }
 }
@@ -1352,39 +1359,59 @@ galah::iplug::UiElement* GalahLab::FindUiElement(const std::string& id)
 void GalahLab::ConfigurePreviewParameters()
 {
   const std::vector<galah::ExposedParameter>& exposed = mDocument.Product().parameters;
+  const std::vector<galah::Macro>& macros = mDocument.Product().macros;
+  const int macroBase = static_cast<int>(exposed.size());
 
   for (int index = 0; index < kPreviewParameterCount; ++index)
   {
     IParam* param = GetParam(kPreviewParameter + index);
 
-    if (index >= static_cast<int>(exposed.size()))
+    if (index < macroBase)
+    {
+      const galah::ExposedParameter& parameter = exposed[static_cast<std::size_t>(index)];
+      const double step = std::max((parameter.maxValue - parameter.minValue) / 1000.0, 1e-6);
+      param->InitDouble(parameter.name.c_str(), parameter.defaultValue, parameter.minValue,
+                        parameter.maxValue, step, parameter.unit.c_str());
+
+      // Start from the live graph value, not the document default.
+      double value = parameter.defaultValue;
+
+      if (mActiveGraph != nullptr)
+      {
+        const int store = galah::FindParameterIndex(*mActiveGraph, parameter.path);
+
+        if (store >= 0)
+          value = mActiveGraph->GetParameter(store);
+      }
+
+      param->Set(value);
+    }
+    else if (index < macroBase + static_cast<int>(macros.size()))
+    {
+      const galah::Macro& macro = macros[static_cast<std::size_t>(index) - macroBase];
+      const double step = std::max((macro.maxValue - macro.minValue) / 1000.0, 1e-6);
+      param->InitDouble(macro.name.c_str(), macro.defaultValue, macro.minValue, macro.maxValue,
+                        step, "");
+
+      // Invert the first target to start from the live graph.
+      double value = macro.defaultValue;
+
+      if (mActiveGraph != nullptr && !macro.targets.empty() && macro.targets[0].scale != 0.0)
+      {
+        const int store = galah::FindParameterIndex(*mActiveGraph, macro.targets[0].path);
+
+        if (store >= 0)
+          value = (mActiveGraph->GetParameter(store) - macro.targets[0].offset) /
+                  macro.targets[0].scale;
+      }
+
+      param->Set(value);
+    }
+    else
     {
       param->InitDouble("Preview", 0.0, 0.0, 1.0, 0.001, "");
       param->Set(0.0);
-      continue;
     }
-
-    const galah::ExposedParameter& parameter = exposed[static_cast<std::size_t>(index)];
-    const double step = std::max((parameter.maxValue - parameter.minValue) / 1000.0, 1e-6);
-    param->InitDouble(parameter.name.c_str(), parameter.defaultValue, parameter.minValue,
-                      parameter.maxValue, step, parameter.unit.c_str());
-
-    // Start from the live graph value, not the document default.
-    double value = parameter.defaultValue;
-
-    if (mActiveGraph != nullptr)
-    {
-      for (const galah::ParameterInfo& info : mParameters)
-      {
-        if (info.path == parameter.path)
-        {
-          value = mActiveGraph->GetParameter(info.index);
-          break;
-        }
-      }
-    }
-
-    param->Set(value);
   }
 }
 
@@ -1424,6 +1451,7 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
   {
     const std::vector<galah::ExposedParameter>& parameters =
       mDocument.Product().parameters;
+    const std::vector<galah::Macro>& macros = mDocument.Product().macros;
 
     for (int index = 0;
          index < static_cast<int>(parameters.size()) && index < kPreviewParameterCount;
@@ -1431,6 +1459,15 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
     {
       if (parameters[static_cast<std::size_t>(index)].id == id)
         return kPreviewParameter + index;
+    }
+
+    for (int index = 0;
+         index < static_cast<int>(macros.size()) &&
+         static_cast<int>(parameters.size()) + index < kPreviewParameterCount;
+         ++index)
+    {
+      if (macros[static_cast<std::size_t>(index)].id == id)
+        return kPreviewParameter + static_cast<int>(parameters.size()) + index;
     }
 
     return -1;

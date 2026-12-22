@@ -43,7 +43,7 @@
       {
         "id": 9,
         "type": "mixer2",
-        "parameters": { "gain0": 1.0, "gain1": 1.0 },
+        "parameters": { "gain0": 0.5, "gain1": 0.5 },
         "state": {}
       },
       {
@@ -194,7 +194,19 @@
       "valueLabels": []
     }
   ],
-  "macros": [],
+  "macros": [
+    {
+      "id": "mix",
+      "name": "Mix",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.5,
+      "targets": [
+        { "path": "n6/gain0", "scale": 1.0, "offset": 0.0 },
+        { "path": "n6/gain1", "scale": -1.0, "offset": 1.0 }
+      ]
+    }
+  ],
   "product": {
     "name": "Bin Chicken",
     "manufacturer": "Koalatee Audio",
@@ -205,17 +217,18 @@
     "width": 420,
     "height": 620,
     "elements": [
-      { "id": "wordmark", "type": "label", "bounds": [20, 24, 380, 44], "parameter": "", "text": "BIN CHICKEN", "style": 1 },
-      { "id": "subtitle", "type": "label", "bounds": [20, 68, 380, 22], "parameter": "", "text": "BLACK METAL DISTORTION", "style": 2 },
-      { "id": "drive", "type": "knob", "bounds": [30, 110, 110, 110], "parameter": "drive", "text": "DRIVE", "style": 0 },
-      { "id": "bias", "type": "knob", "bounds": [155, 110, 110, 110], "parameter": "bias", "text": "BIAS", "style": 0 },
-      { "id": "low", "type": "knob", "bounds": [280, 110, 110, 110], "parameter": "low", "text": "LOW", "style": 0 },
-      { "id": "high", "type": "knob", "bounds": [30, 250, 110, 110], "parameter": "high", "text": "HIGH", "style": 0 },
-      { "id": "presence", "type": "knob", "bounds": [155, 250, 110, 110], "parameter": "presence", "text": "PRESENCE", "style": 0 },
-      { "id": "level", "type": "knob", "bounds": [280, 250, 110, 110], "parameter": "level", "text": "LEVEL", "style": 0 },
-      { "id": "led", "type": "led", "bounds": [190, 400, 40, 40], "parameter": "", "text": "", "style": 0 },
-      { "id": "footswitch", "type": "footswitch", "bounds": [160, 460, 100, 110], "parameter": "", "text": "", "style": 0 },
-      { "id": "manufacturer", "type": "label", "bounds": [20, 588, 380, 22], "parameter": "", "text": "KOALATEE AUDIO", "style": 2 }
+      { "id": "wordmark", "type": "label", "bounds": [20, 16, 380, 36], "parameter": "", "text": "BIN CHICKEN", "style": 1 },
+      { "id": "subtitle", "type": "label", "bounds": [20, 52, 380, 20], "parameter": "", "text": "BLACK METAL DISTORTION", "style": 2 },
+      { "id": "drive", "type": "knob", "bounds": [30, 84, 100, 100], "parameter": "drive", "text": "DRIVE", "style": 0 },
+      { "id": "bias", "type": "knob", "bounds": [160, 84, 100, 100], "parameter": "bias", "text": "BIAS", "style": 0 },
+      { "id": "low", "type": "knob", "bounds": [290, 84, 100, 100], "parameter": "low", "text": "LOW", "style": 0 },
+      { "id": "high", "type": "knob", "bounds": [30, 196, 100, 100], "parameter": "high", "text": "HIGH", "style": 0 },
+      { "id": "presence", "type": "knob", "bounds": [160, 196, 100, 100], "parameter": "presence", "text": "PRESENCE", "style": 0 },
+      { "id": "level", "type": "knob", "bounds": [290, 196, 100, 100], "parameter": "level", "text": "LEVEL", "style": 0 },
+      { "id": "mix", "type": "knob", "bounds": [160, 308, 100, 100], "parameter": "mix", "text": "MIX", "style": 0 },
+      { "id": "led", "type": "led", "bounds": [190, 420, 40, 40], "parameter": "", "text": "", "style": 0 },
+      { "id": "footswitch", "type": "footswitch", "bounds": [160, 466, 100, 100], "parameter": "", "text": "", "style": 0 },
+      { "id": "manufacturer", "type": "label", "bounds": [20, 594, 380, 20], "parameter": "", "text": "KOALATEE AUDIO", "style": 2 }
     ]
   }
 }

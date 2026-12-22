@@ -345,6 +345,12 @@ product proves it needs the CPU or the topology difference.
   the product adopts this).
 - [ ] **P8 - Logic blocks.** Macros, parameter switches and bypass first;
   structural switches and the rest after the scope is settled.
+  - **2026-12-21 (partial):** Macros are implemented for the first product:
+    `Macro` carries a host range and default, `galah::ApplyMacro` fans a value
+    out to its targets as offset + scale * value, `galahost` registers macros
+    after the exposed parameters, and the lab preview edits them live.
+    Bin Chicken's Mix knob drives both mixer gains. Parameter switches,
+    structural switches and the remaining logic blocks are open.
 
 ## Open questions
 

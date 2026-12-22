@@ -25,6 +25,8 @@ function(galah_add_product name)
 
   get_filename_component(descriptor "${ARG_DESCRIPTOR}" ABSOLUTE
     BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+  # The document is read here at configure time: reconfigure when it changes.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${descriptor}")
   file(READ "${descriptor}" document)
 
   # The document is the product: its metadata must be complete.

@@ -170,7 +170,10 @@ bool ReadMacro(const nlohmann::json& entry, Macro& macro, ProductError& error,
 
   macro.name = macro.id;
 
-  if (!ReadString(entry, "name", macro.name, false, error, context))
+  if (!ReadString(entry, "name", macro.name, false, error, context) ||
+      !ReadNumber(entry, "min", macro.minValue, false, error, context) ||
+      !ReadNumber(entry, "max", macro.maxValue, false, error, context) ||
+      !ReadNumber(entry, "default", macro.defaultValue, false, error, context))
     return false;
 
   const auto targets = entry.find("targets");
@@ -246,7 +249,12 @@ std::string SaveProductSectionsJson(const ProductDescriptor& descriptor)
       targets.push_back(
         {{"path", target.path}, {"scale", target.scale}, {"offset", target.offset}});
 
-    macros.push_back({{"id", macro.id}, {"name", macro.name}, {"targets", std::move(targets)}});
+    macros.push_back({{"id", macro.id},
+                      {"name", macro.name},
+                      {"min", macro.minValue},
+                      {"max", macro.maxValue},
+                      {"default", macro.defaultValue},
+                      {"targets", std::move(targets)}});
   }
 
   root["macros"] = std::move(macros);
@@ -430,6 +438,12 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
     if (macro.targets.empty())
       add(context + ": no targets");
 
+    if (macro.minValue > macro.maxValue)
+      add(context + ": min is above max");
+
+    if (macro.defaultValue < macro.minValue || macro.defaultValue > macro.maxValue)
+      add(context + ": default is outside the range");
+
     std::set<std::string> targets;
 
     for (const MacroTarget& target : macro.targets)
@@ -483,5 +497,29 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
   }
 
   return errors.size() == before;
+}
+
+int FindParameterIndex(const RuntimeGraph& graph, const std::string& path)
+{
+  const std::vector<ParameterInfo>& parameters = graph.GetParameters();
+
+  for (std::size_t index = 0; index < parameters.size(); ++index)
+  {
+    if (parameters[index].path == path)
+      return static_cast<int>(index);
+  }
+
+  return -1;
+}
+
+void ApplyMacro(const Macro& macro, double value, RuntimeGraph& graph)
+{
+  for (const MacroTarget& target : macro.targets)
+  {
+    const int index = FindParameterIndex(graph, target.path);
+
+    if (index >= 0)
+      graph.SetParameter(index, target.offset + target.scale * value);
+  }
 }
 } // namespace galah

@@ -36,7 +36,7 @@ public:
 
   const iplug::GraphDocument& Document() const { return mDocument; }
 
-  /** Exposed parameter ids in host parameter order. */
+  /** Exposed parameter and macro ids, in host parameter order. */
   const std::vector<std::string>& ParameterIds() const { return mParameterIds; }
 
   /** Store index for an exposed parameter id, or -1. */
