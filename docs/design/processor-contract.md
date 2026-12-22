@@ -65,6 +65,11 @@ returns a composite graph of `svf` and `gain` nodes. File-backed processors
 interpret their opaque state keys themselves; Galah only stores the key/value
 pairs.
 
+Adding a node type: register it in the lab (`src/GalahLab/LabRegistry.cpp`) and
+in the standard registry (`libs/galahost`), add a row to this table, declare
+its parameters honestly (finite domain when known, `RequiresPrepare` when read
+in `Prepare`), and cover it with a test in `tests/`.
+
 ## Decisions in this draft
 
 1. **Sample type is `double`.** It matches the product's `iplug::sample` and
@@ -124,10 +129,15 @@ Implemented in `galah/GraphState.h`:
   endpoints. `RuntimeGraph::CaptureState()` snapshots the live parameter
   values into it.
 - `SaveGraphState`/`LoadGraphState` encode it as a versioned little-endian
-  binary chunk. Version 2 stores each node's stable id, named parameter values
-  and opaque state; a newer version is rejected and an older one is migrated, never
+  binary chunk. Version 3 adds the per-node enabled flag; version 2 stores each
+  node's stable id, named parameter values and opaque state and loads as
+  all-enabled. A newer version is rejected and an older one is migrated, never
   reinterpreted. Version 1 (positional values, no ids) is rejected: the project
   is pre-release and has no v1 documents.
+- A disabled node stays in the document with its parameters and wiring, but
+  `Compile` runs it as a port-matched silence: the processor is never executed,
+  so a switched-off branch costs nothing on the audio thread while node
+  indices (and therefore parameter paths) stay stable.
 - `SaveGraphJson`/`LoadGraphJson` carry the same model as versioned JSON
   (nlohmann/json, MIT) for the graph editor and hand edits. The binary chunk
   remains the product state format.
@@ -142,7 +152,8 @@ inner topology is rebuilt by the product.
 ## Graph description and runtime
 
 The description types live in `galah/Graph.h`: `NodeId` (an index into
-`GraphDesc::nodes`), `NodeDesc` (type id plus parameter values), `Wire` (output
+`GraphDesc::nodes`), `NodeDesc` (type id, parameter values and the enabled
+flag), `Wire` (output
 port to input port), `GraphEndpoint` (one node port used as the graph's
 external boundary) and `GraphDesc` (nodes, wires, external inputs and external
 outputs). An external input is the only source of its node input port; external

@@ -19,6 +19,7 @@ add_library(galah_core STATIC
   src/Product.cpp
   src/RuntimeGraph.cpp
   src/SvfProcessor.cpp
+  src/Switch.cpp
   src/Version.cpp
   src/Waveshaper.cpp)
 

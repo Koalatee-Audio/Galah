@@ -15,9 +15,11 @@ void RunGraphJsonChecks();
 void RunGraphRunnerChecks();
 void RunGraphStateChecks();
 void RunMixerChecks();
+void RunNodeEnabledChecks();
 void RunParameterChecks();
 void RunProcessorChecks();
 void RunProductChecks();
+void RunSwitchChecks();
 void RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
@@ -42,9 +44,11 @@ int main()
   RunGraphRunnerChecks();
   RunGraphStateChecks();
   RunMixerChecks();
+  RunNodeEnabledChecks();
   RunParameterChecks();
   RunProcessorChecks();
   RunProductChecks();
+  RunSwitchChecks();
   RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM

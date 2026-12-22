@@ -10,6 +10,7 @@
 #include "galah/Gain.h"
 #include "galah/Mixer.h"
 #include "galah/SvfProcessor.h"
+#include "galah/Switch.h"
 #include "galah/Waveshaper.h"
 #include "galahnam/NamProcessors.h"
 
@@ -40,6 +41,8 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<MixerProcessor>(4); });
   registry.Register("downmix", [](const NodeDesc&) { return std::make_unique<DownmixProcessor>(); });
   registry.Register("upmix", [](const NodeDesc&) { return std::make_unique<UpmixProcessor>(); });
+  registry.Register("switch", [](const NodeDesc&) { return std::make_unique<SwitchProcessor>(); });
+  registry.Register("router", [](const NodeDesc&) { return std::make_unique<RouterProcessor>(); });
 
   // File-backed nodes load from their opaque state. A failed load leaves the
   // node silent; the canvas shows the file name so a typo is visible.
@@ -84,6 +87,7 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"svf", "", "", "Filters"},       {"waveshaper", "", "", "Distortion"},
     {"mixer2", "", "", "Routing"},    {"mixer4", "", "", "Routing"},
     {"downmix", "", "", "Routing"},   {"upmix", "", "", "Routing"},
+    {"switch", "", "", "Routing"},    {"router", "", "", "Routing"},
     {"nam_model", "model", "nam", "Models"},
     {"ir", "ir", "wav", "Models"},
   };

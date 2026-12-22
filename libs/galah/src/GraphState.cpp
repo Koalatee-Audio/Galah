@@ -187,6 +187,7 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
   {
     writer.U64(node.id);
     writer.String(node.typeId);
+    writer.U32(node.enabled ? 1u : 0u);
     writer.U32(static_cast<std::uint32_t>(node.parameters.size()));
 
     for (const ParameterValue& value : node.parameters)
@@ -258,9 +259,9 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Migration hook: version 2 is current. Older chunks get an explicit
-  // conversion case here; they are never reinterpreted as the current layout.
-  if (version != 2)
+  // Migration hook: version 3 is current. Version 2 has no enabled flag, so
+  // its nodes load as enabled; older chunks are rejected, never reinterpreted.
+  if (version != 2 && version != 3)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
                       "chunk version " + std::to_string(version) +
@@ -283,14 +284,18 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
 
   for (NodeDesc& node : loaded.nodes)
   {
+    std::uint32_t enabled = 1;
     std::uint32_t parameterCount = 0;
 
-    if (!reader.U64(node.id) || !reader.String(node.typeId) || !reader.U32(parameterCount) ||
+    if (!reader.U64(node.id) || !reader.String(node.typeId) ||
+        (version >= 3 && !reader.U32(enabled)) || !reader.U32(parameterCount) ||
         parameterCount > reader.Remaining())
     {
       error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
       return false;
     }
+
+    node.enabled = enabled != 0;
 
     node.parameters.resize(parameterCount);
 

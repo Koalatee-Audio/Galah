@@ -9,6 +9,7 @@
 #include "galah/Gain.h"
 #include "galah/Mixer.h"
 #include "galah/SvfProcessor.h"
+#include "galah/Switch.h"
 #include "galah/Waveshaper.h"
 
 namespace galah::host
@@ -36,6 +37,8 @@ ProcessorRegistry MakeStandardRegistry()
   registry.Register("mixer4", [](const NodeDesc&) { return std::make_unique<MixerProcessor>(4); });
   registry.Register("downmix", [](const NodeDesc&) { return std::make_unique<DownmixProcessor>(); });
   registry.Register("upmix", [](const NodeDesc&) { return std::make_unique<UpmixProcessor>(); });
+  registry.Register("switch", [](const NodeDesc&) { return std::make_unique<SwitchProcessor>(); });
+  registry.Register("router", [](const NodeDesc&) { return std::make_unique<RouterProcessor>(); });
 
   return registry;
 }

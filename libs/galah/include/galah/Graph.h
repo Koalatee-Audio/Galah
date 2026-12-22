@@ -41,6 +41,13 @@ struct NodeDesc
    * Galah only stores and versions it; it never reads the keys.
    */
   std::map<std::string, std::string> state;
+  /**
+   * Disabled nodes stay in the document with their parameters and wiring, but
+   * compile to silence: the processor is never run, so a switched-off branch
+   * costs nothing on the audio thread. The graph keeps node indices, so paths
+   * and saved state stay valid.
+   */
+  bool enabled = true;
 };
 
 /** A connection from one output port to one input port. */

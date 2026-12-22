@@ -76,6 +76,18 @@ bool ParseFlags(const nlohmann::json& entry, ParameterFlags& flags, ProductError
   return true;
 }
 
+/** True when path points at a node the document has disabled: the entry is
+ *  inactive in the runtime graph, not stale. */
+bool PathInDisabledNode(const GraphDesc& graph, const std::string& path)
+{
+  if (path.size() < 2 || path[0] != 'n' || path.find('/') == std::string::npos)
+    return false;
+
+  const int node = std::atoi(path.c_str() + 1);
+  return node >= 0 && node < static_cast<int>(graph.nodes.size()) &&
+         !graph.nodes[static_cast<std::size_t>(node)].enabled;
+}
+
 bool ReadString(const nlohmann::json& object, const char* key, std::string& value, bool required,
                 ProductError& error, const std::string& context)
 {
@@ -546,8 +558,11 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
 
       if (it == byPath.end())
       {
-        add("parameter \"" + parameter.id + "\": path \"" + parameter.path +
-            "\" does not resolve in the graph");
+        // A disabled branch keeps its entries: they are inactive, not stale.
+        if (!PathInDisabledNode(descriptor.graph, parameter.path))
+          add("parameter \"" + parameter.id + "\": path \"" + parameter.path +
+              "\" does not resolve in the graph");
+
         continue;
       }
 
@@ -561,7 +576,8 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
     {
       for (const MacroTarget& target : macro.targets)
       {
-        if (byPath.find(target.path) == byPath.end())
+        if (byPath.find(target.path) == byPath.end() &&
+            !PathInDisabledNode(descriptor.graph, target.path))
           add("macro \"" + macro.id + "\": target \"" + target.path +
               "\" does not resolve in the graph");
       }
@@ -569,7 +585,8 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
 
     for (const Calculation& calculation : descriptor.calculations)
     {
-      if (!calculation.target.empty() && byPath.find(calculation.target) == byPath.end())
+      if (!calculation.target.empty() && byPath.find(calculation.target) == byPath.end() &&
+          !PathInDisabledNode(descriptor.graph, calculation.target))
         add("calculation: target \"" + calculation.target +
             "\" does not resolve in the graph");
     }

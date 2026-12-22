@@ -101,10 +101,16 @@ std::string SaveGraphJson(const GraphDesc& graph)
     for (const auto& [key, value] : node.state)
       state[key] = value;
 
-    nodes.push_back(Json{{"id", node.id},
-                         {"type", node.typeId},
-                         {"parameters", std::move(parameters)},
-                         {"state", std::move(state)}});
+    Json entry{{"id", node.id},
+               {"type", node.typeId},
+               {"parameters", std::move(parameters)},
+               {"state", std::move(state)}};
+
+    // Only written when off: enabled is the default.
+    if (!node.enabled)
+      entry["enabled"] = false;
+
+    nodes.push_back(std::move(entry));
   }
 
   root["nodes"] = std::move(nodes);
@@ -154,7 +160,8 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     return false;
   }
 
-  if (version != kGraphStateVersion)
+  // Migration hook: version 2 has no enabled flag, so its nodes load enabled.
+  if (version < 2 || version > kGraphStateVersion)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
                       "document version " + std::to_string(version) + " is not supported");
@@ -264,6 +271,20 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
 
         node.state[key] = value.get<std::string>();
       }
+    }
+
+    const auto enabledIt = entry.find("enabled");
+
+    if (enabledIt != entry.end())
+    {
+      if (!enabledIt->is_boolean())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          "nodes[" + std::to_string(index) + "].enabled must be a boolean");
+        return false;
+      }
+
+      node.enabled = enabledIt->get<bool>();
     }
   }
 

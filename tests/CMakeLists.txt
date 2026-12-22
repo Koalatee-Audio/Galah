@@ -13,9 +13,11 @@ set(GALAH_TEST_SOURCES
   test_graph_runner.cpp
   test_graph_state.cpp
   test_mixer.cpp
+  test_node_enabled.cpp
   test_parameters.cpp
   test_processor.cpp
   test_product.cpp
+  test_switch.cpp
   test_waveshaper.cpp)
 
 if(TARGET galah_nam_runtime)

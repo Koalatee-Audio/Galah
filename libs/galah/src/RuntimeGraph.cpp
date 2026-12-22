@@ -468,6 +468,59 @@ public:
 
   // ---- Compilation ----
 
+  /**
+   * Stands in for a disabled node: the same port surface, silence out. The
+   * real processor is never run, so a switched-off branch costs nothing on the
+   * audio thread while node indices (and parameter paths) stay stable.
+   */
+  class SilenceProcessor final : public Processor
+  {
+  public:
+    SilenceProcessor(std::vector<ChannelLayout> inputs, std::vector<ChannelLayout> outputs)
+    : mInputs(std::move(inputs))
+    , mOutputs(std::move(outputs))
+    {
+    }
+
+    std::string_view TypeId() const override { return "silence"; }
+    int NumInputPorts() const override { return static_cast<int>(mInputs.size()); }
+    int NumOutputPorts() const override { return static_cast<int>(mOutputs.size()); }
+
+    ChannelLayout InputLayout(int port) const override
+    {
+      return mInputs[static_cast<std::size_t>(port)];
+    }
+
+    ChannelLayout OutputLayout(int port) const override
+    {
+      return mOutputs[static_cast<std::size_t>(port)];
+    }
+
+    void Prepare(const ProcessSetup& /*setup*/) override {}
+    void Reset() override {}
+
+    void Process(const ProcessContext& context, AudioBlock* const* /*inputs*/,
+                 AudioBlock* const* outputs) override
+    {
+      for (int port = 0; port < static_cast<int>(mOutputs.size()); ++port)
+      {
+        const int channels = ChannelCount(mOutputs[static_cast<std::size_t>(port)]);
+
+        for (int channel = 0; channel < channels; ++channel)
+        {
+          Sample* output = outputs[port]->channels[channel];
+
+          for (int frame = 0; frame < context.numFrames; ++frame)
+            output[frame] = 0.0;
+        }
+      }
+    }
+
+  private:
+    std::vector<ChannelLayout> mInputs;
+    std::vector<ChannelLayout> mOutputs;
+  };
+
   static std::unique_ptr<Impl> Build(const GraphDesc& graph, const ProcessorRegistry& registry,
                                      std::vector<GraphError>& errors)
   {
@@ -489,6 +542,24 @@ public:
         errors.push_back(MakeError(GraphErrorCode::UnknownType, nodeId, -1, -1,
                                    "node " + std::to_string(nodeId) + ": unknown processor type '" +
                                      desc.typeId + "'"));
+        continue;
+      }
+
+      // A disabled node keeps its index and port surface but runs as silence.
+      if (!desc.enabled)
+      {
+        Processor& node = *processors[static_cast<std::size_t>(nodeId)];
+        std::vector<ChannelLayout> inputs;
+        std::vector<ChannelLayout> outputs;
+
+        for (int port = 0; port < node.NumInputPorts(); ++port)
+          inputs.push_back(node.InputLayout(port));
+
+        for (int port = 0; port < node.NumOutputPorts(); ++port)
+          outputs.push_back(node.OutputLayout(port));
+
+        processors[static_cast<std::size_t>(nodeId)] =
+          std::make_unique<SilenceProcessor>(std::move(inputs), std::move(outputs));
       }
     }
 
@@ -590,6 +661,11 @@ public:
 
       if (!node)
         continue; // Already reported as an unknown type.
+
+      // Disabled nodes keep their values in the document; they have no
+      // parameters in the runtime namespace.
+      if (!graph.nodes[static_cast<std::size_t>(nodeId)].enabled)
+        continue;
 
       const std::vector<ParameterDesc> descs = node->GetParameterDescs();
       const std::vector<ParameterValue>& values = graph.nodes[static_cast<std::size_t>(nodeId)].parameters;
