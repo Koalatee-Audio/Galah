@@ -99,6 +99,8 @@ private:
   /** Points the preview host parameters at the exposed parameters and their
    *  live store values. */
   void ConfigurePreviewParameters();
+  /** Validates the product against the live graph and shows the result. */
+  void ReportProductStatus();
   galah::ExposedParameter* FindExposed(const std::string& id);
   galah::iplug::UiElement* FindUiElement(const std::string& id);
   void ExposeParameter(const std::string& path);

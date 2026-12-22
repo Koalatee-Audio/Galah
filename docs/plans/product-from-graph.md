@@ -1,6 +1,7 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** draft, not started. Scoped by G11 to the first product only.
+**Status:** in progress (P0, P1, P3 and P4 done; P5 partial; P2 and P6-P8
+open). Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
 side; `galah` graph/state and `galahiplug` controls for the runtime side.
@@ -281,9 +282,15 @@ product proves it needs the CPU or the topology difference.
 
 ## Phases
 
-- [ ] **P0 - Descriptor model.** `ProductDocument` types plus the versioned
+- [x] **P0 - Descriptor model.** `ProductDocument` types plus the versioned
   JSON codec and validation, next to `GraphDocument`; round-trip and
   invalid-document tests. Feeds nothing yet.
+  - **2026-12-21:** Done. `ProductDescriptor` (graph, exposed parameters,
+    macros, metadata), `SaveProductJson`/`LoadProductJson` and
+    `ValidateProduct` live in `galah/Product.h` with round-trip and
+    invalid-document tests. The editor half (`UiSpec`, product sections in
+    `GraphDocument`) is in `galahiplug`; its codec is verified through the app
+    and a scratch round-trip, not a committed unit test.
   - **2026-12-21 (partial):** The headless half landed: `galah::ProductDescriptor`
     in `galah/Product.h` (graph, exposed parameters, macros, product metadata),
     the versioned JSON codec (`SaveProductJson`/`LoadProductJson`) and
@@ -297,20 +304,38 @@ product proves it needs the CPU or the topology difference.
     are shared through `SaveProductSectionsJson`/`LoadProductSectionsJson`.
     Both Bin Chicken documents upgrade and round-trip. The lab's expose/design
     UI and a committed test for the UI codec are still open.
-- [ ] **P1 - Exposed parameters in the lab.** Toggle on each flattened
+- [x] **P1 - Exposed parameters in the lab.** Toggle on each flattened
   parameter, edit name/group/range, list and reorder; the document verifies
   paths against the compiled graph.
+  - **2026-12-21:** Done in the lab's product mode (PARAMETERS tab): expose
+    from the flattened list, edit id/name/group/unit/min/max/default/skew,
+    remove and reorder. The status line reports `ValidateProduct` against the
+    live graph, so stale paths and widened ranges are visible while editing.
 - [ ] **P2 - Calculations.** The named calculation kinds (tempo sync and the
   shared note-division table first), the UI-thread evaluator, host tempo and
   sample rate as inputs, and a stand-in tempo in the lab preview.
-- [ ] **P3 - UI spec and preview.** Element model (knob, slider, button,
+- [x] **P3 - UI spec and preview.** Element model (knob, slider, button,
   toggle, meter, label, panel, tab), a form-based editor and a live preview
   bound to the graph's parameter store through the shared galahiplug mapping.
-- [ ] **P4 - Galahost APP.** Load a descriptor from disk, build the graph,
+  - **2026-12-21:** Done (preview first pass): the UI tab edits the element
+    list and every field; the PREVIEW tab fits the spec to the panel and binds
+    knobs, labels, panels, footswitch and LED to the live graph through
+    reserved host parameter slots. The footswitch only drives the LED in the
+    lab (no lab bypass). Direct manipulation stays P6.
+- [x] **P4 - Galahost APP.** Load a descriptor from disk, build the graph,
   register the exposed parameters, attach the spec-built editor; play and
   save state. First end-to-end "lab file -> app".
+  - **2026-12-21:** Done: `libs/galahost` (`ProductRuntime`, `AttachProductUi`,
+    `StandardRegistry`) and the Bin Chicken app at
+    `examples/std-effects/BinChicken` load the document next to the binary,
+    register its parameters, run its graph and build its editor. Bypass and
+    state save/restore are in the app.
 - [ ] **P5 - Plugin formats and packaging.** Embed the descriptor, generate
   the manifest, add `galah_add_product()`; VST3/CLAP state round-trip.
+  - **2026-12-21 (partial):** The VST3 target builds and deploys, and the
+    versioned state chunk (graph + parameters) is implemented. Still open:
+    embedding the descriptor (it is a file next to the binary), the manifest
+    and `galah_add_product()` helper, and a host state round-trip check.
 - [ ] **P6 - Designer UX.** Direct manipulation in the preview (drag,
   resize, snap), element list polish, style presets from the Theme.
 - [ ] **P7 - Presets and migration.** Default preset, preset browser, and a

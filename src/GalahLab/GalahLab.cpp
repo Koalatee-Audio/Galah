@@ -821,6 +821,26 @@ galah::ExposedParameter* GalahLab::FindExposed(const std::string& id)
   return nullptr;
 }
 
+void GalahLab::ReportProductStatus()
+{
+  std::vector<galah::ProductError> errors;
+  galah::ValidateProduct(mDocument.Product(), mActiveGraph, errors);
+
+  if (errors.empty())
+  {
+    mStatus = "product ok";
+  }
+  else
+  {
+    mStatus = "product: " + errors.front().message;
+
+    if (errors.size() > 1)
+      mStatus += " (+" + std::to_string(errors.size() - 1) + ")";
+  }
+
+  RefreshStatus();
+}
+
 #if IPLUG_EDITOR
 namespace
 {
@@ -848,6 +868,8 @@ void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
     IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody);
   const IText iconText =
     IText(theme.textNormal, EAlign::Center, theme.dimText).WithFont(galah::iplug::kRemixIconFont);
+
+  ReportProductStatus();
 
   // Tabs: parameters, UI spec or the preview.
   IRECT content = canvas.GetPadded(-10.f);
@@ -1016,8 +1038,7 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
     }
 
     mDirty = true;
-    mStatus = "edited " + parameter->id;
-    RefreshStatus();
+    ReportProductStatus();
   };
 
   IRECT rows = fieldsColumn;
@@ -1298,8 +1319,7 @@ void GalahLab::AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const 
     }
 
     mDirty = true;
-    mStatus = "edited " + element->id;
-    RefreshStatus();
+    ReportProductStatus();
   };
 
   addRow("Id", selected->id, [update](const char* text) { update(UiField::Id, text); });
