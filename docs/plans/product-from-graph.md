@@ -149,8 +149,15 @@ or writes the file.
 - Runtime mapping is a table `host param index -> exposed id -> graph path ->
   ParameterStore index`. `galahost` resolves the paths after compiling the
   graph and reports an exposed id that no longer resolves.
-- Macros are applied on the UI thread: writing a macro value computes each
-  target and writes the store. They are not part of the audio path.
+- **Inactive entries:** with structural switches a branch can be disabled, so
+  an exposed parameter carries a runtime "active" state - its path resolves in
+  the running graph. A UI element bound to an inactive parameter disables
+  itself (the kit controls already have `SetDisabled`). A path that exists in
+  the document but not in the runtime graph is inactive, not stale; only a path
+  missing from the whole document is an error.
+- Macros are applied when the host parameter changes (which may be the audio
+  thread for automation): each target is computed and written to the store as a
+  plain atomic. They are not part of the audio path.
 
 ### Calculations
 
@@ -407,6 +414,13 @@ product proves it needs the CPU or the topology difference.
   document with enabled flags per node: a disabled branch keeps its parameters
   and layout, the runtime graph excludes it, and the switch rebuilds through
   the handoff (crossfade, latency update, never on the audio thread).
+  Exposed parameters in a disabled branch report inactive rather than stale,
+  and the UI elements bound to them disable themselves.
+  Where the flag lives is an implementation question: on `NodeDesc` (Compile
+  skips disabled nodes, but the graph state format needs a version bump) or as
+  a map in the product descriptor (no state change, the app filters before
+  compiling). `NodeDesc::enabled` with a documented graph chunk v3 is the
+  recommendation.
 - **Calculation inputs:** tempo and sample rate first; transport state, time
   signature or playhead only when a named kind needs them.
 - **Calculation updates:** evaluated per block in the DSP (the app's
