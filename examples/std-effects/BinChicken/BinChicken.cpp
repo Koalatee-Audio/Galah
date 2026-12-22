@@ -9,10 +9,17 @@
 #include "IPlug_include_in_plug_src.h"
 #include "IControls.h"
 
+#include "galahiplug/IconButtonControl.h"
+#include "galahiplug/Icons.h"
 #include "galahost/ProductEditor.h"
 #include "galahost/StandardRegistry.h"
 
 #include "config.h"
+#include "resources/resource.h"
+
+#ifdef OS_WIN
+#include <windows.h>
+#endif
 
 namespace
 {
@@ -121,10 +128,29 @@ BinChicken::BinChicken(const InstanceInfo& info)
     pGraphics->AttachPanelBackground(mTheme.background);
     pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
     pGraphics->LoadFont("SpaceGrotesk-Medium", SPACEGROTESK_FN);
+    pGraphics->LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
 
     galah::host::AttachProductUi(*pGraphics, mRuntime.Document(), mTheme,
                                  [](const std::string& id) { return HostIndex(id); },
                                  NParams() - 1);
+
+    // Audio device settings belong to the app, not the product document.
+    const IRECT bounds = pGraphics->GetBounds();
+    const IRECT settingsRect(bounds.R - 40.f, bounds.T + 10.f, bounds.R - 10.f,
+                             bounds.T + 40.f);
+    const IText iconText =
+      IText(mTheme.textNormal, EAlign::Center, mTheme.dimText)
+        .WithFont(galah::iplug::kRemixIconFont);
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      settingsRect,
+      [](IControl* pControl)
+      {
+#ifdef OS_WIN
+        if (HWND window = GetAncestor(static_cast<HWND>(pControl->GetUI()->GetWindow()), GA_ROOT))
+          SendMessage(window, WM_COMMAND, MAKEWPARAM(ID_PREFERENCES, 0), 0);
+#endif
+      },
+      galah::iplug::kIconRiSettings3Line, iconText, mTheme.text));
   };
 #endif
 }

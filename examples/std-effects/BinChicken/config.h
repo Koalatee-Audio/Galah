@@ -56,3 +56,4 @@
 
 #define ROBOTO_FN "Roboto-Regular.ttf"
 #define SPACEGROTESK_FN "space-grotesk-medium.ttf"
+#define REMIXICON_FN "remixicon.ttf"

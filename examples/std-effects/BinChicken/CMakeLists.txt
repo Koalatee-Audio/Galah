@@ -7,6 +7,7 @@ iplug_add_plugin(BinChicken
     resources/resource.h
   RESOURCES
     resources/fonts/Roboto-Regular.ttf
+    resources/fonts/remixicon.ttf
     resources/fonts/space-grotesk-medium.ttf
     BinChicken.galahlab.json
   LINK
