@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "nextId": 15,
+  "nextId": 16,
   "graph": {
     "version": 2,
     "nodes": [
@@ -75,6 +75,12 @@
         "type": "gain_db",
         "parameters": { "gain": -20.0 },
         "state": {}
+      },
+      {
+        "id": 15,
+        "type": "echo",
+        "parameters": { "time": 60.0, "feedback": 0.15, "mix": 0.25 },
+        "state": {}
       }
     ],
     "wires": [
@@ -89,13 +95,14 @@
       { "fromNode": 7, "fromPort": 0, "toNode": 8, "toPort": 0 },
       { "fromNode": 8, "fromPort": 0, "toNode": 9, "toPort": 0 },
       { "fromNode": 9, "fromPort": 0, "toNode": 10, "toPort": 0 },
-      { "fromNode": 10, "fromPort": 0, "toNode": 11, "toPort": 0 }
+      { "fromNode": 10, "fromPort": 0, "toNode": 11, "toPort": 0 },
+      { "fromNode": 11, "fromPort": 0, "toNode": 12, "toPort": 0 }
     ],
     "inputs": [
       { "node": 0, "port": 0 }
     ],
     "outputs": [
-      { "node": 11, "port": 0 }
+      { "node": 12, "port": 0 }
     ]
   },
   "positions": {
@@ -112,7 +119,8 @@
     "12": { "x": 584, "y": 560 },
     "13": { "x": 864, "y": 560 },
     "14": { "x": 24, "y": 780 },
-    "2": { "x": 304, "y": 780 }
+    "15": { "x": 304, "y": 780 },
+    "2": { "x": 584, "y": 780 }
   },
   "parameters": [
     {
@@ -192,6 +200,19 @@
       "unit": "dB",
       "flags": [],
       "valueLabels": []
+    },
+    {
+      "id": "fat",
+      "path": "n12/mix",
+      "name": "Fat",
+      "group": "Output",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.25,
+      "skew": 1.0,
+      "unit": "",
+      "flags": [],
+      "valueLabels": []
     }
   ],
   "macros": [
@@ -205,6 +226,13 @@
         { "path": "n6/gain0", "scale": 1.0, "offset": 0.0 },
         { "path": "n6/gain1", "scale": -1.0, "offset": 1.0 }
       ]
+    }
+  ],
+  "calculations": [
+    {
+      "target": "n12/time",
+      "kind": "tempo_sync",
+      "arguments": { "division": "1/32" }
     }
   ],
   "product": {
@@ -225,7 +253,8 @@
       { "id": "high", "type": "knob", "bounds": [30, 196, 100, 100], "parameter": "high", "text": "HIGH", "style": 0 },
       { "id": "presence", "type": "knob", "bounds": [160, 196, 100, 100], "parameter": "presence", "text": "PRESENCE", "style": 0 },
       { "id": "level", "type": "knob", "bounds": [290, 196, 100, 100], "parameter": "level", "text": "LEVEL", "style": 0 },
-      { "id": "mix", "type": "knob", "bounds": [160, 308, 100, 100], "parameter": "mix", "text": "MIX", "style": 0 },
+      { "id": "mix", "type": "knob", "bounds": [90, 308, 100, 100], "parameter": "mix", "text": "MIX", "style": 0 },
+      { "id": "fat", "type": "knob", "bounds": [230, 308, 100, 100], "parameter": "fat", "text": "FAT", "style": 0 },
       { "id": "led", "type": "led", "bounds": [190, 420, 40, 40], "parameter": "", "text": "", "style": 0 },
       { "id": "footswitch", "type": "footswitch", "bounds": [160, 466, 100, 100], "parameter": "", "text": "", "style": 0 },
       { "id": "manufacturer", "type": "label", "bounds": [20, 594, 380, 20], "parameter": "", "text": "KOALATEE AUDIO", "style": 2 }

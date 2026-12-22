@@ -20,7 +20,12 @@ built by `galahost` from its product document.
 `in -> drive (gain_db) -> waveshaper (hard, 2x) -> bias -> drive 2 (gain_db)
 -> [waveshaper (soft, 4x) | waveshaper (hard, 4x)] -> mixer2 -> dc_block ->
 low cut (svf HP) -> high cut (svf LP) -> presence (svf bell) -> level (gain_db)
--> out`
+-> echo -> out`
+
+The `echo` is a short tempo-synced slapback that fattens the guitar: a
+`tempo_sync` calculation sets its time to a 1/32 note at the host tempo, and
+the Fat knob is its wet mix. The Mix macro drives the two parallel shaper
+gains (`gain0 = mix`, `gain1 = 1 - mix`).
 
 A `waveshaper` is one nonlinear stage - the curve only; the drive around it is
 a separate gain node - so the pedal stacks clipping stages and blends two of

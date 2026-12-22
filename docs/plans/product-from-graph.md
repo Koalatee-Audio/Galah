@@ -367,6 +367,8 @@ product proves it needs the CPU or the topology difference.
     open: a host state round-trip check.
 - [ ] **P6 - Designer UX.** Direct manipulation in the preview (drag,
   resize, snap), element list polish, style presets from the Theme.
+  - **2026-12-22:** Full WYSIWYG confirmed as the direction, so this phase is
+    in scope for the product document, not optional polish.
 - [ ] **P7 - Presets and migration.** Default preset, preset browser, and a
   documented state version/migration path (including a DBLR v3 adapter when
   the product adopts this).
@@ -382,20 +384,7 @@ product proves it needs the CPU or the topology difference.
 ## Open questions
 
 
-- Named calculation kinds versus a small expression language: the plan
-  starts with named kinds; revisit once a real product asks for a formula
-  that does not fit.
-- Runtime-loaded descriptor versus generated code: the plan favors runtime
-  for the dev loop and embedding for shipping, but a fully generated
-  `config.h` is the alternative if plugin metadata must be compile-time.
-- How far the UI designer goes: form-based spec (v1) versus a full WYSIWYG
-  with skins.
-- How host automation values map onto graph parameters with skew and
-  narrowed ranges, and how macros appear to the host (one param, targets
-  hidden).
-- Asset pipeline for skins (fonts, images) and how they are referenced.
-- Where the product descriptor is stored for a distributed plugin: embedded
-  resource versus a file in the bundle.
+None right now.
 
 ## Resolved questions
 
@@ -427,6 +416,21 @@ product proves it needs the CPU or the topology difference.
   `ProcessBlock`), not on the UI thread - a plugin can run without an editor,
   and tempo arrives on the audio thread. The UI may evaluate too, but is never
   required.
+- **Calculation kinds:** named kinds for now; an expression language only if a
+  real product asks for a formula that does not fit.
+- **Runtime descriptor:** runtime-loaded for the dev loop, embedded for
+  shipping - `galah_add_product()` already embeds it, so a distributed plugin
+  carries its descriptor in the binary.
+- **UI designer:** full WYSIWYG is the agreed direction - direct manipulation
+  in the preview (P6) is in scope, not only form-based editing.
+- **Host automation:** the exposed entry's range, default and unit come from
+  the document and its skew becomes the host parameter's shape; macros appear
+  to the host as one parameter with their targets hidden.
+- **Assets:** a named `assets/` folder next to the product JSON, where skin
+  files are dragged in during development. `galah_add_product()` globs it
+  (`CONFIGURE_DEPENDS`) into iPlug's `RESOURCES` so the files deploy next to
+  the binary, and the UI spec references them by file name; embedding them in
+  the binary can come later if distribution needs it.
 
 ## Risks
 

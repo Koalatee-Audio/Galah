@@ -1,133 +1,683 @@
 {
-  "version": 1,
-  "nextId": 17,
-  "graph": {
-    "version": 2,
-    "nodes": [
-      {
-        "id": 3,
-        "type": "gain_db",
-        "parameters": { "gain": 18.0 },
-        "state": {}
-      },
-      {
-        "id": 4,
-        "type": "waveshaper",
-        "parameters": { "mode": 1, "oversample": 1 },
-        "state": {}
-      },
-      {
-        "id": 5,
-        "type": "bias",
-        "parameters": { "bias": 0.2 },
-        "state": {}
-      },
-      {
-        "id": 6,
-        "type": "gain_db",
-        "parameters": { "gain": 12.0 },
-        "state": {}
-      },
-      {
-        "id": 7,
-        "type": "waveshaper",
-        "parameters": { "mode": 0, "oversample": 2 },
-        "state": {}
-      },
-      {
-        "id": 8,
-        "type": "waveshaper",
-        "parameters": { "mode": 1, "oversample": 2 },
-        "state": {}
-      },
-      {
-        "id": 9,
-        "type": "mixer2",
-        "parameters": { "gain0": 1.0, "gain1": 1.0 },
-        "state": {}
-      },
-      {
-        "id": 10,
-        "type": "dc_block",
-        "parameters": { "frequency": 10.0 },
-        "state": {}
-      },
-      {
-        "id": 11,
-        "type": "svf",
-        "parameters": { "mode": 1, "frequency": 120.0, "q": 0.707, "gain": 0.0 },
-        "state": {}
-      },
-      {
-        "id": 12,
-        "type": "svf",
-        "parameters": { "mode": 0, "frequency": 6000.0, "q": 0.707, "gain": 0.0 },
-        "state": {}
-      },
-      {
-        "id": 13,
-        "type": "svf",
-        "parameters": { "mode": 5, "frequency": 1800.0, "q": 1.2, "gain": 4.0 },
-        "state": {}
-      },
-      {
-        "id": 14,
-        "type": "gain_db",
-        "parameters": { "gain": -20.0 },
-        "state": {}
-      },
-      {
-        "id": 15,
-        "type": "nam_model",
-        "parameters": {},
-        "state": { "model": "examples/SimpleAmp/resources/wavenet.nam" }
-      },
-      {
-        "id": 16,
-        "type": "ir",
-        "parameters": {},
-        "state": { "ir": "examples/SimpleAmp/resources/cab.wav" }
-      }
-    ],
-    "wires": [
-      { "fromNode": 0, "fromPort": 0, "toNode": 1, "toPort": 0 },
-      { "fromNode": 1, "fromPort": 0, "toNode": 2, "toPort": 0 },
-      { "fromNode": 2, "fromPort": 0, "toNode": 3, "toPort": 0 },
-      { "fromNode": 3, "fromPort": 0, "toNode": 4, "toPort": 0 },
-      { "fromNode": 3, "fromPort": 0, "toNode": 5, "toPort": 0 },
-      { "fromNode": 4, "fromPort": 0, "toNode": 6, "toPort": 0 },
-      { "fromNode": 5, "fromPort": 0, "toNode": 6, "toPort": 1 },
-      { "fromNode": 6, "fromPort": 0, "toNode": 7, "toPort": 0 },
-      { "fromNode": 7, "fromPort": 0, "toNode": 8, "toPort": 0 },
-      { "fromNode": 8, "fromPort": 0, "toNode": 9, "toPort": 0 },
-      { "fromNode": 9, "fromPort": 0, "toNode": 10, "toPort": 0 },
-      { "fromNode": 10, "fromPort": 0, "toNode": 11, "toPort": 0 },
-      { "fromNode": 11, "fromPort": 0, "toNode": 12, "toPort": 0 },
-      { "fromNode": 12, "fromPort": 0, "toNode": 13, "toPort": 0 }
-    ],
-    "inputs": [
-      { "node": 0, "port": 0 }
-    ],
-    "outputs": [
-      { "node": 13, "port": 0 }
-    ]
-  },
-  "positions": {
-    "1": { "x": 24, "y": 120 },
-    "3": { "x": 304, "y": 120 },
-    "4": { "x": 584, "y": 120 },
-    "5": { "x": 864, "y": 120 },
-    "6": { "x": 24, "y": 340 },
-    "7": { "x": 304, "y": 340 },
-    "8": { "x": 584, "y": 340 },
-    "9": { "x": 864, "y": 340 },
-    "10": { "x": 24, "y": 560 },
-    "11": { "x": 304, "y": 560 },
-    "12": { "x": 584, "y": 560 },
-    "13": { "x": 864, "y": 560 },
-    "14": { "x": 24, "y": 780 },
-    "15": { "x": 304, "y": 780 },
-    "16": { "x": 584, "y": 780 },
-    "2": { "x": 864, "y": 780 }
-  }
+    "version":  2,
+    "nextId":  18,
+    "graph":  {
+                  "version":  2,
+                  "nodes":  [
+                                {
+                                    "id":  3,
+                                    "type":  "gain_db",
+                                    "parameters":  {
+                                                       "gain":  18.0
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  4,
+                                    "type":  "waveshaper",
+                                    "parameters":  {
+                                                       "mode":  1,
+                                                       "oversample":  1
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  5,
+                                    "type":  "bias",
+                                    "parameters":  {
+                                                       "bias":  0.2
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  6,
+                                    "type":  "gain_db",
+                                    "parameters":  {
+                                                       "gain":  12.0
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  7,
+                                    "type":  "waveshaper",
+                                    "parameters":  {
+                                                       "mode":  0,
+                                                       "oversample":  2
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  8,
+                                    "type":  "waveshaper",
+                                    "parameters":  {
+                                                       "mode":  1,
+                                                       "oversample":  2
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  9,
+                                    "type":  "mixer2",
+                                    "parameters":  {
+                                                       "gain0":  0.5,
+                                                       "gain1":  0.5
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  10,
+                                    "type":  "dc_block",
+                                    "parameters":  {
+                                                       "frequency":  10.0
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  11,
+                                    "type":  "svf",
+                                    "parameters":  {
+                                                       "mode":  1,
+                                                       "frequency":  120.0,
+                                                       "q":  0.707,
+                                                       "gain":  0.0
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  12,
+                                    "type":  "svf",
+                                    "parameters":  {
+                                                       "mode":  0,
+                                                       "frequency":  6000.0,
+                                                       "q":  0.707,
+                                                       "gain":  0.0
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  13,
+                                    "type":  "svf",
+                                    "parameters":  {
+                                                       "mode":  5,
+                                                       "frequency":  1800.0,
+                                                       "q":  1.2,
+                                                       "gain":  4.0
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  14,
+                                    "type":  "gain_db",
+                                    "parameters":  {
+                                                       "gain":  -20.0
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  15,
+                                    "type":  "echo",
+                                    "parameters":  {
+                                                       "time":  60.0,
+                                                       "feedback":  0.15,
+                                                       "mix":  0.25
+                                                   },
+                                    "state":  {
+
+                                              }
+                                },
+                                {
+                                    "id":  16,
+                                    "type":  "nam_model",
+                                    "parameters":  {
+
+                                                   },
+                                    "state":  {
+                                                  "model":  "examples/SimpleAmp/resources/wavenet.nam"
+                                              }
+                                },
+                                {
+                                    "id":  17,
+                                    "type":  "ir",
+                                    "parameters":  {
+
+                                                   },
+                                    "state":  {
+                                                  "ir":  "examples/SimpleAmp/resources/cab.wav"
+                                              }
+                                }
+                            ],
+                  "wires":  [
+                                {
+                                    "fromNode":  0,
+                                    "fromPort":  0,
+                                    "toNode":  1,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  1,
+                                    "fromPort":  0,
+                                    "toNode":  2,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  2,
+                                    "fromPort":  0,
+                                    "toNode":  3,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  3,
+                                    "fromPort":  0,
+                                    "toNode":  4,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  3,
+                                    "fromPort":  0,
+                                    "toNode":  5,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  4,
+                                    "fromPort":  0,
+                                    "toNode":  6,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  5,
+                                    "fromPort":  0,
+                                    "toNode":  6,
+                                    "toPort":  1
+                                },
+                                {
+                                    "fromNode":  6,
+                                    "fromPort":  0,
+                                    "toNode":  7,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  7,
+                                    "fromPort":  0,
+                                    "toNode":  8,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  8,
+                                    "fromPort":  0,
+                                    "toNode":  9,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  9,
+                                    "fromPort":  0,
+                                    "toNode":  10,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  10,
+                                    "fromPort":  0,
+                                    "toNode":  11,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  11,
+                                    "fromPort":  0,
+                                    "toNode":  12,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  12,
+                                    "fromPort":  0,
+                                    "toNode":  13,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  13,
+                                    "fromPort":  0,
+                                    "toNode":  14,
+                                    "toPort":  0
+                                }
+                            ],
+                  "inputs":  [
+                                 {
+                                     "node":  0,
+                                     "port":  0
+                                 }
+                             ],
+                  "outputs":  [
+                                  {
+                                      "node":  14,
+                                      "port":  0
+                                  }
+                              ]
+              },
+    "positions":  {
+                      "16":  {
+                                 "y":  780,
+                                 "x":  584
+                             },
+                      "3":  {
+                                "x":  304,
+                                "y":  120
+                            },
+                      "5":  {
+                                "x":  864,
+                                "y":  120
+                            },
+                      "12":  {
+                                 "x":  584,
+                                 "y":  560
+                             },
+                      "10":  {
+                                 "x":  24,
+                                 "y":  560
+                             },
+                      "2":  {
+                                "y":  780,
+                                "x":  1144
+                            },
+                      "8":  {
+                                "x":  584,
+                                "y":  340
+                            },
+                      "17":  {
+                                 "y":  780,
+                                 "x":  864
+                             },
+                      "11":  {
+                                 "x":  304,
+                                 "y":  560
+                             },
+                      "1":  {
+                                "x":  24,
+                                "y":  120
+                            },
+                      "9":  {
+                                "x":  864,
+                                "y":  340
+                            },
+                      "14":  {
+                                 "x":  24,
+                                 "y":  780
+                             },
+                      "7":  {
+                                "x":  304,
+                                "y":  340
+                            },
+                      "15":  {
+                                 "x":  304,
+                                 "y":  780
+                             },
+                      "6":  {
+                                "x":  24,
+                                "y":  340
+                            },
+                      "4":  {
+                                "x":  584,
+                                "y":  120
+                            },
+                      "13":  {
+                                 "x":  864,
+                                 "y":  560
+                             }
+                  },
+    "parameters":  [
+                       {
+                           "id":  "drive",
+                           "path":  "n0/gain",
+                           "name":  "Drive",
+                           "group":  "Gain",
+                           "min":  -24.0,
+                           "max":  48.0,
+                           "default":  18.0,
+                           "skew":  1.0,
+                           "unit":  "dB",
+                           "flags":  [
+
+                                     ],
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "id":  "bias",
+                           "path":  "n2/bias",
+                           "name":  "Bias",
+                           "group":  "Gain",
+                           "min":  -0.5,
+                           "max":  0.5,
+                           "default":  0.2,
+                           "skew":  1.0,
+                           "unit":  "",
+                           "flags":  [
+
+                                     ],
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "id":  "low",
+                           "path":  "n8/frequency",
+                           "name":  "Low",
+                           "group":  "Tone",
+                           "min":  20.0,
+                           "max":  2000.0,
+                           "default":  120.0,
+                           "skew":  0.5,
+                           "unit":  "Hz",
+                           "flags":  [
+
+                                     ],
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "id":  "high",
+                           "path":  "n9/frequency",
+                           "name":  "High",
+                           "group":  "Tone",
+                           "min":  1000.0,
+                           "max":  12000.0,
+                           "default":  6000.0,
+                           "skew":  0.5,
+                           "unit":  "Hz",
+                           "flags":  [
+
+                                     ],
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "id":  "presence",
+                           "path":  "n10/gain",
+                           "name":  "Presence",
+                           "group":  "Tone",
+                           "min":  -12.0,
+                           "max":  12.0,
+                           "default":  4.0,
+                           "skew":  1.0,
+                           "unit":  "dB",
+                           "flags":  [
+
+                                     ],
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "id":  "level",
+                           "path":  "n11/gain",
+                           "name":  "Level",
+                           "group":  "Output",
+                           "min":  -48.0,
+                           "max":  0.0,
+                           "default":  -20.0,
+                           "skew":  1.0,
+                           "unit":  "dB",
+                           "flags":  [
+
+                                     ],
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "id":  "fat",
+                           "path":  "n12/mix",
+                           "name":  "Fat",
+                           "group":  "Output",
+                           "min":  0.0,
+                           "max":  1.0,
+                           "default":  0.25,
+                           "skew":  1.0,
+                           "unit":  "",
+                           "flags":  [
+
+                                     ],
+                           "valueLabels":  [
+
+                                           ]
+                       }
+                   ],
+    "macros":  [
+                   {
+                       "id":  "mix",
+                       "name":  "Mix",
+                       "min":  0.0,
+                       "max":  1.0,
+                       "default":  0.5,
+                       "targets":  [
+                                       {
+                                           "path":  "n6/gain0",
+                                           "scale":  1.0,
+                                           "offset":  0.0
+                                       },
+                                       {
+                                           "path":  "n6/gain1",
+                                           "scale":  -1.0,
+                                           "offset":  1.0
+                                       }
+                                   ]
+                   }
+               ],
+    "calculations":  [
+                         {
+                             "target":  "n12/time",
+                             "kind":  "tempo_sync",
+                             "arguments":  {
+                                               "division":  "1/32"
+                                           }
+                         }
+                     ],
+    "product":  {
+                    "name":  "Bin Chicken",
+                    "manufacturer":  "Koalatee Audio",
+                    "uniqueId":  "BnCk",
+                    "formats":  [
+                                    "app",
+                                    "vst3"
+                                ]
+                },
+    "ui":  {
+               "width":  420,
+               "height":  620,
+               "elements":  [
+                                {
+                                    "id":  "wordmark",
+                                    "type":  "label",
+                                    "bounds":  [
+                                                   20,
+                                                   16,
+                                                   380,
+                                                   36
+                                               ],
+                                    "parameter":  "",
+                                    "text":  "BIN CHICKEN",
+                                    "style":  1
+                                },
+                                {
+                                    "id":  "subtitle",
+                                    "type":  "label",
+                                    "bounds":  [
+                                                   20,
+                                                   52,
+                                                   380,
+                                                   20
+                                               ],
+                                    "parameter":  "",
+                                    "text":  "BLACK METAL DISTORTION",
+                                    "style":  2
+                                },
+                                {
+                                    "id":  "drive",
+                                    "type":  "knob",
+                                    "bounds":  [
+                                                   30,
+                                                   84,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "drive",
+                                    "text":  "DRIVE",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "bias",
+                                    "type":  "knob",
+                                    "bounds":  [
+                                                   160,
+                                                   84,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "bias",
+                                    "text":  "BIAS",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "low",
+                                    "type":  "knob",
+                                    "bounds":  [
+                                                   290,
+                                                   84,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "low",
+                                    "text":  "LOW",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "high",
+                                    "type":  "knob",
+                                    "bounds":  [
+                                                   30,
+                                                   196,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "high",
+                                    "text":  "HIGH",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "presence",
+                                    "type":  "knob",
+                                    "bounds":  [
+                                                   160,
+                                                   196,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "presence",
+                                    "text":  "PRESENCE",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "level",
+                                    "type":  "knob",
+                                    "bounds":  [
+                                                   290,
+                                                   196,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "level",
+                                    "text":  "LEVEL",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "mix",
+                                    "type":  "knob",
+                                    "bounds":  [
+                                                   90,
+                                                   308,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "mix",
+                                    "text":  "MIX",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "fat",
+                                    "type":  "knob",
+                                    "bounds":  [
+                                                   230,
+                                                   308,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "fat",
+                                    "text":  "FAT",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "led",
+                                    "type":  "led",
+                                    "bounds":  [
+                                                   190,
+                                                   420,
+                                                   40,
+                                                   40
+                                               ],
+                                    "parameter":  "",
+                                    "text":  "",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "footswitch",
+                                    "type":  "footswitch",
+                                    "bounds":  [
+                                                   160,
+                                                   466,
+                                                   100,
+                                                   100
+                                               ],
+                                    "parameter":  "",
+                                    "text":  "",
+                                    "style":  0
+                                },
+                                {
+                                    "id":  "manufacturer",
+                                    "type":  "label",
+                                    "bounds":  [
+                                                   20,
+                                                   594,
+                                                   380,
+                                                   20
+                                               ],
+                                    "parameter":  "",
+                                    "text":  "KOALATEE AUDIO",
+                                    "style":  2
+                                }
+                            ]
+           }
 }

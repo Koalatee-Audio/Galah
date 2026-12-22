@@ -1,6 +1,8 @@
 #include "galah/Product.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <utility>
@@ -259,6 +261,17 @@ std::string SaveProductSectionsJson(const ProductDescriptor& descriptor)
 
   root["macros"] = std::move(macros);
 
+  nlohmann::json calculations = nlohmann::json::array();
+
+  for (const Calculation& calculation : descriptor.calculations)
+  {
+    calculations.push_back({{"target", calculation.target},
+                            {"kind", calculation.kind},
+                            {"arguments", calculation.arguments}});
+  }
+
+  root["calculations"] = std::move(calculations);
+
   root["product"] = {
     {"name", descriptor.product.name},
     {"manufacturer", descriptor.product.manufacturer},
@@ -285,6 +298,7 @@ bool ReadSections(const nlohmann::json& root, ProductDescriptor& descriptor,
 {
   descriptor.parameters.clear();
   descriptor.macros.clear();
+  descriptor.calculations.clear();
   descriptor.product = {};
 
   const auto parameters = root.find("parameters");
@@ -326,6 +340,48 @@ bool ReadSections(const nlohmann::json& root, ProductDescriptor& descriptor,
         return false;
 
       descriptor.macros.push_back(std::move(macro));
+    }
+  }
+
+  const auto calculations = root.find("calculations");
+
+  if (calculations != root.end())
+  {
+    if (!calculations->is_array())
+      return Fail(error, "calculations must be an array");
+
+    int index = 0;
+
+    for (const nlohmann::json& entry : *calculations)
+    {
+      const std::string context = "calculation " + std::to_string(index++);
+
+      if (!entry.is_object())
+        return Fail(error, context + " must be an object");
+
+      Calculation calculation;
+
+      if (!ReadString(entry, "target", calculation.target, true, error, context) ||
+          !ReadString(entry, "kind", calculation.kind, true, error, context))
+        return false;
+
+      const auto arguments = entry.find("arguments");
+
+      if (arguments != entry.end())
+      {
+        if (!arguments->is_object())
+          return Fail(error, context + ": arguments must be an object");
+
+        for (const auto& item : arguments->items())
+        {
+          if (!item.value().is_string())
+            return Fail(error, context + ": argument " + item.key() + " must be a string");
+
+          calculation.arguments[item.key()] = item.value().get<std::string>();
+        }
+      }
+
+      descriptor.calculations.push_back(std::move(calculation));
     }
   }
 
@@ -455,6 +511,21 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
     }
   }
 
+  std::set<std::string> calculationTargets;
+
+  for (const Calculation& calculation : descriptor.calculations)
+  {
+    const std::string context = "calculation \"" + calculation.target + "\"";
+
+    if (calculation.target.empty())
+      add("calculation: empty target");
+    else if (!calculationTargets.insert(calculation.target).second)
+      add(context + ": target calculated twice");
+
+    if (calculation.kind.empty())
+      add(context + ": empty kind");
+  }
+
   if (descriptor.product.name.empty())
     add("product: empty name");
 
@@ -494,6 +565,13 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
               "\" does not resolve in the graph");
       }
     }
+
+    for (const Calculation& calculation : descriptor.calculations)
+    {
+      if (!calculation.target.empty() && byPath.find(calculation.target) == byPath.end())
+        add("calculation: target \"" + calculation.target +
+            "\" does not resolve in the graph");
+    }
   }
 
   return errors.size() == before;
@@ -521,5 +599,100 @@ void ApplyMacro(const Macro& macro, double value, RuntimeGraph& graph)
     if (index >= 0)
       graph.SetParameter(index, target.offset + target.scale * value);
   }
+}
+
+double NoteDivisionFraction(std::string_view division)
+{
+  double multiplier = 1.0;
+
+  if (!division.empty() && division.back() == '.')
+  {
+    multiplier = 1.5;
+    division.remove_suffix(1);
+  }
+  else if (!division.empty() && division.back() == 't')
+  {
+    multiplier = 2.0 / 3.0;
+    division.remove_suffix(1);
+  }
+
+  const std::string text(division);
+  const std::size_t slash = text.find('/');
+
+  if (slash == std::string::npos)
+    return 0.0;
+
+  char* end = nullptr;
+  const double numerator = std::strtod(text.c_str(), &end);
+
+  if (end != text.c_str() + slash)
+    return 0.0;
+
+  const double denominator = std::strtod(text.c_str() + slash + 1, &end);
+
+  if (*end != '\0' || denominator <= 0.0)
+    return 0.0;
+
+  return multiplier * numerator / denominator;
+}
+
+bool CalculationRuntime::Prepare(const ProductDescriptor& descriptor,
+                                 const RuntimeGraph& graph, std::string& error)
+{
+  error.clear();
+  mEntries.clear();
+
+  for (const Calculation& calculation : descriptor.calculations)
+  {
+    const std::string context = "calculation \"" + calculation.target + "\"";
+    const auto fail = [&error, &context](const std::string& message)
+    { error += (error.empty() ? "" : " | ") + context + ": " + message; };
+
+    if (calculation.kind != "tempo_sync")
+    {
+      fail("unknown kind \"" + calculation.kind + "\"");
+      continue;
+    }
+
+    const auto division = calculation.arguments.find("division");
+
+    if (division == calculation.arguments.end())
+    {
+      fail("missing division");
+      continue;
+    }
+
+    const double fraction = NoteDivisionFraction(division->second);
+
+    if (!(fraction > 0.0))
+    {
+      fail("unknown division \"" + division->second + "\"");
+      continue;
+    }
+
+    const int targetIndex = FindParameterIndex(graph, calculation.target);
+
+    if (targetIndex < 0)
+    {
+      fail("target does not resolve in the graph");
+      continue;
+    }
+
+    mEntries.push_back({targetIndex, fraction});
+  }
+
+  return error.empty();
+}
+
+void CalculationRuntime::Process(RuntimeGraph& graph, double hostTempoBpm) const
+{
+  if (!(hostTempoBpm > 0.0))
+    return;
+
+  // A whole note is four quarter beats of 60000 / bpm milliseconds.
+  const double wholeNoteMs = 240000.0 / hostTempoBpm;
+
+  for (const Entry& entry : mEntries)
+    graph.SetParameter(entry.targetIndex, entry.fraction * wholeNoteMs);
 }
 } // namespace galah

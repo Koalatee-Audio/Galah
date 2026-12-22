@@ -5,6 +5,7 @@ set(GALAH_TEST_SOURCES
   test_chain.cpp
   test_dc_block.cpp
   test_delay.cpp
+  test_echo.cpp
   test_gain.cpp
   test_graph.cpp
   test_graph_handoff.cpp

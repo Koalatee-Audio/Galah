@@ -1,6 +1,8 @@
 #pragma once
 
+#include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "galah/Graph.h"
@@ -66,6 +68,20 @@ struct Macro
   std::vector<MacroTarget> targets;
 };
 
+/**
+ * One derived graph parameter: a named formula over other product values.
+ * The kind decides which arguments it reads ("tempo_sync" takes "division").
+ */
+struct Calculation
+{
+  /** Graph parameter path it writes. */
+  std::string target;
+  /** Named kind; the evaluator decides which arguments it uses. */
+  std::string kind;
+  /** Kind-specific arguments, e.g. {"division": "1/32"}. */
+  std::map<std::string, std::string> arguments;
+};
+
 /** Metadata a host or a build manifest needs. */
 struct ProductMetadata
 {
@@ -90,6 +106,7 @@ struct ProductDescriptor
   GraphDesc graph;
   std::vector<ExposedParameter> parameters;
   std::vector<Macro> macros;
+  std::vector<Calculation> calculations;
   ProductMetadata product;
 };
 
@@ -142,4 +159,41 @@ int FindParameterIndex(const RuntimeGraph& graph, const std::string& path);
  * the resulting plain values.
  */
 void ApplyMacro(const Macro& macro, double value, RuntimeGraph& graph);
+
+/**
+ * Fraction of a whole note for a division string: "1/8" is an eighth note,
+ * "1/8." dotted (x1.5) and "1/8t" a triplet (x2/3). Returns 0 when unparsable.
+ * Shared by the calculation and the UI so the label and the value agree.
+ */
+double NoteDivisionFraction(std::string_view division);
+
+/**
+ * Ready-to-run calculations: every target resolved to a store index and every
+ * argument parsed once, off the audio thread, so Process() only does
+ * arithmetic and writes plain atomics.
+ */
+class CalculationRuntime
+{
+public:
+  /** Resolves the descriptor's calculations against graph. Reports every
+   *  problem in error and returns false when one remains. */
+  bool Prepare(const ProductDescriptor& descriptor, const RuntimeGraph& graph,
+               std::string& error);
+
+  /** Writes every tempo-synced target for the host tempo. Allocation free, so
+   *  it can run from the audio thread (or the UI thread in the lab). */
+  void Process(RuntimeGraph& graph, double hostTempoBpm) const;
+
+  bool IsEmpty() const { return mEntries.empty(); }
+
+private:
+  struct Entry
+  {
+    int targetIndex = -1;
+    // Note length as a fraction of a whole note.
+    double fraction = 0.0;
+  };
+
+  std::vector<Entry> mEntries;
+};
 } // namespace galah

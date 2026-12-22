@@ -740,6 +740,7 @@ void GalahLab::RebuildGraph(bool fade)
     mHandoff.Collect();
 
   SetLatency(mActiveGraph->LatencySamples());
+  ApplyPreviewCalculations();
   mStatus = "ok";
 #else
   mStatus = "graph edits preview here; audio runs in the DSP module";
@@ -826,6 +827,26 @@ galah::ExposedParameter* GalahLab::FindExposed(const std::string& id)
   }
 
   return nullptr;
+}
+
+void GalahLab::ApplyPreviewCalculations()
+{
+#if IPLUG_DSP
+  if (mActiveGraph == nullptr)
+    return;
+
+  galah::CalculationRuntime calculations;
+  std::string error;
+
+  if (!calculations.Prepare(mDocument.Product(), *mActiveGraph, error))
+  {
+    mStatus = "calculation: " + error;
+    RefreshStatus();
+    return;
+  }
+
+  calculations.Process(*mActiveGraph, mPreviewTempo);
+#endif
 }
 
 void GalahLab::ReportProductStatus()
@@ -1425,6 +1446,27 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
   pGraphics->AttachControl(new ITextControl(
     column.GetFromTop(24.f), "Drag a knob to hear it.",
     IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody)));
+  column = column.GetReducedFromTop(30.f);
+
+  // Stand-in host tempo: the lab has no host clock.
+  pGraphics->AttachControl(new ITextControl(column.GetFromTop(16.f), "Tempo (BPM)", smallText));
+  column = column.GetReducedFromTop(20.f);
+
+  char tempoText[32];
+  std::snprintf(tempoText, sizeof(tempoText), "%.1f", mPreviewTempo);
+  auto* tempoEntry =
+    new galah::iplug::TextEntryControl(column.GetFromTop(24.f), tempoText, theme);
+  tempoEntry->OnChange = [this](const char* text)
+  {
+    double value = 0.0;
+
+    if (ParseNumber(text, value) && value > 0.0)
+    {
+      mPreviewTempo = value;
+      ApplyPreviewCalculations();
+    }
+  };
+  pGraphics->AttachControl(tempoEntry);
 
   ConfigurePreviewParameters();
 

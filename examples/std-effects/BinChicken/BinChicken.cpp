@@ -171,6 +171,15 @@ void BinChicken::OnReset()
                         error))
     DBGMSG("Bin Chicken runtime: %s\n", error.c_str());
 
+  if (mRuntime.Graph() != nullptr)
+  {
+    std::string calculationError;
+
+    if (!mCalculations.Prepare(mRuntime.Document().Product(), *mRuntime.Graph(),
+                               calculationError))
+      DBGMSG("Bin Chicken calculations: %s\n", calculationError.c_str());
+  }
+
   const int latency = mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0;
   SetLatency(latency);
   mDryRing.assign(static_cast<std::size_t>(latency), 0.0);
@@ -196,6 +205,11 @@ void BinChicken::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
 
   galah::RuntimeGraph* graph = mRuntime.Graph();
   mBypassSmoother.SetTarget(GetParam(NParams() - 1)->Value());
+
+  // Derived values (the fat slapback's time) follow the host tempo; the
+  // evaluator was prepared off the audio thread and only does arithmetic.
+  if (graph != nullptr)
+    mCalculations.Process(*graph, GetTempo());
   int offset = 0;
 
   while (offset < nFrames)

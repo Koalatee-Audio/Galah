@@ -6,6 +6,7 @@
 #include "galah/Bias.h"
 #include "galah/DcBlocker.h"
 #include "galah/Delay.h"
+#include "galah/Echo.h"
 #include "galah/Gain.h"
 #include "galah/Mixer.h"
 #include "galah/SvfProcessor.h"
@@ -32,6 +33,7 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<SampleDelayProcessor>(192000); });
   registry.Register("delay_ms", [](const NodeDesc&)
                     { return std::make_unique<MillisecondDelayProcessor>(4000); });
+  registry.Register("echo", [](const NodeDesc&) { return std::make_unique<EchoProcessor>(1000); });
   registry.Register("mixer2", [](const NodeDesc&)
                     { return std::make_unique<MixerProcessor>(2); });
   registry.Register("mixer4", [](const NodeDesc&)
@@ -77,7 +79,8 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
   static const std::vector<galah::iplug::NodeTypeSource> types = {
     {"gain", "", "", "Utility"},     {"gain_db", "", "", "Utility"},
     {"delay", "", "", "Utility"},    {"delay_ms", "", "", "Utility"},
-    {"bias", "", "", "Utility"},     {"dc_block", "", "", "Utility"},
+    {"echo", "", "", "Utility"},     {"bias", "", "", "Utility"},
+    {"dc_block", "", "", "Utility"},
     {"svf", "", "", "Filters"},       {"waveshaper", "", "", "Distortion"},
     {"mixer2", "", "", "Routing"},    {"mixer4", "", "", "Routing"},
     {"downmix", "", "", "Routing"},   {"upmix", "", "", "Routing"},

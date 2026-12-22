@@ -69,6 +69,8 @@ galah::ProductDescriptor MakeDescriptor()
   macro.targets = {{"n1/q", 1.0, 0.0}};
   descriptor.macros.push_back(macro);
 
+  descriptor.calculations.push_back({"n1/q", "tempo_sync", {{"division", "1/32"}}});
+
   descriptor.product.name = "Bin Chicken";
   descriptor.product.manufacturer = "Koalatee Audio";
   descriptor.product.uniqueId = "BnCk";
@@ -96,6 +98,8 @@ void RunProductChecks()
     CHECK_EQ(loaded.macros.size(), std::size_t{1});
     CHECK_EQ(loaded.macros[0].targets.size(), std::size_t{1});
     CHECK_EQ(loaded.macros[0].targets[0].path, std::string("n1/q"));
+    CHECK_EQ(loaded.calculations.size(), std::size_t{1});
+    CHECK_EQ(loaded.calculations[0].arguments.at("division"), std::string("1/32"));
     CHECK_EQ(loaded.product.name, std::string("Bin Chicken"));
     CHECK_EQ(loaded.product.uniqueId, std::string("BnCk"));
     CHECK_EQ(loaded.product.formats.size(), std::size_t{2});
@@ -169,6 +173,44 @@ void RunProductChecks()
     CHECK(!galah::LoadProductJson("{\"version\": 1, \"graph\": " + graph +
                                     ", \"product\": 5}",
                                   target, error));
+  }
+
+  // Note divisions are shared by the calculation and the UI labels.
+  {
+    CHECK_NEAR(galah::NoteDivisionFraction("1/4"), 0.25, 1e-12);
+    CHECK_NEAR(galah::NoteDivisionFraction("1/8."), 0.1875, 1e-12);
+    CHECK_NEAR(galah::NoteDivisionFraction("1/8t"), 1.0 / 12.0, 1e-12);
+    CHECK_EQ(galah::NoteDivisionFraction("1/7x"), 0.0);
+  }
+
+  // Calculations resolve once, then write per tempo: a 1/32 note at 120 BPM
+  // is 62.5 ms.
+  {
+    galah::ProductDescriptor descriptor = MakeDescriptor();
+    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
+    CHECK(compiled.Succeeded());
+
+    galah::CalculationRuntime calculations;
+    std::string error;
+    CHECK(calculations.Prepare(descriptor, *compiled.graph, error));
+    CHECK(error.empty());
+
+    calculations.Process(*compiled.graph, 120.0);
+    const int index = galah::FindParameterIndex(*compiled.graph, "n1/q");
+    CHECK(index >= 0);
+    CHECK_NEAR(compiled.graph->GetParameter(index), 62.5, 1e-9);
+  }
+
+  // An unknown division is reported, not silently skipped.
+  {
+    galah::ProductDescriptor descriptor = MakeDescriptor();
+    descriptor.calculations[0].arguments["division"] = "1/7x";
+    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
+
+    galah::CalculationRuntime calculations;
+    std::string error;
+    CHECK(!calculations.Prepare(descriptor, *compiled.graph, error));
+    CHECK(!error.empty());
   }
 
   // An unknown flag is a load error, not a silently dropped bit.

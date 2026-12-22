@@ -101,6 +101,9 @@ private:
   void ConfigurePreviewParameters();
   /** Validates the product against the live graph and shows the result. */
   void ReportProductStatus();
+  /** Writes tempo-synced calculations with the stand-in tempo (the lab has no
+   *  host). Runs on the UI thread, so it may allocate. */
+  void ApplyPreviewCalculations();
   galah::ExposedParameter* FindExposed(const std::string& id);
   galah::iplug::UiElement* FindUiElement(const std::string& id);
   void ExposeParameter(const std::string& path);
@@ -127,6 +130,8 @@ private:
   std::string mSelectedExposed;
   // UI element being edited, by element id.
   std::string mSelectedUiElement;
+  // Stand-in host tempo for the lab's calculation preview.
+  double mPreviewTempo = 120.0;
   // Owned theme value so the header toggle can switch modes; controls reference
   // this object, which is rebuilt in place.
   galah::iplug::Theme mTheme;

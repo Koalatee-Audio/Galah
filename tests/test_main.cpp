@@ -7,6 +7,7 @@ void RunBiasChecks();
 void RunChainChecks();
 void RunDcBlockerChecks();
 void RunDelayChecks();
+void RunEchoChecks();
 void RunGainChecks();
 void RunGraphChecks();
 void RunGraphHandoffChecks();
@@ -33,6 +34,7 @@ int main()
   RunChainChecks();
   RunDcBlockerChecks();
   RunDelayChecks();
+  RunEchoChecks();
   RunGainChecks();
   RunGraphChecks();
   RunGraphHandoffChecks();

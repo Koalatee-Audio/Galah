@@ -9,6 +9,7 @@ add_library(galah_core STATIC
   src/Chain.cpp
   src/DcBlocker.cpp
   src/Delay.cpp
+  src/Echo.cpp
   src/Gain.cpp
   src/Graph.cpp
   src/GraphHandoff.cpp

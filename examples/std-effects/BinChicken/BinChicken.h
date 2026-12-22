@@ -38,6 +38,8 @@ public:
 
 private:
   galah::host::ProductRuntime mRuntime;
+  // Tempo-synced targets, resolved in OnReset and written per block.
+  galah::CalculationRuntime mCalculations;
   // Owned theme value: controls keep a reference to it for their lifetime.
   galah::iplug::Theme mTheme;
   // iPlug's sample type depends on the format, while galah::Sample is double.
