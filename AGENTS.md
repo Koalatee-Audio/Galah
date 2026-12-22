@@ -94,6 +94,22 @@ in the product repository.
   for an all-zero rect - check the size explicitly after translating.
 - Do not mix reformatting with behaviour changes.
 
+## Working notes
+
+- Build one target at a time (`cmake --build --preset release --target
+  GalahLab-app`). The first build of an iPlug2 target compiles the framework
+  and can take many minutes: start it in the background instead of blocking.
+- UI changes are verified by launching the app off-screen and capturing its
+  window with `scripts/capture-window.ps1` (Windows). Apps can be driven
+  through startup hooks in a capture, e.g. `GALAH_LAB_DOCUMENT` opens a
+  document in GalahLab.
+- iPlug2 gotcha: `BundleResourcePath` is only implemented for VST3 on Windows.
+  A standalone app gets an empty path and must fall back to `PluginPath`.
+- Commit messages are one imperative sentence about the change ("Add ...",
+  "Record ...", "Fix ..."), with no type prefixes.
+- G11's details live in `docs/plans/product-from-graph.md`; the platform plan
+  links to it.
+
 ## Verification
 
 ```powershell
