@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "nextId": 15,
   "graph": {
     "version": 2,
@@ -113,5 +113,109 @@
     "13": { "x": 864, "y": 560 },
     "14": { "x": 24, "y": 780 },
     "2": { "x": 304, "y": 780 }
+  },
+  "parameters": [
+    {
+      "id": "drive",
+      "path": "n0/gain",
+      "name": "Drive",
+      "group": "Gain",
+      "min": -24.0,
+      "max": 48.0,
+      "default": 18.0,
+      "skew": 1.0,
+      "unit": "dB",
+      "flags": [],
+      "valueLabels": []
+    },
+    {
+      "id": "bias",
+      "path": "n2/bias",
+      "name": "Bias",
+      "group": "Gain",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0.2,
+      "skew": 1.0,
+      "unit": "",
+      "flags": [],
+      "valueLabels": []
+    },
+    {
+      "id": "low",
+      "path": "n8/frequency",
+      "name": "Low",
+      "group": "Tone",
+      "min": 20.0,
+      "max": 2000.0,
+      "default": 120.0,
+      "skew": 0.5,
+      "unit": "Hz",
+      "flags": [],
+      "valueLabels": []
+    },
+    {
+      "id": "high",
+      "path": "n9/frequency",
+      "name": "High",
+      "group": "Tone",
+      "min": 1000.0,
+      "max": 12000.0,
+      "default": 6000.0,
+      "skew": 0.5,
+      "unit": "Hz",
+      "flags": [],
+      "valueLabels": []
+    },
+    {
+      "id": "presence",
+      "path": "n10/gain",
+      "name": "Presence",
+      "group": "Tone",
+      "min": -12.0,
+      "max": 12.0,
+      "default": 4.0,
+      "skew": 1.0,
+      "unit": "dB",
+      "flags": [],
+      "valueLabels": []
+    },
+    {
+      "id": "level",
+      "path": "n11/gain",
+      "name": "Level",
+      "group": "Output",
+      "min": -48.0,
+      "max": 0.0,
+      "default": -20.0,
+      "skew": 1.0,
+      "unit": "dB",
+      "flags": [],
+      "valueLabels": []
+    }
+  ],
+  "macros": [],
+  "product": {
+    "name": "Bin Chicken",
+    "manufacturer": "Koalatee Audio",
+    "uniqueId": "BnCk",
+    "formats": ["app", "vst3"]
+  },
+  "ui": {
+    "width": 420,
+    "height": 620,
+    "elements": [
+      { "id": "wordmark", "type": "label", "bounds": [20, 24, 380, 44], "parameter": "", "text": "BIN CHICKEN", "style": 1 },
+      { "id": "subtitle", "type": "label", "bounds": [20, 68, 380, 22], "parameter": "", "text": "BLACK METAL DISTORTION", "style": 2 },
+      { "id": "drive", "type": "knob", "bounds": [30, 110, 110, 110], "parameter": "drive", "text": "DRIVE", "style": 0 },
+      { "id": "bias", "type": "knob", "bounds": [155, 110, 110, 110], "parameter": "bias", "text": "BIAS", "style": 0 },
+      { "id": "low", "type": "knob", "bounds": [280, 110, 110, 110], "parameter": "low", "text": "LOW", "style": 0 },
+      { "id": "high", "type": "knob", "bounds": [30, 250, 110, 110], "parameter": "high", "text": "HIGH", "style": 0 },
+      { "id": "presence", "type": "knob", "bounds": [155, 250, 110, 110], "parameter": "presence", "text": "PRESENCE", "style": 0 },
+      { "id": "level", "type": "knob", "bounds": [280, 250, 110, 110], "parameter": "level", "text": "LEVEL", "style": 0 },
+      { "id": "led", "type": "led", "bounds": [190, 400, 40, 40], "parameter": "", "text": "", "style": 0 },
+      { "id": "footswitch", "type": "footswitch", "bounds": [160, 460, 100, 110], "parameter": "", "text": "", "style": 0 },
+      { "id": "manufacturer", "type": "label", "bounds": [20, 588, 380, 22], "parameter": "", "text": "KOALATEE AUDIO", "style": 2 }
+    ]
   }
 }

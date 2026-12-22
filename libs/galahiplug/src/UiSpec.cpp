@@ -16,10 +16,11 @@ struct TypeName
 };
 
 constexpr TypeName kTypeNames[] = {
-  {UiElementType::Knob, "knob"},     {UiElementType::Slider, "slider"},
-  {UiElementType::Button, "button"}, {UiElementType::Toggle, "toggle"},
-  {UiElementType::Meter, "meter"},   {UiElementType::Label, "label"},
-  {UiElementType::Panel, "panel"},   {UiElementType::Tab, "tab"},
+  {UiElementType::Knob, "knob"},           {UiElementType::Slider, "slider"},
+  {UiElementType::Button, "button"},       {UiElementType::Toggle, "toggle"},
+  {UiElementType::Meter, "meter"},         {UiElementType::Label, "label"},
+  {UiElementType::Panel, "panel"},         {UiElementType::Tab, "tab"},
+  {UiElementType::Footswitch, "footswitch"}, {UiElementType::Led, "led"},
 };
 
 bool Fail(std::string& error, std::string message)

@@ -1,0 +1,230 @@
+#include "BinChicken.h"
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "IPlug_include_in_plug_src.h"
+#include "IControls.h"
+
+#include "galahost/ProductEditor.h"
+#include "galahost/StandardRegistry.h"
+
+#include "config.h"
+
+namespace
+{
+constexpr int kMaxBlockSize = 1024;
+
+std::string ResourcePath(const char* name)
+{
+  WDL_String directory;
+  iplug::BundleResourcePath(directory);
+
+  // The standalone app has no bundle: on Windows BundleResourcePath is only
+  // implemented for VST3, so fall back to the executable's folder.
+  if (directory.GetLength() == 0)
+    iplug::PluginPath(directory, nullptr);
+
+  std::string path = directory.Get();
+
+  if (!path.empty() && path.back() != '\\' && path.back() != '/')
+    path += "/";
+
+  return path + name;
+}
+
+/** The product document, read once: it defines the parameters, graph and UI. */
+const std::string& ProductJson()
+{
+  static const std::string json = []
+  {
+    std::ifstream input(ResourcePath("BinChicken.galahlab.json"), std::ios::binary);
+    return std::string{std::istreambuf_iterator<char>(input),
+                       std::istreambuf_iterator<char>()};
+  }();
+
+  return json;
+}
+
+const galah::iplug::GraphDocument& ProductDocument()
+{
+  static const galah::iplug::GraphDocument document = []
+  {
+    galah::iplug::GraphDocument value;
+    std::string error;
+
+    if (!value.LoadDocumentJson(ProductJson(), error))
+      DBGMSG("Bin Chicken document: %s\n", error.c_str());
+
+    return value;
+  }();
+
+  return document;
+}
+
+/** Host parameter index of an exposed parameter id (document order). */
+int HostIndex(const std::string& exposedId)
+{
+  const std::vector<galah::ExposedParameter>& parameters =
+    ProductDocument().Product().parameters;
+
+  for (int index = 0; index < static_cast<int>(parameters.size()); ++index)
+  {
+    if (parameters[static_cast<std::size_t>(index)].id == exposedId)
+      return index;
+  }
+
+  return -1;
+}
+} // namespace
+
+BinChicken::BinChicken(const InstanceInfo& info)
+: Plugin(info,
+         MakeConfig(static_cast<int>(ProductDocument().Product().parameters.size()) + 1,
+                    kNumPresets))
+{
+  const int exposed = static_cast<int>(ProductDocument().Product().parameters.size());
+
+  for (int index = 0; index < exposed; ++index)
+  {
+    const galah::ExposedParameter& parameter =
+      ProductDocument().Product().parameters[static_cast<std::size_t>(index)];
+    GetParam(index)->InitDouble(parameter.name.c_str(), parameter.defaultValue,
+                                parameter.minValue, parameter.maxValue, 0.01,
+                                parameter.unit.c_str());
+  }
+
+  // The last parameter is the footswitch's bypass.
+  GetParam(exposed)->InitBool("Bypass", false);
+
+  std::string error;
+
+  if (!mRuntime.Load(ProductJson(), error))
+    DBGMSG("Bin Chicken document: %s\n", error.c_str());
+
+  mTheme = galah::iplug::DefaultDarkTheme();
+  mTheme.fontBody = "Roboto-Regular";
+  mTheme.fontDisplay = "SpaceGrotesk-Medium";
+
+#if IPLUG_EDITOR
+  mMakeGraphicsFunc = [&]()
+  {
+    return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS,
+                        GetScaleForScreen(PLUG_WIDTH, PLUG_HEIGHT));
+  };
+
+  mLayoutFunc = [this](IGraphics* pGraphics)
+  {
+    pGraphics->AttachPanelBackground(mTheme.background);
+    pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
+    pGraphics->LoadFont("SpaceGrotesk-Medium", SPACEGROTESK_FN);
+
+    galah::host::AttachProductUi(*pGraphics, mRuntime.Document(), mTheme,
+                                 [](const std::string& id) { return HostIndex(id); },
+                                 NParams() - 1);
+  };
+#endif
+}
+
+#if IPLUG_DSP
+void BinChicken::OnReset()
+{
+  std::string error;
+
+  if (!mRuntime.Prepare(galah::host::MakeStandardRegistry(), {GetSampleRate(), kMaxBlockSize},
+                        error))
+    DBGMSG("Bin Chicken runtime: %s\n", error.c_str());
+
+  const int latency = mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0;
+  SetLatency(latency);
+  mDryRing.assign(static_cast<std::size_t>(latency), 0.0);
+  mDryWrite = 0;
+  mBypassSmoother.Prepare(static_cast<int>(0.02 * GetSampleRate()));
+  mBypassSmoother.Reset(GetParam(NParams() - 1)->Value());
+
+  // The host may restore parameter values before the graph exists.
+  for (int index = 0; index < NParams() - 1; ++index)
+    mRuntime.SetParameter(index, GetParam(index)->Value());
+}
+
+void BinChicken::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
+{
+  const int numOut = NOutChansConnected();
+  const bool hasInput = NInChansConnected() > 0;
+
+  if (static_cast<int>(mInputScratch.size()) < kMaxBlockSize)
+  {
+    mInputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+    mOutputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+  }
+
+  galah::RuntimeGraph* graph = mRuntime.Graph();
+  mBypassSmoother.SetTarget(GetParam(NParams() - 1)->Value());
+  int offset = 0;
+
+  while (offset < nFrames)
+  {
+    const int chunk = std::min(nFrames - offset, kMaxBlockSize);
+
+    for (int frame = 0; frame < chunk; ++frame)
+      mInputScratch[static_cast<std::size_t>(frame)] =
+        hasInput ? static_cast<double>(inputs[0][offset + frame]) : 0.0;
+
+    if (graph != nullptr)
+    {
+      double* inputChannels[1] = {mInputScratch.data()};
+      double* outputChannels[1] = {mOutputScratch.data()};
+      galah::AudioBlock inputBlock{inputChannels, 1, chunk};
+      galah::AudioBlock outputBlock{outputChannels, 1, chunk};
+      galah::AudioBlock* inputBlocks[1] = {&inputBlock};
+      galah::AudioBlock* outputBlocks[1] = {&outputBlock};
+      graph->Process(galah::ProcessContext{chunk}, inputBlocks, outputBlocks);
+    }
+    else
+    {
+      std::copy(mInputScratch.begin(), mInputScratch.begin() + chunk, mOutputScratch.begin());
+    }
+
+    // Bypass: mix the dry signal in, delayed by the graph latency so it stays
+    // aligned with the wet path. The ring always advances, bypassed or not.
+    for (int frame = 0; frame < chunk; ++frame)
+    {
+      const std::size_t index = static_cast<std::size_t>(frame);
+      const double input = mInputScratch[index];
+      double dry = input;
+
+      if (!mDryRing.empty())
+      {
+        dry = mDryRing[static_cast<std::size_t>(mDryWrite)];
+        mDryRing[static_cast<std::size_t>(mDryWrite)] = input;
+        mDryWrite = (mDryWrite + 1) % static_cast<int>(mDryRing.size());
+      }
+
+      const double bypass = mBypassSmoother.Next();
+      mOutputScratch[index] = mOutputScratch[index] * (1.0 - bypass) + dry * bypass;
+    }
+
+    // A guitar pedal is mono: the first input drives every output channel.
+    for (int channel = 0; channel < numOut; ++channel)
+    {
+      for (int frame = 0; frame < chunk; ++frame)
+        outputs[channel][offset + frame] =
+          static_cast<sample>(mOutputScratch[static_cast<std::size_t>(frame)]);
+    }
+
+    offset += chunk;
+  }
+}
+#endif
+
+void BinChicken::OnParamChange(int paramIdx)
+{
+  // The bypass is read per block for the smoothed mix, not written to the graph.
+  if (paramIdx == NParams() - 1)
+    return;
+
+  mRuntime.SetParameter(paramIdx, GetParam(paramIdx)->Value());
+}

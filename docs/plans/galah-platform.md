@@ -435,6 +435,20 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     lab now rebuilds the graph and updates latency when one changes instead of
     writing the store; the waveshaper's `oversample` (1x/2x/4x, default 4x)
     and the delay lengths use it.
+  - **2026-12-21 (partial):** The Bin Chicken product document is authored at
+    `examples/std-effects/BinChicken/BinChicken.galahlab.json`: six exposed
+    parameters over the pedal graph, a first UI spec (six knobs, wordmark,
+    footswitch and LED elements), and product metadata. It validates against
+    the compiled graph. The STD input-level convention (0 dBFS = 12.5 dBu) is
+    recorded in `examples/std-effects/README.md`.
+  - **2026-12-21 (partial):** `galahost` and the Bin Chicken app are in:
+    `libs/galahost` holds the standard processor registry, `ProductRuntime`
+    (document loading, graph compile/prepare, exposed parameter to store
+    mapping) and `AttachProductUi` (knobs, labels, panels, footswitch and LED
+    from the UI spec). `examples/std-effects/BinChicken` is the thin iPlug2
+    host target; the six knobs, footswitch and LED render from the document and
+    bypass is a smoothed, latency-aligned dry/wet in the app. The standalone
+    APP target builds and runs; the VST3 target is not built yet.
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and

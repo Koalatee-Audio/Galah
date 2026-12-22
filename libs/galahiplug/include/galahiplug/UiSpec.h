@@ -15,7 +15,11 @@ enum class UiElementType
   Meter,
   Label,
   Panel,
-  Tab
+  Tab,
+  /** Pedal footswitch: drives the app's bypass, no exposed parameter. */
+  Footswitch,
+  /** Indicator light: shows the bypass state. */
+  Led
 };
 
 /** Lowercase name used in the JSON and for diagnostics. */
