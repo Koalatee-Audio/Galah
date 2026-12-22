@@ -135,6 +135,19 @@ void RunProductChecks()
     CHECK_EQ(errors.size(), std::size_t{2});
   }
 
+  // A parameter in a disabled branch is inactive, not an error.
+  {
+    galah::ProductDescriptor descriptor = MakeDescriptor();
+    descriptor.graph.nodes[0].enabled = false;
+
+    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
+    CHECK(compiled.Succeeded());
+
+    std::vector<galah::ProductError> errors;
+    CHECK(galah::ValidateProduct(descriptor, compiled.graph.get(), errors));
+    CHECK_EQ(errors.size(), std::size_t{0});
+  }
+
   // Duplicate ids and paths, and a bad range, fail without a graph too.
   {
     galah::ProductDescriptor descriptor = MakeDescriptor();
