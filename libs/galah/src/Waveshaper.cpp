@@ -120,6 +120,7 @@ std::vector<ParameterDesc> WaveshaperProcessor::GetParameterDescs() const
   mode.defaultValue = static_cast<double>(Mode::Soft);
   mode.flags = ParameterFlags::Stepped;
   mode.valueLabels = {"Soft", "Hard", "Cubic", "Fold"};
+  mode.description = "The distortion curve: soft rounds, hard clips, cubic is gentler, fold wraps.";
 
   // Read in Prepare(): the factor sizes the buffers and sets the latency.
   ParameterDesc oversample;
@@ -130,6 +131,8 @@ std::vector<ParameterDesc> WaveshaperProcessor::GetParameterDescs() const
   oversample.defaultValue = 2.0;
   oversample.flags = ParameterFlags::Stepped | ParameterFlags::RequiresPrepare;
   oversample.valueLabels = {"1x", "2x", "4x"};
+  oversample.description =
+    "Runs the curve at a higher rate to reduce aliasing; costs a little latency.";
 
   return {mode, oversample};
 }

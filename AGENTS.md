@@ -74,6 +74,11 @@ in the product repository.
   icon from lines and rects.
 - Controls are theme-driven: a `galahiplug` control takes a `Theme` (or a
   style built from one); no hard-coded palette values.
+- **Keep the node info current.** Every processor type's description and every
+  parameter's description feeds the editor's info panel and is aimed at
+  people who may not know audio terms. When you add, rename or change a
+  processor or a parameter, update its description in the same change (and
+  name stepped values with `valueLabels` instead of leaving bare numbers).
 - Keep the control gallery current: `examples/ControlGallery` is the visual
   reference for the `galahiplug` kit, one row per component with its class
   name, its parameter description and a live example. A change that adds,

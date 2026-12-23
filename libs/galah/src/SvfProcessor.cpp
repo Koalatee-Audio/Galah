@@ -16,14 +16,35 @@ std::vector<ParameterDesc> SvfProcessor::GetParameterDescs() const
   mode.defaultValue = static_cast<double>(Svf::Mode::LowPass);
   mode.flags = ParameterFlags::Stepped;
   mode.valueLabels = {"LP", "HP", "BP", "Notch", "Peak", "Bell", "LP Shelf", "HP Shelf"};
+  mode.description = "Which filter shape is applied.";
 
-  return {
-    mode,
-    {"frequency", "Frequency", 0.0, std::numeric_limits<double>::infinity(), 1000.0, "Hz"},
-    {"q", "Q", 0.0, std::numeric_limits<double>::infinity(), 0.7071067811865476, ""},
-    {"gain", "Gain", -std::numeric_limits<double>::infinity(),
-     std::numeric_limits<double>::infinity(), 0.0, "dB"},
-  };
+  ParameterDesc frequency;
+  frequency.id = "frequency";
+  frequency.name = "Frequency";
+  frequency.minValue = 0.0;
+  frequency.maxValue = std::numeric_limits<double>::infinity();
+  frequency.defaultValue = 1000.0;
+  frequency.unit = "Hz";
+  frequency.description = "Corner or center frequency of the filter.";
+
+  ParameterDesc q;
+  q.id = "q";
+  q.name = "Q";
+  q.minValue = 0.0;
+  q.maxValue = std::numeric_limits<double>::infinity();
+  q.defaultValue = 0.7071067811865476;
+  q.description = "Resonance: higher values narrow the peak and ring longer.";
+
+  ParameterDesc gain;
+  gain.id = "gain";
+  gain.name = "Gain";
+  gain.minValue = -std::numeric_limits<double>::infinity();
+  gain.maxValue = std::numeric_limits<double>::infinity();
+  gain.defaultValue = 0.0;
+  gain.unit = "dB";
+  gain.description = "Boost or cut in dB for the peak and shelf modes; ignored by the others.";
+
+  return {mode, frequency, q, gain};
 }
 
 void SvfProcessor::Prepare(const ProcessSetup& setup)

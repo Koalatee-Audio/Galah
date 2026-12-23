@@ -16,6 +16,8 @@ std::vector<ParameterDesc> BiasProcessor::GetParameterDescs() const
   ParameterDesc bias;
   bias.id = "bias";
   bias.name = "Bias";
+  bias.description =
+    "DC offset added before a nonlinearity: shifts where the curve clips, making the distortion asymmetric.";
   bias.minValue = -std::numeric_limits<double>::infinity();
   bias.maxValue = std::numeric_limits<double>::infinity();
   bias.defaultValue = 0.0;

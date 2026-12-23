@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 #include "galahiplug/Buttons.h"
 #include "galahiplug/Modal.h"
@@ -65,24 +66,82 @@ public:
       ::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Near,
                                 mTheme.dimText)
         .WithFont(mTheme.fontBody);
+    std::vector<std::string> lines;
     std::size_t start = 0;
 
-    while (start < mBody.size() && line.B <= mPanelBounds.B - 44.f)
+    while (start < mBody.size())
     {
       const std::size_t end = mBody.find('\n', start);
-      const std::string row =
+      const std::string source =
         mBody.substr(start, end == std::string::npos ? std::string::npos : end - start);
-      g.DrawText(bodyText, row.c_str(), line);
-      line.Translate(0.f, lineHeight);
+      WrapLine(g, bodyText, source, line.W(), lines);
 
       if (end == std::string::npos)
         break;
 
       start = end + 1;
     }
+
+    for (const std::string& row : lines)
+    {
+      if (line.B > mPanelBounds.B - 44.f)
+        break;
+
+      g.DrawText(bodyText, row.c_str(), line);
+      line.Translate(0.f, lineHeight);
+    }
   }
 
 private:
+  /** Greedy word wrap of one source line into lines that fit width. */
+  static void WrapLine(::iplug::igraphics::IGraphics& g,
+                       const ::iplug::igraphics::IText& text, const std::string& source,
+                       float width, std::vector<std::string>& lines)
+  {
+    if (source.empty())
+    {
+      lines.push_back("");
+      return;
+    }
+
+    // Keep a line's leading indent on its first wrapped row.
+    std::size_t indent = 0;
+
+    while (indent < source.size() && source[indent] == ' ')
+      ++indent;
+
+    std::string current;
+    std::size_t start = 0;
+
+    while (start < source.size())
+    {
+      const std::size_t space = source.find(' ', start);
+      const std::string word =
+        source.substr(start, space == std::string::npos ? std::string::npos : space - start);
+      const std::string candidate = current.empty() ? word : current + " " + word;
+      ::iplug::igraphics::IRECT measured;
+      g.MeasureText(text, candidate.c_str(), measured);
+
+      if (measured.W() > width && !current.empty())
+      {
+        lines.push_back(current);
+        current = word;
+      }
+      else
+      {
+        current = candidate;
+      }
+
+      if (space == std::string::npos)
+        break;
+
+      start = space + 1;
+    }
+
+    if (!current.empty())
+      lines.push_back(current);
+  }
+
   const Theme& mTheme;
   std::string mTitle;
   std::string mBody;

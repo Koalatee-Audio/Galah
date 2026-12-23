@@ -71,8 +71,17 @@ SampleDelayProcessor::SampleDelayProcessor(int maxDelaySamples)
 
 std::vector<ParameterDesc> SampleDelayProcessor::GetParameterDescs() const
 {
-  return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelaySamples), 0.0, "samples",
-           ParameterFlags::Stepped | ParameterFlags::RequiresPrepare}};
+  ParameterDesc delay;
+  delay.id = "delay";
+  delay.name = "Delay";
+  delay.description =
+    "How many samples the signal is delayed. This is also added to the path's latency.";
+  delay.minValue = 0.0;
+  delay.maxValue = static_cast<double>(mMaxDelaySamples);
+  delay.defaultValue = 0.0;
+  delay.unit = "samples";
+  delay.flags = ParameterFlags::Stepped | ParameterFlags::RequiresPrepare;
+  return {delay};
 }
 
 MillisecondDelayProcessor::MillisecondDelayProcessor(int maxDelayMs)
@@ -82,8 +91,18 @@ MillisecondDelayProcessor::MillisecondDelayProcessor(int maxDelayMs)
 
 std::vector<ParameterDesc> MillisecondDelayProcessor::GetParameterDescs() const
 {
-  return {{"delay", "Delay", 0.0, static_cast<double>(mMaxDelayMs), 0.0, "ms",
-           ParameterFlags::RequiresPrepare}};
+  ParameterDesc delay;
+  delay.id = "delay";
+  delay.name = "Delay";
+  delay.description =
+    "How long the signal is delayed, in milliseconds at the project sample rate. Also added to "
+    "the path's latency.";
+  delay.minValue = 0.0;
+  delay.maxValue = static_cast<double>(mMaxDelayMs);
+  delay.defaultValue = 0.0;
+  delay.unit = "ms";
+  delay.flags = ParameterFlags::RequiresPrepare;
+  return {delay};
 }
 
 int MillisecondDelayProcessor::MaxDelaySamples(double sampleRate) const

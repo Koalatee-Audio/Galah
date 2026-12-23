@@ -63,6 +63,8 @@ struct ParameterDesc
    * display; the processor still clamps at runtime.
    */
   std::string countParameter;
+  /** One-line plain-language explanation for info panels; may be empty. */
+  std::string description;
 };
 
 /** One parameter in a graph's flattened namespace. */

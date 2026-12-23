@@ -58,6 +58,7 @@ std::vector<ParameterDesc> LinearGainProcessor::GetParameterDescs() const
   ParameterDesc gain;
   gain.id = "gain";
   gain.name = "Gain";
+  gain.description = "Volume as a factor: 1.0 leaves the signal unchanged, 0.5 halves it.";
   gain.minValue = -std::numeric_limits<double>::infinity();
   gain.maxValue = std::numeric_limits<double>::infinity();
   gain.defaultValue = 1.0;
@@ -71,6 +72,7 @@ std::vector<ParameterDesc> DecibelGainProcessor::GetParameterDescs() const
   ParameterDesc gain;
   gain.id = "gain";
   gain.name = "Gain";
+  gain.description = "Volume in decibels: 0 dB is unchanged, +6 dB doubles, -6 dB halves.";
   gain.minValue = -std::numeric_limits<double>::infinity();
   gain.maxValue = std::numeric_limits<double>::infinity();
   gain.defaultValue = 0.0;

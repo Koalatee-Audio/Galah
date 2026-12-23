@@ -212,6 +212,8 @@ void GraphCanvasControl::RebuildFields()
         if (requiresPrepare)
           mFieldsRevision = -1;
 
+        ApplyParameterLimits(nodeId, parameterId);
+
         if (OnParameterChanged)
           OnParameterChanged(nodeId, parameterId, newValue);
 
@@ -221,6 +223,78 @@ void GraphCanvasControl::RebuildFields()
       mFields[{node.id, row}] = std::move(field);
     }
   }
+}
+
+void GraphCanvasControl::ApplyParameterLimits(std::uint64_t id,
+                                              const std::string& changedId)
+{
+  const NodeDesc* node = FindNode(id);
+  const int position = mDocument.IndexOf(id);
+
+  if (node == nullptr || position < 0)
+    return;
+
+  const NodeTypeInfo* info = mCatalog.Find(node->typeId);
+
+  if (info == nullptr)
+    return;
+
+  double count = 0.0;
+
+  for (const ParameterValue& value : node->parameters)
+  {
+    if (value.id == changedId)
+      count = value.value;
+  }
+
+  // A stepped value that follows the changed parameter is clamped into it.
+  for (const ParameterDesc& desc : info->parameters)
+  {
+    if (desc.countParameter != changedId || desc.valueLabels.empty())
+      continue;
+
+    const int positions = std::clamp(static_cast<int>(std::lround(count)), 1,
+                                     static_cast<int>(desc.valueLabels.size()));
+    const double maxValue = desc.minValue + static_cast<double>(positions - 1);
+
+    for (const ParameterValue& value : node->parameters)
+    {
+      if (value.id != desc.id)
+        continue;
+
+      const double clamped = std::clamp(value.value, desc.minValue, maxValue);
+
+      if (clamped != value.value)
+        mDocument.SetParameter(id, desc.id, clamped);
+    }
+  }
+
+  // Wires and graph endpoints cannot reference a port the node no longer has.
+  const NodePorts ports = mCatalog.Ports(*node);
+  bool changed = false;
+
+  for (int index = static_cast<int>(mDocument.Description().wires.size()) - 1; index >= 0;
+       --index)
+  {
+    const Wire& wire = mDocument.Description().wires[static_cast<std::size_t>(index)];
+
+    if ((wire.fromNode == position && wire.fromPort >= ports.outputs) ||
+        (wire.toNode == position && wire.toPort >= ports.inputs))
+      changed = mDocument.RemoveWire(index) || changed;
+  }
+
+  const GraphDesc& graph = mDocument.Description();
+
+  if (!graph.inputs.empty() && graph.inputs.front().node == position &&
+      graph.inputs.front().port >= ports.inputs)
+    changed = mDocument.ClearGraphInput() || changed;
+
+  if (!graph.outputs.empty() && graph.outputs.front().node == position &&
+      graph.outputs.front().port >= ports.outputs)
+    changed = mDocument.ClearGraphOutput() || changed;
+
+  if (changed && OnStructureChanged)
+    OnStructureChanged();
 }
 
 ::galah::iplug::ParameterField* GraphCanvasControl::FindField(std::uint64_t id, int row) const

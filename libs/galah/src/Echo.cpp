@@ -16,11 +16,37 @@ EchoProcessor::EchoProcessor(int maxDelayMs) : mMaxDelayMs(std::max(maxDelayMs, 
 
 std::vector<ParameterDesc> EchoProcessor::GetParameterDescs() const
 {
-  return {
-    {"time", "Time", 0.0, static_cast<double>(mMaxDelayMs), 60.0, "ms"},
-    {"feedback", "Feedback", 0.0, kMaxFeedback, 0.2, "%", ParameterFlags::None, {}, 100.0},
-    {"mix", "Mix", 0.0, 1.0, 0.5, "%", ParameterFlags::None, {}, 100.0},
-  };
+  ParameterDesc time;
+  time.id = "time";
+  time.name = "Time";
+  time.description =
+    "Spacing between echoes in ms. Read every block, so a tempo-synced calculation can drive it.";
+  time.minValue = 0.0;
+  time.maxValue = static_cast<double>(mMaxDelayMs);
+  time.defaultValue = 60.0;
+  time.unit = "ms";
+
+  ParameterDesc feedback;
+  feedback.id = "feedback";
+  feedback.name = "Feedback";
+  feedback.description = "How much of each echo is fed into the next (the repeat amount).";
+  feedback.minValue = 0.0;
+  feedback.maxValue = kMaxFeedback;
+  feedback.defaultValue = 0.2;
+  feedback.unit = "%";
+  feedback.displayScale = 100.0;
+
+  ParameterDesc mix;
+  mix.id = "mix";
+  mix.name = "Mix";
+  mix.description = "Dry/wet: 0 is the dry signal, 1 is echo only.";
+  mix.minValue = 0.0;
+  mix.maxValue = 1.0;
+  mix.defaultValue = 0.5;
+  mix.unit = "%";
+  mix.displayScale = 100.0;
+
+  return {time, feedback, mix};
 }
 
 double EchoProcessor::TargetDelay() const

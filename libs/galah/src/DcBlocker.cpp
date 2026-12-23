@@ -15,7 +15,15 @@ std::vector<ParameterDesc> DcBlockerProcessor::GetParameterDescs() const
 {
   // A corner above zero: at 0 Hz the pole sits exactly on the unit circle and
   // a DC input would drift instead of settling.
-  return {{"frequency", "Frequency", 0.1, std::numeric_limits<double>::infinity(), 10.0, "Hz"}};
+  ParameterDesc frequency;
+  frequency.id = "frequency";
+  frequency.name = "Frequency";
+  frequency.description = "The corner below which DC and very low frequencies are removed.";
+  frequency.minValue = 0.1;
+  frequency.maxValue = std::numeric_limits<double>::infinity();
+  frequency.defaultValue = 10.0;
+  frequency.unit = "Hz";
+  return {frequency};
 }
 
 void DcBlockerProcessor::Prepare(const ProcessSetup& setup)

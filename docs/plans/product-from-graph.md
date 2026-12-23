@@ -441,6 +441,16 @@ product proves it needs the CPU or the topology difference.
       should carry a description.
     - List selection stays a raised `panel` row with the palette's text color
       (kept after review).
+  - **2026-12-23 (fourth pass):**
+    - Info screens explain themselves to readers who do not know audio terms:
+      type descriptions are plain language, `ParameterDesc::description`
+      explains each parameter (Q is "resonance", not a letter), stepped values
+      list their names instead of a numeric range, and `InfoModal` word-wraps.
+      AGENTS.md and the processor contract now require keeping those
+      descriptions current.
+    - Reducing a node's port count prunes wires and graph endpoints that
+      reference ports that no longer exist, and clamps the dependent `select`
+      into the remaining positions.
 - [ ] **P5 - Plugin formats and packaging.** Embed the descriptor, generate
   the manifest, add `galah_add_product()`; VST3/CLAP state round-trip.
   - **2026-12-21 (partial):** The VST3 target builds and deploys, and the

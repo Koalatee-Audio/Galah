@@ -101,8 +101,10 @@ Implemented in `galah/Parameter.h` and `RuntimeGraph`:
 - Each processor type declares `ParameterDesc` entries: stable string id, display
   name, domain (unbounded unless the type knows better), default, unit and
   flags (`Stepped`, `Boolean`, `Hidden`, `RequiresPrepare`). `valueLabels` name
-  stepped values, and `countParameter` points at a sibling parameter that sets
-  how many of them are valid (a switch's `select` follows its `outputs`).
+  stepped values, `description` explains the parameter in plain language for
+  the editor's info panel, and `countParameter` points at a sibling parameter
+  that sets how many of them are valid (a switch's `select` follows its
+  `outputs`).
   `RequiresPrepare` marks a value read in `Prepare()` (a delay length, an
   oversampling factor): changing it must rebuild and re-prepare the graph and
   update the reported latency, not just write the store.

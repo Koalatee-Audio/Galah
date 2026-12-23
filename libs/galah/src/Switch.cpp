@@ -30,6 +30,7 @@ ParameterDesc SelectDesc(const char* countParameter)
   ParameterDesc select;
   select.id = "select";
   select.name = "Select";
+  select.description = "Which path is open; the others are silenced.";
   select.minValue = 0.0;
   // The full range; the node's port count narrows it for editors and the
   // processor clamps at runtime.
@@ -49,6 +50,9 @@ ParameterDesc PortCountDesc(const char* id, const char* name, int count)
   ParameterDesc desc;
   desc.id = id;
   desc.name = name;
+  desc.description = std::string("How many ") +
+                     (std::string(id) == "outputs" ? "outputs" : "inputs") +
+                     " the node has; changing it shapes the graph.";
   desc.minValue = 2.0;
   desc.maxValue = static_cast<double>(kMaxSwitchPorts);
   desc.defaultValue = static_cast<double>(count);

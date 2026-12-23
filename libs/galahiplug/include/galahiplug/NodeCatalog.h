@@ -154,42 +154,51 @@ private:
 
 /**
  * Multi-line explanation of a node type for an info panel: what it does, then
- * each parameter with its unit and flags. Every processor type in the core
- * library should provide a description so this is always useful.
+ * each parameter with its meaning, the names of stepped values and its flags.
+ * Every processor type in the core library should provide a description and
+ * parameter descriptions so this stays useful to people new to audio terms.
  */
 inline std::string NodeTypeInfoText(const NodeTypeInfo& info)
 {
   std::string text = info.description;
 
-  const auto addLine = [&text](const std::string& line)
-  {
-    if (!text.empty())
-      text += "\n";
+  if (info.parameters.empty())
+    return text;
 
-    text += line;
-  };
+  text += "\n\nPARAMETERS";
 
   for (const ParameterDesc& desc : info.parameters)
   {
-    std::string line = desc.id + " - " + desc.name;
-    char numbers[96];
+    text += "\n" + desc.id + " (" + desc.name + ")";
 
-    if (std::isfinite(desc.minValue) && std::isfinite(desc.maxValue))
+    if (!desc.description.empty())
+      text += ": " + desc.description;
+
+    // Stepped values are named, never shown as bare numbers.
+    if (!desc.valueLabels.empty())
     {
-      std::snprintf(numbers, sizeof(numbers), " [%.6g..%.6g]", desc.minValue, desc.maxValue);
-      line += numbers;
+      text += "\n    values:";
+
+      for (const std::string& label : desc.valueLabels)
+        text += " " + label;
+    }
+    else if (std::isfinite(desc.minValue) && std::isfinite(desc.maxValue))
+    {
+      char numbers[96];
+      std::snprintf(numbers, sizeof(numbers), "\n    range: %.6g .. %.6g", desc.minValue,
+                    desc.maxValue);
+      text += numbers;
+
+      if (!desc.unit.empty())
+        text += " " + desc.unit;
+    }
+    else if (!desc.unit.empty())
+    {
+      text += "\n    unit: " + desc.unit;
     }
 
-    if (!desc.unit.empty())
-      line += " " + desc.unit;
-
-    if (galah::HasFlag(desc.flags, galah::ParameterFlags::Stepped))
-      line += " (stepped)";
-
     if (galah::HasFlag(desc.flags, galah::ParameterFlags::RequiresPrepare))
-      line += " (rebuilds the graph)";
-
-    addLine(line);
+      text += "\n    changing it rebuilds the graph";
   }
 
   return text;

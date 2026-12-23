@@ -115,6 +115,9 @@ private:
                 std::pair<float, float> to, const ::iplug::igraphics::IColor& color,
                 float thickness) const;
   void RebuildFields();
+  /** After a parameter edit: clamps values whose count changed and drops wires
+   *  and endpoints that reference ports the node no longer has. */
+  void ApplyParameterLimits(std::uint64_t id, const std::string& changedId);
   ::galah::iplug::ParameterField* FindField(std::uint64_t id, int row) const;
 
   GraphDocument& mDocument;
