@@ -1,7 +1,7 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** in progress (P0-P4 done; P4.5 review in progress; P5 partial;
-P6 and P8 partial; P7 open). Scoped by G11 to the first product only.
+**Status:** in progress (P0-P4.5 done; P5 partial; P6 and P8 partial; P7 open).
+Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
 side; `galah` graph/state and `galahiplug` controls for the runtime side.
@@ -363,7 +363,7 @@ product proves it needs the CPU or the topology difference.
     `examples/std-effects/BinChicken` load the document next to the binary,
     register its parameters, run its graph and build its editor. Bypass and
     state save/restore are in the app.
-- [ ] **P4.5 - Review checkpoint (2026-12-22 session).** Before P5: review what
+- [x] **P4.5 - Review checkpoint (2026-12-22 session).** Before P5: review what
   the last session did - the lab product editor (parameters, UI spec, live
   preview, layout editing), the pedal controls, tempo-synced calculations and
   the Fat echo, the `switch`/`router` nodes, and structural switches through
@@ -451,6 +451,7 @@ product proves it needs the CPU or the topology difference.
     - Reducing a node's port count prunes wires and graph endpoints that
       reference ports that no longer exist, and clamps the dependent `select`
       into the remaining positions.
+    - **Closed 2026-12-23** after four feedback passes; continue at P5.
 - [ ] **P5 - Plugin formats and packaging.** Embed the descriptor, generate
   the manifest, add `galah_add_product()`; VST3/CLAP state round-trip.
   - **2026-12-21 (partial):** The VST3 target builds and deploys, and the
