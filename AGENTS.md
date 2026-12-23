@@ -31,7 +31,9 @@ rules, stop and ask instead of guessing.
   in the DSP library.
 - **Do not modify third-party code** (once vendored under `external/`) unless
   the user asks.
-- **Never change a state format silently.** Version it and document it.
+- **Never change a state format silently.** Version it and document it: any
+  schema change bumps its version, even an optional field. Loaders upgrade
+  older versions and reject newer ones, and the bump is recorded in the plan.
 
 ## Architecture map
 
@@ -117,6 +119,11 @@ in the product repository.
 - The unit tests use the first-party harness in `tests/test_harness.h`
   (`CHECK`, `CHECK_EQ`, `CHECK_NEAR`): a new test file goes into
   `tests/CMakeLists.txt` and its `Run*Checks` into `tests/test_main.cpp`.
+- `galah_tests` links only `Galah::galah`. To test product-side code, compile
+  the specific sources into the test target (see the `if(TARGET galahhost)`
+  block in `tests/CMakeLists.txt`): `GraphDocument`, `UiSpec`,
+  `ProductRuntime`, `ProductState` and `StandardRegistry` are headless and
+  need no iPlug2.
 - `galahiplug` is an INTERFACE library: iPlug2 sources compile inside each
   consuming plugin target, so a change there is verified by building the app.
 - UI changes are verified by launching the app off-screen and capturing its
@@ -127,6 +134,9 @@ in the product repository.
   `clap::helpers::Plugin`'s injected class name, not the `iplug::Plugin` alias,
   so a product must write `iplug::Plugin` in its constructor initializer and
   in qualified base calls (`iplug::Plugin::OnRestoreState()`).
+- iPlug2 gotcha: `RESOURCES` only affects macOS bundles (and Linux copies);
+  on Windows `resources/main.rc` embeds fonts and images into the binary, so a
+  plugin built without the `.rc` ships without its fonts.
 - iPlug2 gotcha: `BundleResourcePath` is only implemented for VST3 on Windows.
   A standalone app gets an empty path and must fall back to `PluginPath`.
 - iPlug2 gotcha: `IControl` values are **normalized** (0..1), even for a
@@ -158,6 +168,9 @@ ctest --preset release
 - Plugin state: `./scripts/vst3-validator.ps1 -Plugin build/out/<Product>.vst3`
   runs the VST3 SDK validator, and `clap_state_check build/out/<Product>.clap`
   (built with the tests) checks the CLAP state round-trip.
+- Ask before driving the user's DAW - it may be their recording session.
+  Prefer the headless validators above; a DAW check is for what they cannot
+  cover.
 
 ## Plans and handoff
 
