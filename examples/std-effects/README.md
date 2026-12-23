@@ -2,7 +2,7 @@
 
 The Standard Line (STD): the pedal set that ships with Dropbear Loader's
 effect chains and is designed in this repository with GalahLab. Each pedal is
-a Galah graph document built from small processors; `galahost` turns one into
+a Galah graph document built from small processors; `galahhost` turns one into
 an app.
 
 ## Conventions
@@ -20,4 +20,4 @@ an app.
   `<Pedal>.audition.galahlab.json` is the lab test rig (the pedal into a clean
   amp and cab). The product graph stays the pedal alone.
 - **Product document:** the exposed parameters and UI spec are added with
-  `galahost`; authored graphs stay loadable in the lab.
+  `galahhost`; authored graphs stay loadable in the lab.

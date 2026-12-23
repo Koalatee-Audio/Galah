@@ -11,7 +11,10 @@
       "displayName": "Windows x64 (Visual Studio 2026)",
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/build"
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "IPLUG_DEPLOY_PLUGINS": "OFF"
+      }
     },
     {
       "name": "windows-x64-vs2022",

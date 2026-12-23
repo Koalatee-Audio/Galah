@@ -134,6 +134,11 @@ std::string SaveUiJson(const UiSpec& spec)
   nlohmann::json root;
   root["width"] = spec.width;
   root["height"] = spec.height;
+  root["theme"] = {
+    {"mode", spec.theme.mode == UiTheme::Mode::Light ? "light" : "dark"},
+    {"fontBody", spec.theme.fontBody},
+    {"fontDisplay", spec.theme.fontDisplay},
+  };
 
   nlohmann::json elements = nlohmann::json::array();
 
@@ -179,6 +184,35 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
       return Fail(error, "ui: height must be an integer");
 
     loaded.height = height->get<int>();
+  }
+
+  const auto theme = root.find("theme");
+
+  if (theme != root.end())
+  {
+    if (!theme->is_object())
+      return Fail(error, "ui: theme must be an object");
+
+    const auto mode = theme->find("mode");
+
+    if (mode != theme->end())
+    {
+      if (!mode->is_string())
+        return Fail(error, "ui: theme mode must be a string");
+
+      const std::string name = mode->get<std::string>();
+
+      if (name == "dark")
+        loaded.theme.mode = UiTheme::Mode::Dark;
+      else if (name == "light")
+        loaded.theme.mode = UiTheme::Mode::Light;
+      else
+        return Fail(error, "ui: unknown theme mode \"" + name + "\"");
+    }
+
+    if (!ReadString(*theme, "fontBody", loaded.theme.fontBody, false, error, "ui theme") ||
+        !ReadString(*theme, "fontDisplay", loaded.theme.fontDisplay, false, error, "ui theme"))
+      return false;
   }
 
   const auto elements = root.find("elements");

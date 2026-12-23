@@ -1,4 +1,4 @@
-#include "galahost/ProductEditor.h"
+#include "galahhost/ProductEditor.h"
 
 #include "IControls.h"
 

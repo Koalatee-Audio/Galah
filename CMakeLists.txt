@@ -50,7 +50,7 @@ endif()
 
 if(GALAH_BUILD_IPLUG)
   add_subdirectory(libs/galahiplug)
-  add_subdirectory(libs/galahost)
+  add_subdirectory(libs/galahhost)
 endif()
 
 if(GALAH_BUILD_EXAMPLES)

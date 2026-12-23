@@ -1,0 +1,164 @@
+#include "galahhost/ProductRuntime.h"
+
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "galah/GraphJson.h"
+#include "galahhost/StandardRegistry.h"
+#include "test_harness.h"
+
+namespace
+{
+using galah::host::ProductRuntime;
+using galah::iplug::GraphDocument;
+
+/**
+ * A one-node product: the waveshaper exposes `oversample` (RequiresPrepare)
+ * and `mode` (a plain live value). The paths use the node index, which is 0.
+ */
+GraphDocument MakeDocument(bool enableShaper = true)
+{
+  GraphDocument document;
+  const std::uint64_t shaper = document.AddNode("waveshaper", {40.f, 40.f});
+  document.SetGraphInput(shaper, 0);
+  document.SetGraphOutput(shaper, 0);
+  document.SetNodeEnabled(shaper, enableShaper);
+
+  galah::ExposedParameter oversample;
+  oversample.id = "oversample";
+  oversample.path = "n0/oversample";
+  oversample.name = "Oversample";
+  oversample.minValue = 0.0;
+  oversample.maxValue = 2.0;
+  oversample.defaultValue = 2.0;
+  oversample.flags = galah::ParameterFlags::Stepped;
+
+  galah::ExposedParameter mode;
+  mode.id = "mode";
+  mode.path = "n0/mode";
+  mode.name = "Mode";
+  mode.minValue = 0.0;
+  mode.maxValue = 3.0;
+  mode.defaultValue = 0.0;
+  mode.flags = galah::ParameterFlags::Stepped;
+
+  document.Product().parameters = {oversample, mode};
+  document.Product().product.name = "Test Product";
+  document.Product().product.uniqueId = "TstP";
+  return document;
+}
+
+/** The document's stored value of a node parameter, or NaN when missing. */
+double DocumentValue(const GraphDocument& document, const std::string& id)
+{
+  for (const galah::NodeDesc& node : document.Description().nodes)
+    for (const galah::ParameterValue& parameter : node.parameters)
+      if (parameter.id == id)
+        return parameter.value;
+
+  return std::numeric_limits<double>::quiet_NaN();
+}
+} // namespace
+
+void RunProductRuntimeChecks()
+{
+  const galah::ProcessorRegistry registry = galah::host::MakeStandardRegistry();
+  const galah::ProcessSetup setup{48000.0, 512};
+
+  // A RequiresPrepare change rebuilds the graph instead of only writing the
+  // store, and the rebuild keeps every live value.
+  {
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.Load(MakeDocument().SaveDocumentJson(), error));
+    CHECK_EQ(static_cast<int>(runtime.ParameterIds().size()), 2);
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    const int oversample = runtime.StoreIndex("oversample");
+    const int mode = runtime.StoreIndex("mode");
+    CHECK(oversample >= 0);
+    CHECK(mode >= 0);
+
+    // A plain parameter goes straight into the store: no rebuild.
+    runtime.SetParameter(1, 1.0);
+    CHECK_EQ(runtime.Graph()->GetParameter(mode), 1.0);
+    CHECK(!runtime.RebuildRequested());
+
+    // A RequiresPrepare parameter asks for a rebuild.
+    runtime.SetParameter(0, 0.0);
+    CHECK(runtime.RebuildRequested());
+
+    // The audio thread keeps running the old graph until the handoff.
+    galah::RuntimeGraph* before = runtime.BeginBlock();
+    CHECK(before != nullptr);
+
+    CHECK(runtime.Rebuild(registry, setup, error));
+    CHECK(!runtime.RebuildRequested());
+
+    // The next block gets the rebuilt graph, with the new oversampling and
+    // the live mode value carried over.
+    galah::RuntimeGraph* after = runtime.BeginBlock();
+    CHECK(after != nullptr);
+    CHECK(after != before);
+    CHECK_EQ(after->GetParameter(runtime.StoreIndex("oversample")), 0.0);
+    CHECK_EQ(after->GetParameter(runtime.StoreIndex("mode")), 1.0);
+
+    // The RequiresPrepare value is persisted in the document so the next
+    // Prepare() (a state restore, for example) starts from it too.
+    CHECK_EQ(DocumentValue(runtime.Document(), "oversample"), 0.0);
+
+    runtime.Collect();
+    CHECK(runtime.Graph() != nullptr);
+  }
+
+  // A disabled node keeps its parameter paths in the namespace as inactive:
+  // the host-to-store mapping never shifts across a structural switch.
+  {
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.Load(MakeDocument(false).SaveDocumentJson(), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    const int oversample = runtime.StoreIndex("oversample");
+    CHECK(oversample >= 0);
+    CHECK(!runtime.Graph()->GetParameters()[static_cast<std::size_t>(oversample)].active);
+
+    // The inactive path still resolves after a rebuild.
+    CHECK(runtime.Rebuild(registry, setup, error));
+    CHECK_EQ(runtime.StoreIndex("oversample"), oversample);
+    CHECK(runtime.Graph() != nullptr);
+    runtime.Collect();
+  }
+
+  // Restoring a graph from its JSON (the state path) replaces the document's
+  // graph and re-resolves the exposed parameters on the next Prepare().
+  {
+    ProductRuntime runtime;
+    std::string error;
+    const GraphDocument document = MakeDocument();
+    CHECK(runtime.Load(document.SaveDocumentJson(), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+
+    const std::string graph = galah::SaveGraphJson(runtime.Document().Description());
+    CHECK(runtime.RestoreGraph(graph, error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.StoreIndex("oversample") >= 0);
+    CHECK(runtime.Graph() != nullptr);
+  }
+
+  // An unknown state version is rejected as a whole by the host-facing codec
+  // contract: LoadDocumentJson reports and keeps the current document.
+  {
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.Load(MakeDocument().SaveDocumentJson(), error));
+    const std::string before = runtime.Document().SaveDocumentJson();
+    CHECK(!runtime.Load("{ \"version\": 999 }", error));
+    CHECK(!error.empty());
+    CHECK_EQ(runtime.Document().SaveDocumentJson(), before);
+  }
+}

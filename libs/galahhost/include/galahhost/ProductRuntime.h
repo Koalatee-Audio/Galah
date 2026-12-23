@@ -3,6 +3,7 @@
 #include <atomic>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "galah/GraphHandoff.h"
@@ -32,6 +33,10 @@ public:
   /** Replaces the document's graph from its graph JSON (state restore). The
    *  caller re-prepares afterwards. */
   bool RestoreGraph(const std::string& json, std::string& error);
+
+  /** Replaces the document's graph (state restore). The caller re-prepares
+   *  afterwards. */
+  void RestoreGraph(GraphDesc description) { mDocument.ReplaceGraph(std::move(description)); }
 
   /**
    * Compiles and prepares the document's graph and resolves every exposed

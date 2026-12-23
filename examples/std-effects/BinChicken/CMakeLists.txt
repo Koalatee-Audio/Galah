@@ -14,5 +14,5 @@ galah_add_product(BinChicken
   LINK
     Galah::galah
     Galah::galahiplug
-    Galah::galahost
-  FORMATS APP VST3)
+    Galah::galahhost
+  FORMATS APP VST3 CLAP)

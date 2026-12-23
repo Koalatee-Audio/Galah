@@ -40,8 +40,11 @@ rules, stop and ask instead of guessing.
   compensation and graph state. Headless and unit-testable.
 - **`libs/galahiplug`** - reusable iPlug2 controls and transformation views.
   Depends on `galah`; never the reverse.
-- **`libs/galahost`** - (later) generic product wrapper that turns a graph
-  preset plus a UI skin into an app/VST3.
+- **`libs/galahhost`** - the generic product wrapper: it owns everything a
+  product shares - host parameter registration, the product runtime graph,
+  calculations, bypass, the versioned product state and the rebuild loop.
+  `galah::host::ProductPlugin` is the base a product derives from; a product
+  supplies its document, its skin and its `config.h`, not the plumbing.
 - **`docs/plans/`** - long-lived plans.
 - **`src/`** - tools: whole applications built on the platform (GalahLab).
 - **`tests/`** - first-party tests for the libraries.
@@ -107,6 +110,10 @@ in the product repository.
   Targets: `GalahLab-app`, `BinChicken-app`, `BinChicken-vst3`,
   `ControlGallery-app`, `SimpleAmp-app`, `galah_tests`; executables land in
   `build/out/`. Presets: `windows-x64`, `release`, `debug`, `asan`, `wasm`.
+- Never deploy local builds into the user's plugin library: `IPLUG_DEPLOY_PLUGINS`
+  stays OFF so plugins remain in `build/out/`, and the host is pointed at that
+  folder for development. Only a deliberate release installs into the common
+  VST3/CLAP folders.
 - The unit tests use the first-party harness in `tests/test_harness.h`
   (`CHECK`, `CHECK_EQ`, `CHECK_NEAR`): a new test file goes into
   `tests/CMakeLists.txt` and its `Run*Checks` into `tests/test_main.cpp`.
@@ -116,6 +123,10 @@ in the product repository.
   window with `scripts/capture-window.ps1` (Windows). Apps can be driven
   through startup hooks in a capture, e.g. `GALAH_LAB_DOCUMENT` opens a
   document in GalahLab.
+- iPlug2 gotcha: in a CLAP build the unqualified name `Plugin` resolves to
+  `clap::helpers::Plugin`'s injected class name, not the `iplug::Plugin` alias,
+  so a product must write `iplug::Plugin` in its constructor initializer and
+  in qualified base calls (`iplug::Plugin::OnRestoreState()`).
 - iPlug2 gotcha: `BundleResourcePath` is only implemented for VST3 on Windows.
   A standalone app gets an empty path and must fall back to `PluginPath`.
 - iPlug2 gotcha: `IControl` values are **normalized** (0..1), even for a
@@ -144,6 +155,9 @@ ctest --preset release
 - UI changes: build, launch the app off-screen and capture the window; a
   compile is not a verification for layout work.
 - DSP changes: run the test suite (and the ASan build when it exists).
+- Plugin state: `./scripts/vst3-validator.ps1 -Plugin build/out/<Product>.vst3`
+  runs the VST3 SDK validator, and `clap_state_check build/out/<Product>.clap`
+  (built with the tests) checks the CLAP state round-trip.
 
 ## Plans and handoff
 

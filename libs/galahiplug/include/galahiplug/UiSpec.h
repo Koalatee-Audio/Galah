@@ -48,15 +48,33 @@ struct UiElement
   int style = 0;
 };
 
+/** Whole-product skin choices from the document. The wrapper builds a
+ *  galahiplug Theme from them; palette overrides can come later. */
+struct UiTheme
+{
+  enum class Mode
+  {
+    Dark,
+    Light
+  };
+
+  Mode mode = Mode::Dark;
+  /** Font family for body text; empty keeps the theme's default. */
+  std::string fontBody;
+  /** Font family for titles and the wordmark; empty keeps the default. */
+  std::string fontDisplay;
+};
+
 /**
  * The editor half of the product document: the designed UI layout. Declarative
- * on purpose - galahost and the lab preview both render it through the same
+ * on purpose - galahhost and the lab preview both render it through the same
  * galahiplug mapping.
  */
 struct UiSpec
 {
   int width = 0;
   int height = 0;
+  UiTheme theme;
   std::vector<UiElement> elements;
 };
 

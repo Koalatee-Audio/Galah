@@ -1,7 +1,7 @@
 # Bin Chicken (STD)
 
 The first Standard Line product: a boutique black-metal distortion pedal,
-built by `galahost` from its product document.
+built by `galahhost` from its product document.
 
 ## Files
 
@@ -12,7 +12,7 @@ built by `galahost` from its product document.
   followed by a clean NAM amp model and a cab IR. Lab only; the product graph
   stays the pedal alone. The amp and cab paths are relative to the repository
   root, so launch the lab from there (`run-galahlab.bat` does).
-- `BinChicken.cpp` / `config.h` - the thin iPlug2 host target; `galahost`
+- `BinChicken.cpp` / `config.h` - the thin iPlug2 host target; `galahhost`
   builds the parameters, graph and editor from the document.
 
 ## Pedal chain

@@ -5,7 +5,7 @@
 #   DESCRIPTOR <file>          the product document (required)
 #   SOURCES <files...>         the product's plugin sources
 #   [RESOURCES <files...>]     fonts, images and other data
-#   [LINK <targets...>]        libraries, usually Galah::galahost
+#   [LINK <targets...>]        libraries, usually Galah::galahhost
 #   [FORMATS <formats...>]     iPlug formats; defaults to APP)
 #
 # The document is embedded as kProductDocumentJson in a generated source, so

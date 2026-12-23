@@ -70,7 +70,7 @@ interpret their opaque state keys themselves; Galah only stores the key/value
 pairs.
 
 Adding a node type: register it in the lab (`src/GalahLab/LabRegistry.cpp`) and
-in the standard registry (`libs/galahost`), add a row to this table, declare
+in the standard registry (`libs/galahhost`), add a row to this table, declare
 its parameters honestly (finite domain when known, `RequiresPrepare` when read
 in `Prepare`), give it a one-line description (the editor's info panel shows it
 with the parameter list, and every core type should have one), and cover it

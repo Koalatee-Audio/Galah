@@ -19,6 +19,13 @@ void RunNodeEnabledChecks();
 void RunParameterChecks();
 void RunProcessorChecks();
 void RunProductChecks();
+
+#ifdef GALAH_TESTS_HAVE_GALAHHOST
+void RunProductRuntimeChecks();
+void RunProductStateChecks();
+void RunUiSpecChecks();
+#endif
+
 void RunSwitchChecks();
 void RunWaveshaperChecks();
 
@@ -48,6 +55,13 @@ int main()
   RunParameterChecks();
   RunProcessorChecks();
   RunProductChecks();
+
+#ifdef GALAH_TESTS_HAVE_GALAHHOST
+  RunProductRuntimeChecks();
+  RunProductStateChecks();
+  RunUiSpecChecks();
+#endif
+
   RunSwitchChecks();
   RunWaveshaperChecks();
 

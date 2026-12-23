@@ -18,9 +18,11 @@ Turn the internals of Dropbear Loader into a reusable platform:
 - **`galah`** - a headless graph of sound transformations with explicit ports,
   wires, mixers, latency compensation and graph state.
 - **`galahiplug`** - reusable iPlug2 controls and transformation views.
-- **`galahost`** (later) - a mostly generic wrapper that turns a graph preset
-  plus a UI skin into an app/VST3, so a pedal, a rack unit or an amp+pedal
-  combo can ship as its own product.
+- **`galahhost`** - the generic wrapper that turns a graph document plus a UI
+  skin into an app/VST3, so a pedal, a rack unit or an amp+pedal combo can ship
+  as its own product. It owns the shared plumbing (host parameters, runtime
+  graph, calculations, bypass, versioned state, rebuild loop); a product is
+  its document, skin and `config.h`.
 
 Dropbear Loader keeps shipping while its internals are replaced piece by piece.
 
@@ -70,7 +72,7 @@ Dropbear Loader keeps shipping while its internals are replaced piece by piece.
 
 | Project | Contents | Depends on |
 |---|---|---|
-| `Koalatee-Audio/Galah` | `galah` (core plus the NAM nodes behind one target), `galahiplug`, later `galahost` | NeuralAmpModelerCore (NAM only), iPlug2 (UI only) |
+| `Koalatee-Audio/Galah` | `galah` (core plus the NAM nodes behind one target), `galahiplug`, later `galahhost` | NeuralAmpModelerCore (NAM only), iPlug2 (UI only) |
 | `Koalatee-Audio/Dropbear-Loader` | product shell, state, presets, editor, pedals | Galah |
 
 Rule: product code never leaks back into Galah. The DSP library stays
@@ -107,7 +109,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
 ## Non-goals (v1)
 
 - No control-rate/CV modulation graph.
-- No plugin-host integration in `galah` (that is `galahost`).
+- No plugin-host integration in `galah` (that is `galahhost`).
 - No UI, drawing or geometry in `galah`.
 
 ## How to pick this up
@@ -400,7 +402,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     The gallery has a Disabled state row with enabled/disabled twins.
 - [ ] **G11 - The first product.** (Was G10, G9, and G7 before that.)
   Build one complete product instead of a pedal library: a boutique
-  black-metal distortion pedal, packaged by `galahost`. It proves the
+  black-metal distortion pedal, packaged by `galahhost`. It proves the
   lab-file-to-product design in `docs/plans/product-from-graph.md`; the wider
   pedal library comes once one product ships.
   - Named "Bin Chicken" (the ibis), with a boutique black-metal look.
@@ -415,7 +417,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     Bias, Low, High, Presence, Level) and a UI spec with a boutique skin.
   - UI: the kit's knobs and toggles plus a footswitch and an LED (new
     `galahiplug` controls, each with a gallery row), in the light/dark Theme.
-  - Packaging: `galahost` builds the standalone app (and VST3 once the
+  - Packaging: `galahhost` builds the standalone app (and VST3 once the
     wrapper is ready) from the document. No preset system: it is a demo
     product.
   - Test rig: in the lab only - the pedal is auditioned into a clean NAM amp
@@ -429,7 +431,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - **2026-12-21 (partial):** Shaping nodes landed in `galah`: `waveshaper`
     (mode as data: soft, hard, cubic, fold), `bias` and `dc_block`. All three
     are registered in the lab and covered by tests; Release, Debug and ASan
-    pass. The Bin Chicken document and `galahost` are next.
+    pass. The Bin Chicken document and `galahhost` are next.
   - **2026-12-21:** `ParameterFlags::RequiresPrepare` added: a parameter the
     processor reads in `Prepare()` (latency or allocation depends on it). The
     lab now rebuilds the graph and updates latency when one changes instead of
@@ -441,8 +443,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     footswitch and LED elements), and product metadata. It validates against
     the compiled graph. The STD input-level convention (0 dBFS = 12.5 dBu) is
     recorded in `examples/std-effects/README.md`.
-  - **2026-12-21 (partial):** `galahost` and the Bin Chicken app are in:
-    `libs/galahost` holds the standard processor registry, `ProductRuntime`
+  - **2026-12-21 (partial):** `galahhost` and the Bin Chicken app are in:
+    `libs/galahhost` holds the standard processor registry, `ProductRuntime`
     (document loading, graph compile/prepare, exposed parameter to store
     mapping) and `AttachProductUi` (knobs, labels, panels, footswitch and LED
     from the UI spec). `examples/std-effects/BinChicken` is the thin iPlug2
@@ -457,8 +459,15 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     product editor (parameters, UI spec, live preview with layout editing),
     the pedal controls, tempo-synced calculations for the Fat slapback, and
     the logic-block primitives (`switch`/`router`, structural switches through
-    `NodeDesc::enabled` with graph state v3). P0-P4 are done there; P5 needs a
-    host check and P6/P7/P8 remain open.
+    `NodeDesc::enabled` with graph state v3). P0-P4 are done there; P5's
+    state round-trip is verified with the VST3 SDK validator and the CLAP
+    state host, and P6/P7/P8 remain open.
+  - **2026-12-23:** P5 detour into `galahhost`: `ProductState` (versioned
+    graph chunk + host parameter values), `ProductParameters` (host parameter
+    registration) and the `ProductPlugin` base that owns the generic plugin
+    plumbing. `BinChicken` now derives from it and keeps only its document,
+    theme and editor extras. The VST3 validator (47 tests, including state
+    transitions) runs from the new `scripts/vst3-validator.ps1`.
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and

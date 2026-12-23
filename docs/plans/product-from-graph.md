@@ -1,12 +1,12 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** in progress (P0-P4.5 done; P5 partial; P6 and P8 partial; P7 open).
+**Status:** in progress (P0-P5 done; P6 and P8 partial; P7 open).
 Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
 side; `galah` graph/state and `galahiplug` controls for the runtime side.
 **Basis:** discussion on 2026-12-20 about turning a designed graph into a
-product, and the `galahost` idea in `docs/plans/galah-platform.md`. On
+product, and the `galahhost` idea in `docs/plans/galah-platform.md`. On
 2026-12-21 the scope was cut from a pedal library to a single product: a
 boutique black-metal distortion pedal.
 **Rules:** root `AGENTS.md`.
@@ -28,7 +28,7 @@ Exactly one product for now, so the plan is proven end to end before it grows:
   parameter list), with a footswitch for bypass and an LED in the UI.
 - **UI:** a boutique skin from the Theme: six knobs, a footswitch, an LED,
   a product wordmark. The pedal-board view is not involved (it is deferred).
-- **Deliverable:** a `galahost` standalone app (VST3 when the wrapper is
+- **Deliverable:** a `galahhost` standalone app (VST3 when the wrapper is
   ready) built from the product document. No presets: it is a demo product.
 - **Acceptance:** the same document that designs it builds it, and playing
   through the app sounds the same as the lab.
@@ -50,7 +50,7 @@ The user flow the plan targets:
 3. Design the product UI for them (place a knob, a switch, a meter; bind each
    to an exposed parameter).
 4. Save one product document.
-5. Package it: a `galahost` binary that loads that document and behaves as the
+5. Package it: a `galahhost` binary that loads that document and behaves as the
    product - app now, VST3/CLAP later.
 
 ## Vocabulary
@@ -71,25 +71,29 @@ The user flow the plan targets:
 - **UI spec** - the declarative layout: a list of elements (knob, slider,
   button, toggle, meter, label, panel, tab) with bounds, a parameter binding
   and style overrides.
-- **Product descriptor** - the runtime form of the document that `galahost`
+- **Product descriptor** - the runtime form of the document that `galahhost`
   reads: graph + parameter map + UI spec + metadata, versioned separately from
   the authoring document.
-- **Galahost** - the generic wrapper: an iPlug2 plugin whose parameter list,
-  DSP graph and editor are all built from a descriptor.
+- **Galahhost** - the generic wrapper: an iPlug2 plugin whose parameter list,
+  DSP graph and editor are all built from a descriptor. It owns the shared
+  product plumbing - host parameter registration, the runtime graph,
+  calculations, bypass, the versioned product state and the RequiresPrepare
+  rebuild loop - so a product is only its document, its skin and its
+  `config.h`.
 
 ## Design principles
 
 - **One document is the product.** The graph, the parameter curation and the
   UI layout live together so they cannot drift apart.
 - **The graph stays the DSP truth.** The product never keeps a second audio
-  path; `galahost` compiles the document's graph like any other consumer.
+  path; `galahhost` compiles the document's graph like any other consumer.
 - **Stable ids everywhere.** Exposed parameter ids and UI element ids survive
   graph edits; host parameter indices follow document order and never
   reorder silently.
 - **Version everything.** Authoring document, descriptor and graph chunk each
   have their own version and migration hook (see the existing graph chunk v2).
-- **The lab designs, `galahost` runs.** The lab previews the UI against the
-  live graph; `galahost` builds the same spec against host parameters. Both
+- **The lab designs, `galahhost` runs.** The lab previews the UI against the
+  live graph; `galahhost` builds the same spec against host parameters. Both
   share the galahiplug control mapping so the preview is honest.
 - **Fast loop first, embedding for shipping.** A dev build loads a descriptor
   from disk; a product build embeds it.
@@ -103,7 +107,7 @@ The current lab document is
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "nextId": 42,
   "graph": { ... GalDesc JSON ... },
   "positions": { "3": {"x": 40, "y": 80} },
@@ -118,6 +122,8 @@ The current lab document is
   ],
   "ui": {
     "width": 960, "height": 640,
+    "theme": {"mode": "dark", "fontBody": "Roboto-Regular",
+              "fontDisplay": "SpaceGrotesk-Medium"},
     "elements": [
       {"id": "knob1", "type": "knob", "bounds": [20, 20, 140, 120],
        "parameter": "amp.gain", "text": "", "style": 0}
@@ -147,7 +153,7 @@ or writes the file.
   app may narrow a type's domain, never widen it), skew, unit and value
   labels. The graph keeps the honest domain.
 - Runtime mapping is a table `host param index -> exposed id -> graph path ->
-  ParameterStore index`. `galahost` resolves the paths after compiling the
+  ParameterStore index`. `galahhost` resolves the paths after compiling the
   graph and reports an exposed id that no longer resolves.
 - **Inactive entries:** with structural switches a branch can be disabled, so
   an exposed parameter carries a runtime "active" state - its path resolves in
@@ -198,7 +204,7 @@ parameters and host values:
 - **The lab has no host,** so a stand-in tempo field drives preview
   calculations next to the product preview.
 
-The DSP evaluation happens in the app's `ProcessBlock` (galahost or the lab's
+The DSP evaluation happens in the app's `ProcessBlock` (galahhost or the lab's
 runtime), which reads the host tempo before calling the graph - no control
 path into the graph is needed, and a host tempo change takes effect on the
 next block.
@@ -274,38 +280,52 @@ product proves it needs the CPU or the topology difference.
   in the designed UI sounds immediately - the main reason to design in the lab.
 - Direct manipulation (drag, resize, snap, multi-select) is a later phase on
   top of the same model.
-- Skinning reuses `galahiplug::Theme`: a product picks a theme (or a theme
-  override block in the document) rather than per-element colors.
+- Skinning reuses `galahiplug::Theme`: the document's `ui.theme` carries the
+  mode and the font families (palette overrides can follow), so the wrapper
+  builds the Theme and a product adds no per-element colors. Editing the theme
+  in the lab's UI tab is still P6.
 
-### Galahost runtime
+### Galahhost runtime
 
 - iPlug2 parameter counts are runtime ints (`MakeConfig(nParams, ...)` plus
-  `GetParam(i)->Init...` in the constructor), so `galahost` can register the
+  `GetParam(i)->Init...` in the constructor), so `galahhost` can register the
   descriptor's exposed parameters without code generation.
 - The plugin builds its `RuntimeGraph` from the descriptor at startup,
   registers exposed parameters in document order, and maps them to the store.
 - The editor is attached from the UI spec with the same galahiplug mapping
   the lab preview uses, but bound to host parameters instead of the store.
-- State is the graph chunk plus exposed parameter values, versioned; presets
-  are the same chunk with a name.
+- State is the graph chunk plus exposed parameter values, versioned
+  (`galahhost/ProductState.h`); presets are the same chunk with a name.
+- The standalone app shows DSP load (block time over callback time) and
+  round-trip latency (graph latency plus two device buffers) in a footer
+  readout; the plugin formats leave those numbers to the host.
+- The target shape is a `galahhost::ProductPlugin` base that owns this
+  plumbing (parameters, runtime, calculations, bypass, state, rebuild loop),
+  with the product overriding only its skin and editor extras, plus the
+  processor registry when it links extra node libraries. It landed in P5:
+  `BinChicken` now derives from it and keeps only its document, theme and
+  editor extras.
 
 ### Build pipeline
 
 1. The lab saves `product.galahlab.json`.
-2. A packaging step validates it and writes a descriptor resource plus a
-   manifest (ids, version, formats, assets).
-3. A CMake helper in `galahost` creates the targets:
+2. `galah_add_product()` validates the document's product metadata at
+   configure time - no separate manifest is generated, because the document
+   already carries the ids, version, formats and asset references.
+3. The CMake helper in `galahhost` creates the targets:
 
    ```cmake
    galah_add_product(MyProduct
-     MANIFEST product.manifest.json
      DESCRIPTOR product.galahlab.json
-     FORMATS APP VST3)
+     SOURCES MyProduct.cpp MyProduct.h
+     RESOURCES resources/fonts/Roboto-Regular.ttf
+     LINK Galah::galah Galah::galahiplug Galah::galahhost
+     FORMATS APP VST3 CLAP)
    ```
 
 4. Each target links `galahhost` + `galah` + `galahnam` + `galahiplug` and
-   embeds the descriptor; a dev build can point at the file instead
-   (`Galahost.exe --product product.galahlab.json`).
+   embeds the descriptor; the resources are embedded in the product too (see
+   Assets below).
 
 ## Phases
 
@@ -355,10 +375,10 @@ product proves it needs the CPU or the topology difference.
     knobs, labels, panels, footswitch and LED to the live graph through
     reserved host parameter slots. The footswitch only drives the LED in the
     lab (no lab bypass). Direct manipulation stays P6.
-- [x] **P4 - Galahost APP.** Load a descriptor from disk, build the graph,
+- [x] **P4 - Galahhost APP.** Load a descriptor from disk, build the graph,
   register the exposed parameters, attach the spec-built editor; play and
   save state. First end-to-end "lab file -> app".
-  - **2026-12-21:** Done: `libs/galahost` (`ProductRuntime`, `AttachProductUi`,
+  - **2026-12-21:** Done: `libs/galahhost` (`ProductRuntime`, `AttachProductUi`,
     `StandardRegistry`) and the Bin Chicken app at
     `examples/std-effects/BinChicken` load the document next to the binary,
     register its parameters, run its graph and build its editor. Bypass and
@@ -373,11 +393,11 @@ product proves it needs the CPU or the topology difference.
     - UI parameter bindings are pickers, never free text: the lab's UI tab
       lists the exposed parameters and macros (and the element type), and
       `galah::iplug::ValidateUi` reports unknown ids, duplicate element ids,
-      empty sizes and controls with no binding. `galahost` reports the same
+      empty sizes and controls with no binding. `galahhost` reports the same
       problems while still playing.
     - A `RequiresPrepare` value is never ignored: `CalculationRuntime` and
       `ApplyMacro` report a changed RequiresPrepare target, the lab rebuilds
-      the graph, and `galahost` defers the rebuild to `OnIdle` and hands the
+      the graph, and `galahhost` defers the rebuild to `OnIdle` and hands the
       new graph over through `GraphHandoff` (the product keeps every live
       value and persists RequiresPrepare values in the document first).
     - Disabling a node bypasses it; it does not remove its parameters. A
@@ -452,11 +472,11 @@ product proves it needs the CPU or the topology difference.
       reference ports that no longer exist, and clamps the dependent `select`
       into the remaining positions.
     - **Closed 2026-12-23** after four feedback passes; continue at P5.
-- [ ] **P5 - Plugin formats and packaging.** Embed the descriptor, generate
-  the manifest, add `galah_add_product()`; VST3/CLAP state round-trip.
+- [x] **P5 - Plugin formats and packaging.** Embed the descriptor, add
+  `galah_add_product()`; VST3/CLAP state round-trip.
   - **2026-12-21 (partial):** The VST3 target builds and deploys, and the
     versioned state chunk (graph + parameters) is implemented.
-    `galah_add_product()` is in `galahost/cmake`: it validates the document's
+    `galah_add_product()` is in `galahhost/cmake`: it validates the document's
     product metadata, generates the embedded document source and configures
     the plugin targets, so the binary no longer reads a file next to it. Still
     open: a host state round-trip check.
@@ -466,6 +486,58 @@ product proves it needs the CPU or the topology difference.
     by compilation and review only. Cover it here (a test document with an
     exposed or calculated RequiresPrepare parameter, or a manual host check)
     before calling the runtime loop done.
+  - **2026-12-23 (P5 pass):** The VST3 state round-trip is verified with the
+    VST3 SDK's validator test host, built on demand by the new
+    `scripts/vst3-validator.ps1`: 47 tests pass against `BinChicken.vst3`,
+    including the 32- and 64-bit valid state transitions and bypass
+    persistence. The RequiresPrepare rebuild loop is covered by
+    `tests/test_product_runtime.cpp`: a changed exposed RequiresPrepare value
+    requests a rebuild, the handoff serves the rebuilt graph to the next
+    block, live values survive, the value is persisted into the document, and
+    a disabled node's paths stay mapped as inactive across a rebuild.
+    Remaining: the CLAP format, the manifest and assets handling below.
+  - **2026-12-23 (P5 decisions):** Bin Chicken builds APP, VST3 and CLAP.
+    There is no manifest: the document carries the metadata and
+    `galah_add_product()` validates it at configure time. Resources are a
+    development input; a bundled product embeds them (`main.rc` on Windows,
+    the bundle on macOS), so `IPLUG_DEPLOY_PLUGINS` stays OFF and test builds
+    live in `build/out/`. The footswitch parameter is titled "Footswitch" so
+    it no longer shares iPlug's own "Bypass" parameter title.
+  - **2026-12-23 (state codec):** The product state codec moved into
+    `galahhost/ProductState.h`: a versioned blob holding the graph chunk
+    (`galah::SaveGraphState`) and every host parameter value, covered by
+    `tests/test_product_state.cpp` (round-trip, version rejection, truncation
+    at every offset, trailing bytes). Parameter registration moved to
+    `galahhost/ProductParameters.h` (exposed parameters, macros, footswitch).
+    This replaced the previous layout (an int version, the graph JSON and
+    iPlug's parameter block), so old chunks are rejected as a whole; a
+    migration is P7's job. `BinChicken.cpp` keeps only the iPlug plumbing: it
+    writes the blob into the host chunk and applies the restored values like
+    `UnserializeParams` did. The VST3 validator still passes 47/47 after the
+    change; CLAP builds, but its state round-trip has no automated host check
+    yet (REAPER can host CLAP for a manual one).
+  - **2026-12-23 (ProductPlugin base):** `galahhost/ProductPlugin.h` now owns
+    the whole generic plugin: host parameter registration, the product
+    runtime, calculations, the latency-aligned smoothed bypass, the versioned
+    state, the `RequiresPrepare` rebuild loop and block processing. A product
+    derives from it, passes its document and iPlug config, and overrides
+    `MakeRegistry()` (to add node libraries) and `AttachEditor()` (its skin).
+    `BinChicken.cpp` is down to the embedded document, the theme and the
+    settings button. APP, VST3 and CLAP build; the VST3 validator passes 47/47
+    through the base class.
+  - **2026-12-23 (footer and document theme):** The standalone app shows DSP
+    load and round-trip latency in a footer readout (`ProductStatusControl`,
+    attached by `ProductPlugin` only under `APP_API`). The UI theme moved into
+    the document: `ui.theme` carries the mode and font families, the document
+    version is 3 (v1/v2 documents upgrade with the default theme), and the
+    wrapper builds its `Theme` from it, so product code carries no skin
+    values. The lab's theme editor remains P6.
+  - **2026-12-23 (CLAP state):** `tests/clap-state-check` is a minimal console
+    CLAP host (no DAW, no GUI) that loads a `.clap`, activates it, saves the
+    state, changes the first automatable parameter, loads the state back and
+    checks the parameter returned and a second save is byte-identical.
+    `BinChicken.clap` passes, so the VST3 and CLAP state round-trips are both
+    verified. P5 is done.
 - [ ] **P6 - Designer UX.** Direct manipulation in the preview (drag,
   resize, snap), element list polish, style presets from the Theme.
   - **2026-12-22:** Full WYSIWYG confirmed as the direction, so this phase is
@@ -475,7 +547,8 @@ product proves it needs the CPU or the topology difference.
     reporting new bounds on mouse up (one document edit per gesture); the lab's
     LAYOUT toggle swaps the live controls for it, and `GALAH_LAB_DOCUMENT`
     opens a document at startup for scripts and captures. Element list polish
-    and theme style presets are still open.
+    and theme style presets are still open (the document's theme block landed
+    early in P5; editing it in the lab is what remains).
 - [ ] **P7 - Presets and migration.** Default preset, preset browser, and a
   documented state version/migration path (including a DBLR v3 adapter when
   the product adopts this).
@@ -483,7 +556,7 @@ product proves it needs the CPU or the topology difference.
   structural switches and the rest after the scope is settled.
   - **2026-12-21 (partial):** Macros are implemented for the first product:
     `Macro` carries a host range and default, `galah::ApplyMacro` fans a value
-    out to its targets as offset + scale * value, `galahost` registers macros
+    out to its targets as offset + scale * value, `galahhost` registers macros
     after the exposed parameters, and the lab preview edits them live.
     Bin Chicken's Mix knob drives both mixer gains. Parameter switches,
     structural switches and the remaining logic blocks are open.
@@ -546,11 +619,15 @@ None right now.
 - **Host automation:** the exposed entry's range, default and unit come from
   the document and its skew becomes the host parameter's shape; macros appear
   to the host as one parameter with their targets hidden.
-- **Assets:** a named `assets/` folder next to the product JSON, where skin
-  files are dragged in during development. `galah_add_product()` globs it
-  (`CONFIGURE_DEPENDS`) into iPlug's `RESOURCES` so the files deploy next to
-  the binary, and the UI spec references them by file name; embedding them in
-  the binary can come later if distribution needs it.
+- **Assets:** the product's `resources/` folder is a development input only:
+  the lab loads the files from disk. A bundled product embeds them - on
+  Windows `resources/main.rc` compiles fonts and images into the binary
+  (iPlug's `RESOURCES` mechanism is a no-op there), on macOS they land inside
+  the bundle's Resources folder - so nothing is deployed loose next to the
+  binary. The UI spec references them by file name.
+- **Manifest:** none. The product document carries the ids, version, formats
+  and asset references, and `galah_add_product()` validates the metadata at
+  configure time.
 
 ## Risks
 
@@ -560,7 +637,7 @@ None right now.
   chunk) need one clear migration story.
 - Designer scope: a WYSIWYG editor can swallow the whole project; keep the
   spec declarative and the preview honest.
-- Two UI builders (lab preview and galahost) drifting; share the mapping.
+- Two UI builders (lab preview and galahhost) drifting; share the mapping.
 
 ## Acceptance
 

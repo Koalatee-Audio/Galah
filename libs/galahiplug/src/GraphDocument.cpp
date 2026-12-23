@@ -13,9 +13,10 @@ namespace galah::iplug
 {
 namespace
 {
-// Version 2 adds the product sections and the UI spec; version 1 (graph and
-// positions only) is still accepted and upgraded on load.
-constexpr int kDocumentVersion = 2;
+// Version 3 adds the UI theme; version 2 adds the product sections and the UI
+// spec; version 1 (graph and positions only) is still accepted and upgraded on
+// load. A document without a theme gets the default one.
+constexpr int kDocumentVersion = 3;
 
 /** Drops a node index from a wire list and shifts the ones after it. */
 void RemoveNodeFromWires(std::vector<Wire>& wires, int index)

@@ -7,7 +7,7 @@ sound transformations plus a reusable iPlug2 UI toolkit.
 |---|---|
 | `libs/galah` | Headless transformation graph: processors, ports, wires, mixers, latency compensation, graph state |
 | `libs/galahiplug` | Reusable iPlug2 controls and transformation views |
-| `libs/galahost` | (planned) generic product wrapper |
+| `libs/galahhost` | (planned) generic product wrapper |
 
 The architecture and migration plan live in
 [`docs/plans/galah-platform.md`](docs/plans/galah-platform.md).

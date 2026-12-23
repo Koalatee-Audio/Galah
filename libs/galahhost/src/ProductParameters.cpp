@@ -1,0 +1,38 @@
+#include "galahhost/ProductParameters.h"
+
+#include <algorithm>
+
+namespace galah::host
+{
+int ProductParameterCount(const iplug::GraphDocument& document)
+{
+  return static_cast<int>(document.Product().parameters.size()) +
+         static_cast<int>(document.Product().macros.size()) + 1;
+}
+
+void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
+                               const iplug::GraphDocument& document)
+{
+  int index = 0;
+
+  for (const ExposedParameter& parameter : document.Product().parameters)
+  {
+    plugin.GetParam(index)
+      ->InitDouble(parameter.name.c_str(), parameter.defaultValue, parameter.minValue,
+                   parameter.maxValue, 0.01, parameter.unit.c_str());
+    ++index;
+  }
+
+  for (const Macro& macro : document.Product().macros)
+  {
+    const double step = std::max((macro.maxValue - macro.minValue) / 1000.0, 1e-6);
+    plugin.GetParam(index)->InitDouble(macro.name.c_str(), macro.defaultValue, macro.minValue,
+                                       macro.maxValue, step, "");
+    ++index;
+  }
+
+  // The footswitch stands in for iPlug's own "Bypass" host parameter, so its
+  // title is distinct from it.
+  plugin.GetParam(index)->InitBool("Footswitch", false);
+}
+} // namespace galah::host

@@ -1,4 +1,4 @@
-#include "galahost/StandardRegistry.h"
+#include "galahhost/StandardRegistry.h"
 
 #include <memory>
 
