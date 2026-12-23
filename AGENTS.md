@@ -104,12 +104,28 @@ in the product repository.
 - Build one target at a time (`cmake --build --preset release --target
   GalahLab-app`). The first build of an iPlug2 target compiles the framework
   and can take many minutes: start it in the background instead of blocking.
+  Targets: `GalahLab-app`, `BinChicken-app`, `BinChicken-vst3`,
+  `ControlGallery-app`, `SimpleAmp-app`, `galah_tests`; executables land in
+  `build/out/`. Presets: `windows-x64`, `release`, `debug`, `asan`, `wasm`.
+- The unit tests use the first-party harness in `tests/test_harness.h`
+  (`CHECK`, `CHECK_EQ`, `CHECK_NEAR`): a new test file goes into
+  `tests/CMakeLists.txt` and its `Run*Checks` into `tests/test_main.cpp`.
+- `galahiplug` is an INTERFACE library: iPlug2 sources compile inside each
+  consuming plugin target, so a change there is verified by building the app.
 - UI changes are verified by launching the app off-screen and capturing its
   window with `scripts/capture-window.ps1` (Windows). Apps can be driven
   through startup hooks in a capture, e.g. `GALAH_LAB_DOCUMENT` opens a
   document in GalahLab.
 - iPlug2 gotcha: `BundleResourcePath` is only implemented for VST3 on Windows.
   A standalone app gets an empty path and must fall back to `PluginPath`.
+- iPlug2 gotcha: `IControl` values are **normalized** (0..1), even for a
+  parameter with a wider range. Convert with `IParam::ToNormalized` /
+  `FromNormalized` before a control writes a parameter value, or every position
+  past the first two clips to 1.
+- iPlug2 gotcha: in an off-screen capture with synthesized input, raise the
+  window first (topmost) and keep the cursor off child controls when sending
+  wheel events - controls swallow the wheel. `PrintWindow` includes the 8 px
+  border and 31 px caption, so client coordinates are offset by those.
 - Commit messages are one imperative sentence about the change ("Add ...",
   "Record ...", "Fix ..."), with no type prefixes.
 - G11's details live in `docs/plans/product-from-graph.md`; the platform plan

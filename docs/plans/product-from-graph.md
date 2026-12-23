@@ -460,6 +460,12 @@ product proves it needs the CPU or the topology difference.
     product metadata, generates the embedded document source and configures
     the plugin targets, so the binary no longer reads a file next to it. Still
     open: a host state round-trip check.
+  - **2026-12-23:** `ProductRuntime` defers a RequiresPrepare rebuild to
+    `OnIdle` and hands the new graph over through `GraphHandoff`, but no
+    automated test or audible check exercises that path yet - it is verified
+    by compilation and review only. Cover it here (a test document with an
+    exposed or calculated RequiresPrepare parameter, or a manual host check)
+    before calling the runtime loop done.
 - [ ] **P6 - Designer UX.** Direct manipulation in the preview (drag,
   resize, snap), element list polish, style presets from the Theme.
   - **2026-12-22:** Full WYSIWYG confirmed as the direction, so this phase is
