@@ -3,6 +3,11 @@
 #include <string>
 #include <vector>
 
+namespace galah
+{
+struct ProductDescriptor;
+}
+
 namespace galah::iplug
 {
 /** Element kinds a product UI spec can place. */
@@ -60,4 +65,13 @@ std::string SaveUiJson(const UiSpec& spec);
 
 /** Parses a "ui" object; the target is only replaced on success. */
 bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error);
+
+/**
+ * Checks element ids and bindings against the product's exposed parameters and
+ * macros: unique non-empty ids, a positive size and a parameter that exists
+ * (empty unbinds). Appends one message per problem and returns true when none
+ * was added.
+ */
+bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
+                std::vector<std::string>& errors);
 } // namespace galah::iplug

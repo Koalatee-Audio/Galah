@@ -37,8 +37,10 @@ ProcessorRegistry MakeStandardRegistry()
   registry.Register("mixer4", [](const NodeDesc&) { return std::make_unique<MixerProcessor>(4); });
   registry.Register("downmix", [](const NodeDesc&) { return std::make_unique<DownmixProcessor>(); });
   registry.Register("upmix", [](const NodeDesc&) { return std::make_unique<UpmixProcessor>(); });
-  registry.Register("switch", [](const NodeDesc&) { return std::make_unique<SwitchProcessor>(); });
-  registry.Register("router", [](const NodeDesc&) { return std::make_unique<RouterProcessor>(); });
+  registry.Register("switch", [](const NodeDesc& node)
+                    { return std::make_unique<SwitchProcessor>(SwitchOutputsFromNode(node)); });
+  registry.Register("router", [](const NodeDesc& node)
+                    { return std::make_unique<RouterProcessor>(RouterInputsFromNode(node)); });
 
   return registry;
 }

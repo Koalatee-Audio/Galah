@@ -1,9 +1,11 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "galah/GraphHandoff.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
 
@@ -16,6 +18,10 @@ namespace galah::host
  * graph and the mapping from exposed parameters to the graph's parameter
  * store. One instance per plugin instance; the document is loaded once and the
  * graph is compiled on reset.
+ *
+ * The graph is owned by a GraphHandoff: the audio thread gets it through
+ * BeginBlock(), the main thread publishes a rebuilt one, and Collect() frees
+ * the retired graphs once the audio thread has moved past them.
  */
 class ProductRuntime
 {
@@ -34,6 +40,27 @@ public:
   bool Prepare(const ProcessorRegistry& registry, const ProcessSetup& setup,
                std::string& error);
 
+  /**
+   * Re-compiles and re-prepares the graph after a RequiresPrepare value
+   * changed, keeping every live parameter value, and hands it to the audio
+   * thread. Main thread only; the audio thread keeps running the old graph
+   * until the handoff.
+   */
+  bool Rebuild(const ProcessorRegistry& registry, const ProcessSetup& setup,
+               std::string& error);
+
+  /** Audio thread: the graph for this block, possibly null. Real-time safe. */
+  RuntimeGraph* BeginBlock() { return mHandoff.BeginBlock(); }
+
+  /** Main thread: frees graphs the audio thread can no longer reach. */
+  void Collect() { mHandoff.Collect(); }
+
+  /** True when a RequiresPrepare parameter changed: the graph needs Rebuild(). */
+  bool RebuildRequested() const { return mRebuildRequested.load(std::memory_order_acquire); }
+
+  /** Safe on any thread: the rebuild itself happens on the main thread. */
+  void RequestRebuild() { mRebuildRequested.store(true, std::memory_order_release); }
+
   const iplug::GraphDocument& Document() const { return mDocument; }
 
   /** Exposed parameter and macro ids, in host parameter order. */
@@ -45,12 +72,14 @@ public:
   /** Writes a host parameter value (by host index) into the graph store. */
   void SetParameter(int hostIndex, double value);
 
-  /** The prepared graph, null until Prepare() succeeds. */
-  RuntimeGraph* Graph() const { return mGraph.get(); }
+  /** The active graph for main-thread work; null until Prepare() succeeds.
+   *  The audio thread must use BeginBlock() instead. */
+  RuntimeGraph* Graph() const { return mHandoff.Active(); }
 
 private:
   iplug::GraphDocument mDocument;
-  std::unique_ptr<RuntimeGraph> mGraph;
+  galah::GraphHandoff mHandoff;
+  std::atomic<bool> mRebuildRequested{false};
   std::vector<std::string> mParameterIds;
   // Store index per exposed parameter, resolved in Prepare().
   std::vector<int> mStoreIndices;

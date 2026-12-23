@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "galahiplug/Icons.h"
 #include "galahiplug/Theme.h"
 
 namespace galah::iplug
@@ -20,14 +21,16 @@ struct ListItem
   std::string label;
   /** Group header above the row; empty for no grouping. */
   std::string group;
+  /** Draws an info affordance that calls OnInfo instead of OnSelect. */
+  bool info = false;
 };
 
 /**
  * Grouped, vertically scrollable list. Rows are flat text lines - the panel is
  * the only chrome, so it reads as a list rather than a stack of buttons - with
- * group headers, a hover highlight, wheel scrolling and a scrollbar when the
- * content overflows. One control draws and hit-tests every row, so filtering
- * never adds or removes child controls.
+ * group headers, hover and selection highlights, wheel scrolling and a
+ * scrollbar when the content overflows. One control draws and hit-tests every
+ * row, so filtering never adds or removes child controls.
  */
 class ListControl final : public ::iplug::igraphics::IControl
 {
@@ -43,6 +46,21 @@ public:
 
   /** Called with the item id when a row is clicked. */
   std::function<void(const std::string&)> OnSelect;
+
+  /** Called with the item id when a row's info affordance is clicked. */
+  std::function<void(const std::string&)> OnInfo;
+
+  /** Highlights an item (by id) as the current one; empty clears it. */
+  void SetSelected(const std::string& id)
+  {
+    if (mSelectedId == id)
+      return;
+
+    mSelectedId = id;
+    SetDirty(false);
+  }
+
+  const std::string& Selected() const { return mSelectedId; }
 
   void SetItems(std::vector<ListItem> items)
   {
@@ -86,7 +104,14 @@ public:
       }
       else
       {
-        if (!IsDisabled() && row.id == mHoverId)
+        const bool selected = !IsDisabled() && row.id == mSelectedId;
+        const ::iplug::igraphics::IBlend* pRowBlend = pBlend;
+
+        // Selection is a raised row in the primary surface, with the palette's
+        // text color; hover is the header strip.
+        if (selected)
+          g.FillRect(mTheme.panel, bounds);
+        else if (!IsDisabled() && row.id == mHoverId)
           g.FillRect(mTheme.header, bounds);
 
         g.DrawText(::iplug::igraphics::IText(mTheme.textSmall,
@@ -95,7 +120,14 @@ public:
                    row.label.c_str(),
                    ::iplug::igraphics::IRECT(bounds.L + 18.f, bounds.T, bounds.R - 10.f,
                                              bounds.B),
-                   pBlend);
+                   pRowBlend);
+
+        if (row.info)
+          g.DrawText(::iplug::igraphics::IText(mTheme.textSmall,
+                                              ::iplug::igraphics::EAlign::Center,
+                                              mTheme.dimText)
+                       .WithFont(kRemixIconFont),
+                     kIconRiInformationLine, InfoBounds(row), pRowBlend);
       }
     }
 
@@ -123,13 +155,29 @@ public:
 
     for (const Row& row : mRows)
     {
-      if (!row.header && RowBounds(row).Contains(x, y))
+      if (row.header)
+        continue;
+
+      const ::iplug::igraphics::IRECT bounds = RowBounds(row);
+
+      if (!bounds.Contains(x, y))
+        continue;
+
+      if (row.info && InfoBounds(row).Contains(x, y))
       {
-        if (OnSelect)
-          OnSelect(row.id);
+        if (OnInfo)
+          OnInfo(row.id);
 
         return;
       }
+
+      mSelectedId = row.id;
+      SetDirty(false);
+
+      if (OnSelect)
+        OnSelect(row.id);
+
+      return;
     }
   }
 
@@ -196,6 +244,7 @@ private:
     std::string label;
     ::iplug::igraphics::IRECT bounds; // document space, relative to the list top
     bool header = false;
+    bool info = false;
   };
 
   static std::string Lower(std::string text)
@@ -209,6 +258,11 @@ private:
   ::iplug::igraphics::IRECT RowBounds(const Row& row) const
   {
     return row.bounds.GetTranslated(mRECT.L, mRECT.T - mScrollY);
+  }
+
+  ::iplug::igraphics::IRECT InfoBounds(const Row& row) const
+  {
+    return RowBounds(row).GetFromRight(20.f);
   }
 
   float MaxScroll() const { return std::max(0.f, mContentHeight - mRECT.H() + 8.f); }
@@ -284,7 +338,7 @@ private:
 
       mRows.push_back({item.id, item.label,
                        ::iplug::igraphics::IRECT(4.f, y, mRECT.W() - 12.f, y + kRowHeight),
-                       false});
+                       false, item.info});
       y += kRowHeight;
     }
 
@@ -299,6 +353,7 @@ private:
   std::vector<Row> mRows;
   std::string mFilter;
   std::string mHoverId;
+  std::string mSelectedId;
   float mScrollY = 0.f;
   float mContentHeight = 0.f;
   float mDragOffset = 0.f;

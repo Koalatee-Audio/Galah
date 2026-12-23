@@ -59,10 +59,9 @@ std::string UpperCase(std::string text)
 }
 
 /** Body rows a node needs: enough for its ports and parameters. */
-int BodyRows(const NodeTypeInfo& info)
+int BodyRows(const NodeTypeInfo& info, const NodePorts& ports)
 {
-  return std::max({info.inputPorts, info.outputPorts,
-                   static_cast<int>(info.parameters.size()), 1});
+  return std::max({ports.inputs, ports.outputs, static_cast<int>(info.parameters.size()), 1});
 }
 
 } // namespace
@@ -88,10 +87,10 @@ bool GraphCanvasControl::IsBoundary(std::uint64_t id) const
   return id == GraphDocument::kGraphInputId || id == GraphDocument::kGraphOutputId;
 }
 
-float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info) const
+float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& ports) const
 {
   const float fileRow = info.fileStateKey.empty() ? 0.f : kRowHeight;
-  return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(info)) + fileRow +
+  return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(info, ports)) + fileRow +
          kFooterHeight + 6.f;
 }
 
@@ -111,7 +110,7 @@ IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
     const NodeTypeInfo* info = mCatalog.Find(node->typeId);
 
     if (info != nullptr)
-      height = NodeHeight(*info);
+      height = NodeHeight(*info, mCatalog.Ports(*node));
   }
 
   return IRECT(position.x, position.y, position.x + kNodeWidth, position.y + height);
@@ -120,8 +119,23 @@ IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
 IRECT GraphCanvasControl::ParameterRowBounds(std::uint64_t id, int row) const
 {
   const IRECT bounds = NodeBounds(id);
+  const NodeDesc* node = FindNode(id);
+  const NodePorts ports = node != nullptr ? mCatalog.Ports(*node) : NodePorts{};
+  // Leave room for port names drawn inside the node edge.
+  const auto named = [](const std::vector<std::string>& names)
+  {
+    for (const std::string& name : names)
+    {
+      if (!name.empty())
+        return true;
+    }
+
+    return false;
+  };
+  const float left = kParameterInset + (named(ports.inputNames) ? 12.f : 0.f);
+  const float right = bounds.R - kParameterInset - (named(ports.outputNames) ? 12.f : 0.f);
   const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(row);
-  return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
+  return IRECT(bounds.L + left, top, right, top + kRowHeight);
 }
 
 IRECT GraphCanvasControl::ParameterValueBounds(std::uint64_t id, int row) const
@@ -150,8 +164,7 @@ void GraphCanvasControl::RebuildFields()
 
     for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
     {
-      const ParameterDesc& desc = info->parameters[static_cast<std::size_t>(row)];
-      auto field = std::make_unique<::galah::iplug::ParameterField>(desc, mTheme);
+      ParameterDesc desc = info->parameters[static_cast<std::size_t>(row)];
       double value = desc.defaultValue;
 
       for (const ParameterValue& stored : node.parameters)
@@ -160,10 +173,44 @@ void GraphCanvasControl::RebuildFields()
           value = stored.value;
       }
 
+      // A stepped value that follows a sibling count (a switch's select
+      // follows its outputs) shows only the valid segments.
+      if (!desc.countParameter.empty())
+      {
+        int count = 1;
+
+        // The type's default count first, then the node's configured one.
+        for (const ParameterDesc& sibling : info->parameters)
+        {
+          if (sibling.id == desc.countParameter)
+            count = static_cast<int>(std::lround(sibling.defaultValue));
+        }
+
+        for (const ParameterValue& stored : node.parameters)
+        {
+          if (stored.id == desc.countParameter)
+            count = static_cast<int>(std::lround(stored.value));
+        }
+
+        count = std::clamp(count, 1, static_cast<int>(desc.valueLabels.size()));
+        desc.maxValue = desc.minValue + static_cast<double>(count - 1);
+        desc.valueLabels.resize(static_cast<std::size_t>(count));
+      }
+
+      auto field = std::make_unique<::galah::iplug::ParameterField>(desc, mTheme);
       field->SetValue(value);
-      field->OnChange = [this, nodeId = node.id, parameterId = desc.id](double newValue)
+
+      const bool requiresPrepare =
+        galah::HasFlag(desc.flags, galah::ParameterFlags::RequiresPrepare);
+      field->OnChange = [this, nodeId = node.id, parameterId = desc.id,
+                         requiresPrepare](double newValue)
       {
         mDocument.SetParameter(nodeId, parameterId, newValue);
+
+        // Other fields depend on it (port counts, enum sizes): rebuild them on
+        // the next interaction, not while this field is still on the stack.
+        if (requiresPrepare)
+          mFieldsRevision = -1;
 
         if (OnParameterChanged)
           OnParameterChanged(nodeId, parameterId, newValue);
@@ -189,12 +236,25 @@ IRECT GraphCanvasControl::TrashBounds(std::uint64_t id) const
   return footer.GetFromRight(28.f).GetPadded(-6.f, -4.f, -8.f, -4.f);
 }
 
+IRECT GraphCanvasControl::PowerBounds(std::uint64_t id) const
+{
+  const IRECT bounds = NodeBounds(id);
+  const IRECT footer(bounds.L, bounds.B - kFooterHeight, bounds.R, bounds.B);
+  return footer.GetFromLeft(28.f).GetPadded(-8.f, -4.f, -6.f, -4.f);
+}
+
+IRECT GraphCanvasControl::InfoBounds(std::uint64_t id) const
+{
+  const IRECT bounds = NodeBounds(id);
+  return IRECT(bounds.R - 24.f, bounds.T + 7.f, bounds.R - 6.f, bounds.T + 25.f);
+}
+
 IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
 {
   const IRECT bounds = NodeBounds(id);
   const NodeDesc* node = FindNode(id);
   const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
-  const int rows = info != nullptr ? BodyRows(*info) : 1;
+  const int rows = info != nullptr && node != nullptr ? BodyRows(*info, mCatalog.Ports(*node)) : 1;
   const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(rows);
   return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
@@ -302,7 +362,8 @@ GraphDocument::Position GraphCanvasControl::CenterPosition(float width, float he
   return {mPanX + 0.5f * (mRECT.W() - width), mPanY + 0.5f * (mRECT.H() - height)};
 }
 
-IRECT GraphCanvasControl::ContentBounds() const{
+IRECT GraphCanvasControl::ContentBounds() const
+{
   IRECT content = NodeBounds(GraphDocument::kGraphInputId).Union(
     NodeBounds(GraphDocument::kGraphOutputId));
 
@@ -349,6 +410,17 @@ IRECT GraphCanvasControl::HScrollTrack() const
   return IRECT(mRECT.L + 4.f, mRECT.B - 10.f, mRECT.R - 10.f, mRECT.B - 4.f);
 }
 
+IRECT GraphCanvasControl::VScrollArea() const
+{
+  return IRECT(mRECT.R - 10.f, mRECT.T, mRECT.R, mRECT.B - 10.f);
+}
+
+IRECT GraphCanvasControl::HScrollArea() const
+{
+  // Full width: the corner belongs to the horizontal strip.
+  return IRECT(mRECT.L, mRECT.B - 10.f, mRECT.R, mRECT.B);
+}
+
 IRECT GraphCanvasControl::VScrollThumb() const
 {
   const IRECT limits = PanLimits();
@@ -382,14 +454,21 @@ IRECT GraphCanvasControl::HScrollThumb() const
 void GraphCanvasControl::DrawScrollbars(IGraphics& g) const
 {
   const IRECT vThumb = VScrollThumb();
+  const IRECT hThumb = HScrollThumb();
+
+  // The strips are opaque: content that pans under them must neither show
+  // through nor be grabbable at their edge.
+  if (!vThumb.Empty())
+    g.FillRect(mTheme.background, VScrollArea());
+
+  if (!hThumb.Empty())
+    g.FillRect(mTheme.background, HScrollArea());
 
   if (!vThumb.Empty())
   {
     g.FillRoundRect(mTheme.panel, VScrollTrack(), 3.f);
     g.FillRoundRect(mTheme.dimText, vThumb, 3.f);
   }
-
-  const IRECT hThumb = HScrollThumb();
 
   if (!hThumb.Empty())
   {
@@ -474,7 +553,9 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
     if (info == nullptr)
       continue;
 
-    for (int port = 0; port < info->inputPorts; ++port)
+    const NodePorts ports = mCatalog.Ports(node);
+
+    for (int port = 0; port < ports.inputs; ++port)
     {
       const auto center = PortCenter(node.id, port, false);
 
@@ -482,7 +563,7 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
         return {node.id, port, -1, false, false};
     }
 
-    for (int port = 0; port < info->outputPorts; ++port)
+    for (int port = 0; port < ports.outputs; ++port)
     {
       const auto center = PortCenter(node.id, port, true);
 
@@ -498,6 +579,12 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
 
     if (TrashBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, true};
+
+    if (PowerBounds(node.id).Contains(x, y))
+      return {node.id, -1, -1, false, false, false, true};
+
+    if (InfoBounds(node.id).Contains(x, y))
+      return {node.id, -1, -1, false, false, false, false, true};
 
     if (!info->fileStateKey.empty() && FileIconBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, false, true};
@@ -618,8 +705,18 @@ void GraphCanvasControl::Draw(IGraphics& g)
     g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
                title.c_str(), headerBounds);
 
+    if (info != nullptr)
+    {
+      IconButtonControl::DrawGlyph(
+        g, InfoBounds(node.id).GetTranslated(offsetX, offsetY),
+        IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(kRemixIconFont),
+        kIconRiInformationLine, false, mTheme.text);
+    }
+
     if (info == nullptr)
       continue;
+
+    const NodePorts ports = mCatalog.Ports(node);
 
     for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
     {
@@ -629,17 +726,38 @@ void GraphCanvasControl::Draw(IGraphics& g)
         field->Draw(g, ParameterRowBounds(node.id, row).GetTranslated(offsetX, offsetY));
     }
 
-    for (int port = 0; port < info->inputPorts; ++port)
+    for (int port = 0; port < ports.inputs; ++port)
     {
       const auto center = PortCenter(node.id, port, false);
-      g.FillCircle(mTheme.dimText, center.first + offsetX, center.second + offsetY, kPortRadius);
+      const float cx = center.first + offsetX;
+      const float cy = center.second + offsetY;
+      g.FillCircle(mTheme.dimText, cx, cy, kPortRadius);
+
+      if (port < static_cast<int>(ports.inputNames.size()) && !ports.inputNames[port].empty())
+        g.DrawText(IText(mTheme.textSmall * 0.8f, EAlign::Near, mTheme.dimText)
+                     .WithFont(mTheme.fontBody),
+                   ports.inputNames[port].c_str(),
+                   IRECT(cx + kPortRadius + 3.f, cy - 8.f, cx + 44.f, cy + 8.f));
     }
 
-    for (int port = 0; port < info->outputPorts; ++port)
+    for (int port = 0; port < ports.outputs; ++port)
     {
       const auto center = PortCenter(node.id, port, true);
-      g.FillCircle(mTheme.dimText, center.first + offsetX, center.second + offsetY, kPortRadius);
+      const float cx = center.first + offsetX;
+      const float cy = center.second + offsetY;
+      g.FillCircle(mTheme.dimText, cx, cy, kPortRadius);
+
+      if (port < static_cast<int>(ports.outputNames.size()) && !ports.outputNames[port].empty())
+        g.DrawText(IText(mTheme.textSmall * 0.8f, EAlign::Far, mTheme.dimText)
+                     .WithFont(mTheme.fontBody),
+                   ports.outputNames[port].c_str(),
+                   IRECT(cx - 44.f, cy - 8.f, cx - kPortRadius - 3.f, cy + 8.f));
     }
+
+    // A disabled node runs as silence: dim the body, but keep its controls
+    // editable so it can be set up before it is switched back on.
+    if (!node.enabled)
+      g.FillRoundRect(mTheme.background.WithOpacity(0.55f), bounds, 5.f);
 
     // Footer with the remove action, on the same dark strip as the header.
     const IRECT footer(bounds.L, bounds.B - kFooterHeight, bounds.R, bounds.B);
@@ -668,6 +786,15 @@ void GraphCanvasControl::Draw(IGraphics& g)
     IconButtonControl::DrawGlyph(
       g, trash, IText(mTheme.textNormal, EAlign::Center, mTheme.danger).WithFont(kRemixIconFont),
       kIconRiDeleteBinLine, mHoverTrash == node.id, mTheme.danger.WithContrast(0.3f));
+
+    // Power: the node's enabled state, toggled in place.
+    const IRECT power = PowerBounds(node.id).GetTranslated(offsetX, offsetY);
+    IconButtonControl::DrawGlyph(
+      g, power,
+      IText(mTheme.textNormal, EAlign::Center,
+            node.enabled ? mTheme.dimText : mTheme.danger)
+        .WithFont(kRemixIconFont),
+      kIconRiShutDownLine, false, mTheme.text);
   }
 
   // Boundary nodes on top.
@@ -709,27 +836,33 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 {
   RebuildFields();
 
-  // Scrollbars are drawn on top, in screen space.
-  if (mod.L)
-  {
-    const IRECT vThumb = VScrollThumb();
-    const IRECT hThumb = HScrollThumb();
+  // Scrollbars are drawn on top, in screen space: the whole strip swallows
+  // the click so a node panned under it is never grabbed at its edge.
+  const IRECT vThumb = VScrollThumb();
+  const IRECT hThumb = HScrollThumb();
 
-    if (!vThumb.Empty() && VScrollTrack().Contains(x, y))
+  if (!vThumb.Empty() && VScrollArea().Contains(x, y))
+  {
+    if (mod.L && VScrollTrack().Contains(x, y))
     {
       mScrollGrab = vThumb.Contains(x, y) ? y - vThumb.T : 0.5f * vThumb.H();
       mDrag = Drag::ScrollV;
       ScrollToThumbY(y - mScrollGrab);
-      return;
     }
 
-    if (!hThumb.Empty() && HScrollTrack().Contains(x, y))
+    return;
+  }
+
+  if (!hThumb.Empty() && HScrollArea().Contains(x, y))
+  {
+    if (mod.L && HScrollTrack().Contains(x, y))
     {
       mScrollGrab = hThumb.Contains(x, y) ? x - hThumb.L : 0.5f * hThumb.W();
       mDrag = Drag::ScrollH;
       ScrollToThumbX(x - mScrollGrab);
-      return;
     }
+
+    return;
   }
 
   const float worldX = x - mRECT.L + mPanX;
@@ -784,6 +917,28 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     return;
   }
 
+  if (hit.power)
+  {
+    const NodeDesc* node = FindNode(hit.node);
+
+    if (node != nullptr && mDocument.SetNodeEnabled(hit.node, !node->enabled) &&
+        OnStructureChanged)
+      OnStructureChanged();
+
+    ClampPan();
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.info)
+  {
+    if (OnRequestInfo)
+      OnRequestInfo(hit.node);
+
+    SetDirty(false);
+    return;
+  }
+
   if (hit.file)
   {
     const NodeDesc* node = FindNode(hit.node);
@@ -811,9 +966,15 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   {
     if (::galah::iplug::ParameterField* field = FindField(hit.node, hit.parameter))
     {
-      mActiveField = field;
-      field->OpenEditor(*this, ParameterRowBounds(hit.node, hit.parameter)
-                                .GetTranslated(mRECT.L - mPanX, mRECT.T - mPanY));
+      const IRECT row = ParameterRowBounds(hit.node, hit.parameter)
+                          .GetTranslated(mRECT.L - mPanX, mRECT.T - mPanY);
+
+      // A labelled enum is a segment strip: the click picks the value.
+      if (!field->ClickSegment(x, row))
+      {
+        mActiveField = field;
+        field->OpenEditor(*this, row);
+      }
     }
 
     SetDirty(false);

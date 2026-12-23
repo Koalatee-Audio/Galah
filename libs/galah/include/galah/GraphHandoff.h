@@ -44,6 +44,10 @@ public:
 
   bool HasActive() const { return mActive.load(std::memory_order_acquire) != nullptr; }
 
+  /** UI thread: the current graph, or null. Do not keep the pointer across a
+   *  Publish()/Collect(); the audio thread must use BeginBlock() instead. */
+  RuntimeGraph* Active() const { return mActive.load(std::memory_order_acquire); }
+
 private:
   struct Retired
   {

@@ -19,6 +19,7 @@ namespace galah::iplug
 {
 class ConfirmModal;
 class GraphCanvasControl;
+class InfoModal;
 }
 
 const int kNumPresets = 1;
@@ -104,11 +105,16 @@ private:
   /** Writes tempo-synced calculations with the stand-in tempo (the lab has no
    *  host). Runs on the UI thread, so it may allocate. */
   void ApplyPreviewCalculations();
+  /** Copies RequiresPrepare store values into the document so a rebuild keeps
+   *  them. */
+  void SyncRequiresPrepareToDocument();
   galah::ExposedParameter* FindExposed(const std::string& id);
   galah::iplug::UiElement* FindUiElement(const std::string& id);
   void ExposeParameter(const std::string& path);
   void RemoveSelectedExposed();
   void MoveSelectedExposed(int delta);
+  /** Opens the info modal for a node type. */
+  void ShowNodeInfo(const std::string& typeId);
 
   galah::iplug::GraphDocument mDocument;
   std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
@@ -117,6 +123,8 @@ private:
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ConfirmModal* mConfirm = nullptr;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::InfoModal* mInfo = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
   // Product editor mode: the body shows exposed parameters instead of the graph.

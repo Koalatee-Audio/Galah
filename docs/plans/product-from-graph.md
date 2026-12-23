@@ -1,7 +1,7 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** in progress (P0, P1, P3 and P4 done; P5 partial; P2 and P6-P8
-open). Scoped by G11 to the first product only.
+**Status:** in progress (P0-P4 done; P4.5 review in progress; P5 partial;
+P6 and P8 partial; P7 open). Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
 side; `galah` graph/state and `galahiplug` controls for the runtime side.
@@ -368,6 +368,79 @@ product proves it needs the CPU or the topology difference.
   preview, layout editing), the pedal controls, tempo-synced calculations and
   the Fat echo, the `switch`/`router` nodes, and structural switches through
   `NodeDesc::enabled` (graph state v3). Adjust or commit, then continue at P5.
+  - **2026-12-23:** Review feedback (the user had a fever during the first
+    pass). Decisions and fixes:
+    - UI parameter bindings are pickers, never free text: the lab's UI tab
+      lists the exposed parameters and macros (and the element type), and
+      `galah::iplug::ValidateUi` reports unknown ids, duplicate element ids,
+      empty sizes and controls with no binding. `galahost` reports the same
+      problems while still playing.
+    - A `RequiresPrepare` value is never ignored: `CalculationRuntime` and
+      `ApplyMacro` report a changed RequiresPrepare target, the lab rebuilds
+      the graph, and `galahost` defers the rebuild to `OnIdle` and hands the
+      new graph over through `GraphHandoff` (the product keeps every live
+      value and persists RequiresPrepare values in the document first).
+    - Disabling a node bypasses it; it does not remove its parameters. A
+      disabled node keeps its entries in the flattened namespace with
+      `ParameterInfo::active` false, so paths, store indices and the
+      host-to-store mapping never shift across a switch. Validation treats a
+      disabled path as inactive, and a path missing altogether is the only
+      stale error.
+    - Calculation and macro writes are clamped to the target's declared
+      domain before they reach the store.
+    - The v2 graph chunk migration (nodes load as enabled) is now covered by a
+      test, next to the v3 round-trip and the v1 rejection.
+    - Bypass stays a graph concern (the `switch`/`router` nodes) rather than an
+      app-side crossfader; whether the switch nodes need a short crossfade is
+      still open.
+    - Still open after this pass: disabling UI controls bound to inactive
+      parameters and a crossfade for switch nodes. (The lab node toggle
+      landed in the second pass below.)
+  - **2026-12-23 (second pass, from the manual review):**
+    - Canvas scrollbars: the strips are opaque and swallow clicks, so a node
+      panned under them neither shows through nor gets grabbed at their edge.
+    - `switch`/`router` port counts are configurable through the `outputs` /
+      `inputs` parameter (`RequiresPrepare`, 2..8); `select` is labelled A..H
+      and `ParameterDesc::countParameter` lets the canvas narrow it to the
+      node's configured count.
+    - Node clarity: port names (A/B/C, L/R) are part of the processor API and
+      drawn on the canvas, and `NodeTypeSource` carries a description shown in
+      an info modal (opened from the node header or the palette row) together
+      with the type's parameter list. `NodeCatalog::Ports` resolves the port
+      surface from the node's configured parameters, so a 4-output switch
+      really shows four connection points.
+    - Nodes can be enabled/disabled from the canvas footer (power glyph); a
+      disabled node is dimmed but stays editable.
+    - `ListControl` highlights the selected row (`SetSelected`, raised panel
+      row with the palette text color), the lab's exposed-parameter and
+      UI-element lists preselect and keep the highlight in sync, and the
+      gallery shows it.
+    - `galahiplug/ChoiceControls.h`: `ChoiceStripControl` (segments bound to one
+      stepped parameter, caller-supplied labels) and `ToggleSwitchControl`
+      (chrome bezel, bat lever, one label per position). Both have gallery
+      rows; `toggle` and `tab` elements now render in the product UI and the
+      lab preview.
+    - Labelled stepped parameters in `ParameterField` draw as clickable
+      segments (A|B|C) instead of a text box when the labels fit, with the
+      palette's text color on the accent fill. Nodes are 230 px wide and the
+      lab opens at 1280x720 to give those rows room.
+    - Switch-driven structural disabling (a switch's inactive output disabling
+      what is behind it) is approved for P8, not this pass.
+  - **2026-12-23 (third pass):**
+    - Switch/router stay hard-gated (decided): no crossfade.
+    - `ChoiceStripControl`/`ToggleSwitchControl` convert through
+      `IParam::ToNormalized`/`FromNormalized`; control values are normalized in
+      iPlug2, so the earlier version clipped every position above 1. All three
+      positions verified in the gallery (segment click and the lever both move).
+    - The canvas enum narrowing now starts from the sibling parameter's
+      declared default, so a fresh switch shows A|B, not A..H.
+    - Node info moved into `InfoModal` (a reusable read-only modal): the
+      palette rows and the node header carry an info affordance, and the text
+      under the node title is gone. `NodeTypeInfoText` composes the type's
+      behaviour and parameter list. The contract documents that every core type
+      should carry a description.
+    - List selection stays a raised `panel` row with the palette's text color
+      (kept after review).
 - [ ] **P5 - Plugin formats and packaging.** Embed the descriptor, generate
   the manifest, add `galah_add_product()`; VST3/CLAP state round-trip.
   - **2026-12-21 (partial):** The VST3 target builds and deploys, and the
@@ -404,18 +477,22 @@ product proves it needs the CPU or the topology difference.
     branch.
   - **2026-12-22 (partial):** Structural switches landed in the model and
     compiler: `NodeDesc::enabled` (graph state v3; v2 loads as all-enabled) and
-    a disabled node compiles to a port-matched silence processor, so node
-    indices, paths and saved state stay valid while the branch costs no
-    audio-thread CPU. Validation already treats those entries as inactive
-    instead of stale. Still open: a lab toggle to disable a node, and
-    disabling the inactive controls in the product UI.
+    a disabled node compiles to a port-matched silence processor that keeps its
+    parameter entries in the namespace as inactive, so node indices, paths,
+    store indices and saved state stay valid while the branch costs no
+    audio-thread CPU. Validation treats those entries as inactive instead of
+    stale. Still open: a lab toggle to disable a node, and disabling the
+    inactive controls in the product UI.
 
 ## Open questions
-
 
 None right now.
 
 ## Resolved questions
+
+- **Switch node switching:** hard-gated, no crossfade (2026-12-23). The
+  `switch`/`router` pair is the shape for bypass and A/B; a click on a hot
+  signal is accepted as pedal behaviour.
 
 - **Product document placement:** split by library, one document file. `galah`
   owns the headless `ProductDescriptor` (graph, exposed parameters, macros,
@@ -430,15 +507,12 @@ None right now.
 - **Structural switches:** allowed in products, mainly for CPU savings on large
   multi-branch graphs (Dropbear Loader's amp/IR chain). Saved state is one
   document with enabled flags per node: a disabled branch keeps its parameters
-  and layout, the runtime graph excludes it, and the switch rebuilds through
-  the handoff (crossfade, latency update, never on the audio thread).
+  and layout, the runtime runs it as silence with its parameter entries
+  inactive (indices never shift), and the switch rebuilds through the handoff
+  (crossfade, latency update, never on the audio thread).
   Exposed parameters in a disabled branch report inactive rather than stale,
-  and the UI elements bound to them disable themselves.
-  Where the flag lives is an implementation question: on `NodeDesc` (Compile
-  skips disabled nodes, but the graph state format needs a version bump) or as
-  a map in the product descriptor (no state change, the app filters before
-  compiling). `NodeDesc::enabled` with a documented graph chunk v3 is the
-  recommendation.
+  and the UI elements bound to them disable themselves. The flag lives on
+  `NodeDesc` with a documented graph chunk v3.
 - **Calculation inputs:** tempo and sample rate first; transport state, time
   signature or playhead only when a named kind needs them.
 - **Calculation updates:** evaluated per block in the DSP (the app's

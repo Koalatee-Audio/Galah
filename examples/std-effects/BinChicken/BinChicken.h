@@ -29,6 +29,7 @@ public:
   void OnReset() override;
 #endif
 
+  void OnIdle() override;
   void OnParamChange(int paramIdx) override;
 
   // Versioned product state: the graph document plus the host parameters.
@@ -46,7 +47,8 @@ private:
   std::vector<double> mInputScratch;
   std::vector<double> mOutputScratch;
   // Bypass: the dry path is delayed by the graph's latency so switching does
-  // not comb against the wet path; the mix is smoothed.
+  // not comb against the wet path; the mix is smoothed. The ring is sized for
+  // the latency at reset (plus headroom): a rebuild only moves the read offset.
   std::vector<double> mDryRing;
   int mDryWrite = 0;
   galah::LinearSmoother mBypassSmoother;

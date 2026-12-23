@@ -55,8 +55,10 @@ public:
   /** The node trash was clicked. When set, the owner confirms or otherwise
    *  handles the removal; otherwise the node is removed immediately. */
   std::function<void(std::uint64_t)> OnRequestRemoveNode;
+  /** The node's info button was clicked: show what the type does. */
+  std::function<void(std::uint64_t)> OnRequestInfo;
 
-  static constexpr float kNodeWidth = 190.f;
+  static constexpr float kNodeWidth = 230.f;
 
   /** Document position that centers a node of the given size in the view. */
   GraphDocument::Position CenterPosition(float width, float height) const;
@@ -70,6 +72,8 @@ private:
     bool output = false;
     bool remove = false;
     bool file = false;
+    bool power = false;
+    bool info = false;
     int wire = -1;     // index into GraphDesc::wires
     int boundary = 0;  // 1 = graph input wire, 2 = graph output wire
   };
@@ -78,10 +82,12 @@ private:
   const NodeDesc* FindNode(std::uint64_t id) const;
   bool IsBoundary(std::uint64_t id) const;
   ::iplug::igraphics::IRECT NodeBounds(std::uint64_t id) const;
-  float NodeHeight(const NodeTypeInfo& info) const;
+  float NodeHeight(const NodeTypeInfo& info, const NodePorts& ports) const;
   ::iplug::igraphics::IRECT ParameterRowBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT ParameterValueBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT TrashBounds(std::uint64_t id) const;
+  ::iplug::igraphics::IRECT PowerBounds(std::uint64_t id) const;
+  ::iplug::igraphics::IRECT InfoBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT FileIconBounds(std::uint64_t id) const;
   std::pair<float, float> PortCenter(std::uint64_t id, int port, bool output) const;
   static ::iplug::igraphics::IRECT DeleteButtonBounds(std::pair<float, float> from,
@@ -99,6 +105,9 @@ private:
   ::iplug::igraphics::IRECT VScrollThumb() const;
   ::iplug::igraphics::IRECT HScrollTrack() const;
   ::iplug::igraphics::IRECT HScrollThumb() const;
+  /** Whole scrollbar strip, including its margin; opaque and click-swallowing. */
+  ::iplug::igraphics::IRECT VScrollArea() const;
+  ::iplug::igraphics::IRECT HScrollArea() const;
   void DrawScrollbars(::iplug::igraphics::IGraphics& g) const;
   void ScrollToThumbY(float thumbTop);
   void ScrollToThumbX(float thumbLeft);

@@ -10,12 +10,18 @@
 
 const int kNumPresets = 1;
 
+namespace galah::iplug
+{
+class InfoModal;
+}
+
 enum EParams
 {
   kKnobGain = 0,
   kKnobMix,
   kKnobTone,
   kFootswitch,
+  kChoice,
   kNumParams
 };
 
@@ -49,6 +55,8 @@ private:
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ModalPopupControl* mModal = nullptr;
   galah::iplug::ConfirmModal* mConfirm = nullptr;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::InfoModal* mInfo = nullptr;
   galah::iplug::GainMeterControl* mMeter = nullptr;
   // Drives the meter demo; there is no audio in the gallery.
   double mPhase = 0.0;

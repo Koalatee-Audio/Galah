@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "galah/Gain.h"
@@ -15,6 +16,45 @@
 
 namespace
 {
+/** Test processor whose one parameter is read in Prepare(). */
+class PrepareParamProcessor final : public galah::Processor
+{
+public:
+  std::string_view TypeId() const override { return "prepare_param"; }
+  int NumInputPorts() const override { return 1; }
+  int NumOutputPorts() const override { return 1; }
+  galah::ChannelLayout InputLayout(int /*port*/) const override
+  {
+    return galah::ChannelLayout::Mono;
+  }
+  galah::ChannelLayout OutputLayout(int /*port*/) const override
+  {
+    return galah::ChannelLayout::Mono;
+  }
+
+  std::vector<galah::ParameterDesc> GetParameterDescs() const override
+  {
+    galah::ParameterDesc desc;
+    desc.id = "length";
+    desc.name = "Length";
+    desc.minValue = 0.0;
+    desc.maxValue = 1000.0;
+    desc.defaultValue = 10.0;
+    desc.flags = galah::ParameterFlags::RequiresPrepare;
+    return {desc};
+  }
+
+  void Prepare(const galah::ProcessSetup& /*setup*/) override {}
+  void Reset() override {}
+
+  void Process(const galah::ProcessContext& context, galah::AudioBlock* const* inputs,
+               galah::AudioBlock* const* outputs) override
+  {
+    for (int frame = 0; frame < context.numFrames; ++frame)
+      outputs[0]->Channel(0)[frame] = inputs[0]->Channel(0)[frame];
+  }
+};
+
 galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
@@ -284,5 +324,64 @@ void RunProductChecks()
     galah::ProductError error;
     CHECK(!galah::LoadProductJson(json, target, error));
     CHECK(!error.message.empty());
+  }
+
+  // A calculation never widens the target's declared domain: n1/mode is
+  // [0, 7], so a 1/4 note at 120 BPM (500 ms) lands on 7, not 500.
+  {
+    galah::ProductDescriptor descriptor = MakeDescriptor();
+    descriptor.calculations.clear();
+    descriptor.calculations.push_back({"n1/mode", "tempo_sync", {{"division", "1/4"}}});
+
+    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
+    CHECK(compiled.Succeeded());
+
+    galah::CalculationRuntime calculations;
+    std::string error;
+    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
+    calculations.Process(*compiled.graph, 120.0);
+    CHECK_NEAR(compiled.graph->GetParameter(galah::FindParameterIndex(*compiled.graph, "n1/mode")),
+               7.0, 1e-12);
+  }
+
+  // A macro target is clamped to its declared domain too (mode again).
+  {
+    const galah::CompileResult compiled = galah::Compile(MakeGraph(), MakeRegistry());
+    CHECK(compiled.Succeeded());
+
+    galah::Macro macro;
+    macro.id = "mode";
+    macro.targets = {{"n1/mode", 10.0, 0.0}};
+    CHECK(!galah::ApplyMacro(macro, 1.0, *compiled.graph));
+    CHECK_NEAR(compiled.graph->GetParameter(galah::FindParameterIndex(*compiled.graph, "n1/mode")),
+               7.0, 1e-12);
+  }
+
+  // A changed RequiresPrepare target is reported once, so the runtime can
+  // rebuild the graph; an unchanged value is not.
+  {
+    galah::ProcessorRegistry registry = MakeRegistry();
+    registry.Register("prepare_param", [](const galah::NodeDesc&)
+                      { return std::make_unique<PrepareParamProcessor>(); });
+
+    galah::GraphDesc graph;
+    graph.nodes = {{.typeId = "gain"}, {.typeId = "prepare_param"}};
+    graph.wires = {{0, 0, 1, 0}};
+    graph.inputs = {{0, 0}};
+    graph.outputs = {{1, 0}};
+
+    galah::ProductDescriptor descriptor;
+    descriptor.graph = graph;
+    descriptor.calculations.push_back({"n1/length", "tempo_sync", {{"division", "1/4"}}});
+
+    const galah::CompileResult compiled = galah::Compile(graph, registry);
+    CHECK(compiled.Succeeded());
+
+    galah::CalculationRuntime calculations;
+    std::string error;
+    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
+    CHECK(calculations.Process(*compiled.graph, 120.0));  // 500 ms: first change
+    CHECK(!calculations.Process(*compiled.graph, 120.0)); // same value: no rebuild
+    CHECK(calculations.Process(*compiled.graph, 60.0));   // tempo change
   }
 }

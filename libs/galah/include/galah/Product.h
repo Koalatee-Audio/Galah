@@ -155,10 +155,12 @@ int FindParameterIndex(const RuntimeGraph& graph, const std::string& path);
 
 /**
  * Writes a macro value into the graph store: every target becomes
- * offset + scale * value. Runs on the UI thread; the audio thread only sees
- * the resulting plain values.
+ * offset + scale * value, clamped to the target's declared domain. Runs on the
+ * UI thread; the audio thread only sees the resulting plain values.
+ * Returns true when a target flagged RequiresPrepare changed, so the caller
+ * can schedule a graph rebuild.
  */
-void ApplyMacro(const Macro& macro, double value, RuntimeGraph& graph);
+bool ApplyMacro(const Macro& macro, double value, RuntimeGraph& graph);
 
 /**
  * Fraction of a whole note for a division string: "1/8" is an eighth note,
@@ -182,9 +184,11 @@ public:
                double sampleRate, std::string& error);
 
   /** Writes every derived target: tempo-synced values for the host tempo and
-   *  unit conversions from their source parameters. Allocation free, so it can
-   *  run from the audio thread (or the UI thread in the lab). */
-  void Process(RuntimeGraph& graph, double hostTempoBpm) const;
+   *  unit conversions from their source parameters, clamped to each target's
+   *  declared domain. Allocation free, so it can run from the audio thread (or
+   *  the UI thread in the lab). Returns true when a target flagged
+   *  RequiresPrepare changed, so the caller can schedule a graph rebuild. */
+  bool Process(RuntimeGraph& graph, double hostTempoBpm) const;
 
   bool IsEmpty() const { return mTempoEntries.empty() && mConversionEntries.empty(); }
 
@@ -196,16 +200,25 @@ private:
     FromDb
   };
 
+  struct Target
+  {
+    int index = -1;
+    // The declared domain, so a calculation never widens it.
+    double minValue = 0.0;
+    double maxValue = 0.0;
+    bool requiresPrepare = false;
+  };
+
   struct TempoEntry
   {
-    int targetIndex = -1;
+    Target target;
     // Note length as a fraction of a whole note.
     double fraction = 0.0;
   };
 
   struct ConversionEntry
   {
-    int targetIndex = -1;
+    Target target;
     int sourceIndex = -1;
     Conversion conversion = Conversion::Multiply;
     double factor = 1.0;

@@ -57,6 +57,12 @@ struct ParameterDesc
   std::vector<std::string> valueLabels;
   /** Multiplier applied when the value is displayed (e.g. 100 for percent). */
   double displayScale = 1.0;
+  /**
+   * Optional sibling parameter id that sets how many stepped values are valid
+   * (a switch's `select` follows its `outputs`). Editors narrow the domain for
+   * display; the processor still clamps at runtime.
+   */
+  std::string countParameter;
 };
 
 /** One parameter in a graph's flattened namespace. */
@@ -70,6 +76,13 @@ struct ParameterInfo
   int parameter = 0;
   /** Index into the flattened namespace (equals its position there). */
   int index = -1;
+  /**
+   * False when the owning node is disabled: the entry stays in the namespace
+   * so indices are stable across a bypass, but its control is inactive.
+   * Nested composites expose inner entries without this hint (a
+   * ParameterDesc carries no active state).
+   */
+  bool active = true;
 };
 
 /**

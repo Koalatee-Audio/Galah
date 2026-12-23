@@ -123,6 +123,74 @@ void RunSwitchChecks()
     CHECK_NEAR(out[0], 5.0, 1e-12);
   }
 
+  // The port count is configurable: four outputs, one selected.
+  {
+    galah::SwitchProcessor processor(4);
+    const std::vector<galah::ParameterDesc> descs = processor.GetParameterDescs();
+    CHECK_EQ(descs.size(), std::size_t{2});
+    CHECK_EQ(descs[0].id, std::string("select"));
+    // The full range is declared; the node's count narrows it for editors.
+    CHECK_EQ(descs[0].maxValue, static_cast<double>(galah::kMaxSwitchPorts - 1));
+    CHECK_EQ(descs[0].valueLabels.size(), static_cast<std::size_t>(galah::kMaxSwitchPorts));
+    CHECK_EQ(descs[0].countParameter, std::string("outputs"));
+    CHECK_EQ(descs[1].id, std::string("outputs"));
+    CHECK_EQ(descs[1].defaultValue, 4.0);
+
+    galah::ParameterStore store;
+    store.Resize(2);
+    store.Set(0, 2.0);
+    store.Set(1, 4.0);
+    processor.SetParameterValues(store.Data(0));
+
+    std::vector<double> in = {1.0, 2.0};
+    double out[4][2] = {};
+    double* inChannels[1] = {in.data()};
+    double* out0[1] = {out[0]};
+    double* out1[1] = {out[1]};
+    double* out2[1] = {out[2]};
+    double* out3[1] = {out[3]};
+    galah::AudioBlock inBlock{inChannels, 1, 2};
+    galah::AudioBlock outBlocks[4] = {{out0, 1, 2}, {out1, 1, 2}, {out2, 1, 2}, {out3, 1, 2}};
+    galah::AudioBlock* inputs[1] = {&inBlock};
+    galah::AudioBlock* outputs[4] = {&outBlocks[0], &outBlocks[1], &outBlocks[2], &outBlocks[3]};
+
+    processor.Process({2}, inputs, outputs);
+    CHECK_NEAR(out[2][1], 2.0, 1e-12);
+    CHECK_NEAR(out[0][1] + out[1][1] + out[3][1], 0.0, 1e-12);
+  }
+
+  // The router mirrors it, and the node's parameter picks the count.
+  {
+    galah::RouterProcessor processor(4);
+    galah::NodeDesc node;
+    node.typeId = "router";
+    node.parameters = {{"inputs", 3.0}};
+    CHECK_EQ(galah::RouterInputsFromNode(node), 3);
+    CHECK_EQ(galah::RouterInputsFromNode(galah::NodeDesc{.typeId = "router"}), 2);
+    CHECK_EQ(galah::SwitchOutputsFromNode(galah::NodeDesc{.typeId = "switch", .parameters = {{"outputs", 99.0}}}),
+             galah::kMaxSwitchPorts);
+
+    galah::ParameterStore store;
+    store.Resize(2);
+    store.Set(0, 3.0);
+    processor.SetParameterValues(store.Data(0));
+
+    double in[4][1] = {{1.0}, {2.0}, {3.0}, {4.0}};
+    double output[1] = {};
+    double* in0[1] = {in[0]};
+    double* in1[1] = {in[1]};
+    double* in2[1] = {in[2]};
+    double* in3[1] = {in[3]};
+    double* outChannels[1] = {output};
+    galah::AudioBlock inBlocks[4] = {{in0, 1, 1}, {in1, 1, 1}, {in2, 1, 1}, {in3, 1, 1}};
+    galah::AudioBlock outBlock{outChannels, 1, 1};
+    galah::AudioBlock* inputs[4] = {&inBlocks[0], &inBlocks[1], &inBlocks[2], &inBlocks[3]};
+    galah::AudioBlock* outputs[1] = {&outBlock};
+
+    processor.Process({1}, inputs, outputs);
+    CHECK_NEAR(output[0], 4.0, 1e-12);
+  }
+
   // A switch around a delayed branch, back through the router: latency
   // compensation aligns the paths, so the selection does not change the result.
   {

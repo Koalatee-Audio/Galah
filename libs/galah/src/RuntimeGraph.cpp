@@ -469,16 +469,19 @@ public:
   // ---- Compilation ----
 
   /**
-   * Stands in for a disabled node: the same port surface, silence out. The
-   * real processor is never run, so a switched-off branch costs nothing on the
-   * audio thread while node indices (and parameter paths) stay stable.
+   * Stands in for a disabled node: the same port surface and parameter
+   * declarations, silence out. The real processor is never run, so a
+   * switched-off branch costs nothing on the audio thread while node indices
+   * (and parameter paths and indices) stay stable.
    */
   class SilenceProcessor final : public Processor
   {
   public:
-    SilenceProcessor(std::vector<ChannelLayout> inputs, std::vector<ChannelLayout> outputs)
+    SilenceProcessor(std::vector<ChannelLayout> inputs, std::vector<ChannelLayout> outputs,
+                      std::vector<ParameterDesc> parameters)
     : mInputs(std::move(inputs))
     , mOutputs(std::move(outputs))
+    , mParameters(std::move(parameters))
     {
     }
 
@@ -495,6 +498,8 @@ public:
     {
       return mOutputs[static_cast<std::size_t>(port)];
     }
+
+    std::vector<ParameterDesc> GetParameterDescs() const override { return mParameters; }
 
     void Prepare(const ProcessSetup& /*setup*/) override {}
     void Reset() override {}
@@ -519,6 +524,7 @@ public:
   private:
     std::vector<ChannelLayout> mInputs;
     std::vector<ChannelLayout> mOutputs;
+    std::vector<ParameterDesc> mParameters;
   };
 
   static std::unique_ptr<Impl> Build(const GraphDesc& graph, const ProcessorRegistry& registry,
@@ -545,7 +551,9 @@ public:
         continue;
       }
 
-      // A disabled node keeps its index and port surface but runs as silence.
+      // A disabled node keeps its index, port surface and parameter
+      // declarations but runs as silence: the namespace stays identical so
+      // paths and indices survive a bypass.
       if (!desc.enabled)
       {
         Processor& node = *processors[static_cast<std::size_t>(nodeId)];
@@ -558,8 +566,8 @@ public:
         for (int port = 0; port < node.NumOutputPorts(); ++port)
           outputs.push_back(node.OutputLayout(port));
 
-        processors[static_cast<std::size_t>(nodeId)] =
-          std::make_unique<SilenceProcessor>(std::move(inputs), std::move(outputs));
+        processors[static_cast<std::size_t>(nodeId)] = std::make_unique<SilenceProcessor>(
+          std::move(inputs), std::move(outputs), node.GetParameterDescs());
       }
     }
 
@@ -662,11 +670,6 @@ public:
       if (!node)
         continue; // Already reported as an unknown type.
 
-      // Disabled nodes keep their values in the document; they have no
-      // parameters in the runtime namespace.
-      if (!graph.nodes[static_cast<std::size_t>(nodeId)].enabled)
-        continue;
-
       const std::vector<ParameterDesc> descs = node->GetParameterDescs();
       const std::vector<ParameterValue>& values = graph.nodes[static_cast<std::size_t>(nodeId)].parameters;
 
@@ -751,6 +754,7 @@ public:
         info.node = nodeId;
         info.parameter = index;
         info.index = totalParameters;
+        info.active = graph.nodes[static_cast<std::size_t>(nodeId)].enabled;
         impl->parameters.push_back(std::move(info));
 
         const ParameterValue* value = nullptr;

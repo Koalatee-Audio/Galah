@@ -21,10 +21,12 @@
 #include "IControls.h"
 
 #include "galah/ProcessorRegistry.h"
+#include "galahiplug/ChoiceControls.h"
 #include "galahiplug/ConfirmModal.h"
 #include "galahiplug/Controls.h"
 #include "galahiplug/FileDialogPath.h"
 #include "galahiplug/GraphCanvasControl.h"
+#include "galahiplug/InfoModal.h"
 #include "galahiplug/WindowChrome.h"
 
 #include "LabRegistry.h"
@@ -109,6 +111,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
     mModalStack.Clear();
     mConfirm = nullptr;
+    mInfo = nullptr;
     mCanvas = nullptr;
 
     const galah::iplug::Theme& theme = mTheme;
@@ -240,10 +243,21 @@ GalahLab::GalahLab(const InstanceInfo& info)
       mConfirm->Hide(true);
     };
 
+    const auto attachInfo = [&]()
+    {
+      const IRECT panelBounds(bounds.MW() - 280.f, bounds.MH() - 180.f, bounds.MW() + 280.f,
+                              bounds.MH() + 180.f);
+      mInfo = new galah::iplug::InfoModal(bounds, panelBounds, theme);
+      pGraphics->AttachControl(mInfo);
+      mInfo->SetModalStack(&mModalStack);
+      mInfo->Hide(true);
+    };
+
     if (mProductMode)
     {
       AttachProductEditor(pGraphics, sidebar, canvas, theme);
       attachConfirm();
+      attachInfo();
       return;
     }
 
@@ -263,6 +277,13 @@ GalahLab::GalahLab(const InstanceInfo& info)
     canvasControl->OnRequestFile =
       [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
     { RequestFileForNode(nodeId, stateKey, extension); };
+    canvasControl->OnRequestInfo = [this](std::uint64_t nodeId)
+    {
+      const int index = mDocument.IndexOf(nodeId);
+
+      if (index >= 0)
+        ShowNodeInfo(mDocument.Description().nodes[static_cast<std::size_t>(index)].typeId);
+    };
     canvasControl->OnRequestRemoveNode = [this](std::uint64_t nodeId)
     {
       mConfirm->Show("Remove node?", "The node and its connections are removed.", "DELETE",
@@ -283,10 +304,11 @@ GalahLab::GalahLab(const InstanceInfo& info)
     std::vector<galah::iplug::ListItem> items;
 
     for (const galah::iplug::NodeTypeSource& type : types)
-      items.push_back({type.typeId, type.typeId, type.category});
+      items.push_back({type.typeId, type.typeId, type.category, /*info*/ true});
 
     auto* pList = new galah::iplug::ListControl(listArea, theme, std::move(items));
     pList->OnSelect = [this](const std::string& typeId) { AddNode(typeId); };
+    pList->OnInfo = [this](const std::string& typeId) { ShowNodeInfo(typeId); };
     pGraphics->AttachControl(pList);
 
     auto* pSearch = new galah::iplug::TextEntryControl(searchArea, "", theme, "search...");
@@ -297,6 +319,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
       new galah::iplug::SliderControl(outputArea, kOutputGain, "Output", theme));
 
     attachConfirm();
+    attachInfo();
   };
 #endif
 }
@@ -526,16 +549,34 @@ void GalahLab::OnParamChange(int paramIdx)
 
     if (index < static_cast<int>(parameters.size()))
     {
-      const int store =
-        galah::FindParameterIndex(*mActiveGraph, parameters[static_cast<std::size_t>(index)].path);
+      const galah::ExposedParameter& parameter = parameters[static_cast<std::size_t>(index)];
+      const int store = galah::FindParameterIndex(*mActiveGraph, parameter.path);
 
-      if (store >= 0)
-        mActiveGraph->SetParameter(store, GetParam(paramIdx)->Value());
+      if (store < 0)
+        return;
+
+      // A parameter the processor reads in Prepare() cannot take effect
+      // through the store: keep it in the document and rebuild instead.
+      const galah::ParameterInfo& info = mParameters[static_cast<std::size_t>(store)];
+
+      if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
+      {
+        mDocument.SetParameter(mDocument.NodeIdAt(info.node), info.desc.id,
+                               GetParam(paramIdx)->Value());
+        mGraphDirty = true;
+        return;
+      }
+
+      mActiveGraph->SetParameter(store, GetParam(paramIdx)->Value());
     }
     else if (index < static_cast<int>(parameters.size() + macros.size()))
     {
-      galah::ApplyMacro(macros[static_cast<std::size_t>(index) - parameters.size()],
-                        GetParam(paramIdx)->Value(), *mActiveGraph);
+      if (galah::ApplyMacro(macros[static_cast<std::size_t>(index) - parameters.size()],
+                            GetParam(paramIdx)->Value(), *mActiveGraph))
+      {
+        SyncRequiresPrepareToDocument();
+        mGraphDirty = true;
+      }
     }
   }
 }
@@ -856,8 +897,32 @@ void GalahLab::ApplyPreviewCalculations()
     return;
   }
 
-  calculations.Process(*mActiveGraph, mPreviewTempo);
+  // A derived value that lands on a RequiresPrepare parameter needs a rebuild,
+  // not just a store write.
+  if (calculations.Process(*mActiveGraph, mPreviewTempo))
+  {
+    SyncRequiresPrepareToDocument();
+    mGraphDirty = true;
+  }
 #endif
+}
+
+void GalahLab::SyncRequiresPrepareToDocument()
+{
+  if (mActiveGraph == nullptr)
+    return;
+
+  for (const galah::ParameterInfo& info : mActiveGraph->GetParameters())
+  {
+    if (!info.active ||
+        !galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
+      continue;
+
+    const std::uint64_t nodeId = mDocument.NodeIdAt(info.node);
+
+    if (nodeId != 0)
+      mDocument.SetParameter(nodeId, info.desc.id, mActiveGraph->GetParameter(info.index));
+  }
 }
 
 void GalahLab::ReportProductStatus()
@@ -865,16 +930,21 @@ void GalahLab::ReportProductStatus()
   std::vector<galah::ProductError> errors;
   galah::ValidateProduct(mDocument.Product(), mActiveGraph, errors);
 
-  if (errors.empty())
+  std::vector<std::string> uiErrors;
+  galah::iplug::ValidateUi(mDocument.Ui(), mDocument.Product(), uiErrors);
+
+  const std::size_t count = errors.size() + uiErrors.size();
+
+  if (count == 0)
   {
     mStatus = "product ok";
   }
   else
   {
-    mStatus = "product: " + errors.front().message;
+    mStatus = "product: " + (errors.empty() ? uiErrors.front() : errors.front().message);
 
-    if (errors.size() > 1)
-      mStatus += " (+" + std::to_string(errors.size() - 1) + ")";
+    if (count > 1)
+      mStatus += " (+" + std::to_string(count - 1) + ")";
   }
 
   RefreshStatus();
@@ -898,6 +968,76 @@ bool ParseNumber(const char* text, double& value)
   value = parsed;
   return true;
 }
+
+/**
+ * A field that picks one of a fixed list through iPlug's popup menu instead of
+ * free text, so a document cannot be given an id that does not exist.
+ */
+class MenuFieldControl final : public IControl
+{
+public:
+  MenuFieldControl(const IRECT& bounds, const IText& text, const galah::iplug::Theme& theme)
+  : IControl(bounds)
+  , mText(text)
+  , mTheme(theme)
+  {
+  }
+
+  void SetItems(std::vector<std::string> items) { mItems = std::move(items); }
+
+  void SetValue(const std::string& value) { mValue = value; }
+
+  void Draw(IGraphics& g) override
+  {
+    g.FillRoundRect(mTheme.background, mRECT, 3.f);
+    g.DrawText(mText, mValue.empty() ? "(none)" : mValue.c_str(), mRECT);
+  }
+
+  void OnMouseDown(float x, float y, const IMouseMod& mod) override
+  {
+    if (!mod.L || !mRECT.Contains(x, y))
+      return;
+
+    mMenu = std::make_unique<IPopupMenu>();
+
+    for (int index = 0; index < static_cast<int>(mItems.size()); ++index)
+      mMenu->AddItem(new IPopupMenu::Item(mItems[static_cast<std::size_t>(index)].c_str(),
+                                         IPopupMenu::Item::kNoFlags, index));
+
+    GetUI()->CreatePopupMenu(*this, *mMenu, mRECT, 0);
+  }
+
+  void OnPopupMenuSelection(IPopupMenu* pSelectedMenu, int /*valIdx*/) override
+  {
+    if (pSelectedMenu == nullptr)
+      return;
+
+    IPopupMenu::Item* item = pSelectedMenu->GetChosenItem();
+
+    if (item == nullptr)
+      return;
+
+    const int index = item->GetTag();
+
+    if (index >= 0 && index < static_cast<int>(mItems.size()))
+      mValue = mItems[static_cast<std::size_t>(index)];
+
+    if (OnChange)
+      OnChange(mValue);
+
+    SetDirty(false);
+  }
+
+  std::function<void(const std::string&)> OnChange;
+
+private:
+  IText mText;
+  const galah::iplug::Theme& mTheme;
+  std::vector<std::string> mItems;
+  std::string mValue;
+  // iPlug's popup control keeps a pointer to the menu, so it must outlive it.
+  std::unique_ptr<IPopupMenu> mMenu;
+};
 } // namespace
 
 void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
@@ -958,7 +1098,13 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
   for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
     exposedItems.push_back({parameter.id, parameter.id + "  " + parameter.path, ""});
 
+  // Start on the first entry so the panel shows something and the list
+  // highlights what the fields edit.
+  if (mSelectedExposed.empty() && !exposedItems.empty())
+    mSelectedExposed = exposedItems.front().id;
+
   auto* exposedList = new galah::iplug::ListControl(exposedArea, theme, std::move(exposedItems));
+  exposedList->SetSelected(mSelectedExposed);
   exposedList->OnSelect = [this](const std::string& id)
   {
     mSelectedExposed = id;
@@ -1138,7 +1284,11 @@ void GalahLab::AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const 
       {element.id, element.id + "  " + galah::iplug::UiElementTypeName(element.type), ""});
   }
 
+  if (mSelectedUiElement.empty() && !items.empty())
+    mSelectedUiElement = items.front().id;
+
   auto* list = new galah::iplug::ListControl(elementsArea, theme, std::move(items));
+  list->SetSelected(mSelectedUiElement);
   list->OnSelect = [this](const std::string& id)
   {
     mSelectedUiElement = id;
@@ -1362,16 +1512,57 @@ void GalahLab::AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const 
   };
 
   addRow("Id", selected->id, [update](const char* text) { update(UiField::Id, text); });
-  addRow("Type", galah::iplug::UiElementTypeName(selected->type),
-         [update](const char* text) { update(UiField::Type, text); });
+
+  // Type and parameter are pickers, not free text: an id that does not exist
+  // would otherwise silently drop the control from the built UI.
+  const auto addMenuRow = [&rows, pGraphics, &theme, &smallText](
+                            const char* label, const std::string& value,
+                            std::vector<std::string> items,
+                            std::function<void(const std::string&)> onChange)
+  {
+    const IRECT row = rows.GetFromTop(22.f);
+    rows = rows.GetReducedFromTop(26.f);
+    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(60.f), label, smallText));
+    auto* menu = new MenuFieldControl(
+      row.GetReducedFromLeft(64.f),
+      IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody), theme);
+    menu->SetItems(std::move(items));
+    menu->SetValue(value);
+    menu->OnChange = std::move(onChange);
+    pGraphics->AttachControl(menu);
+  };
+
+  const galah::iplug::UiElementType kUiTypes[] = {
+    galah::iplug::UiElementType::Knob,   galah::iplug::UiElementType::Slider,
+    galah::iplug::UiElementType::Button, galah::iplug::UiElementType::Toggle,
+    galah::iplug::UiElementType::Meter,  galah::iplug::UiElementType::Label,
+    galah::iplug::UiElementType::Panel,  galah::iplug::UiElementType::Tab,
+    galah::iplug::UiElementType::Footswitch, galah::iplug::UiElementType::Led};
+  std::vector<std::string> typeNames;
+
+  for (const galah::iplug::UiElementType type : kUiTypes)
+    typeNames.push_back(galah::iplug::UiElementTypeName(type));
+
+  addMenuRow("Type", galah::iplug::UiElementTypeName(selected->type), std::move(typeNames),
+             [update](const std::string& value) { update(UiField::Type, value.c_str()); });
+
   addRow("X", format(selected->x), [update](const char* text) { update(UiField::X, text); });
   addRow("Y", format(selected->y), [update](const char* text) { update(UiField::Y, text); });
   addRow("W", format(selected->width),
          [update](const char* text) { update(UiField::Width, text); });
   addRow("H", format(selected->height),
          [update](const char* text) { update(UiField::Height, text); });
-  addRow("Parameter", selected->parameter,
-         [update](const char* text) { update(UiField::Parameter, text); });
+
+  std::vector<std::string> parameterIds;
+  parameterIds.push_back("");
+  for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
+    parameterIds.push_back(parameter.id);
+  for (const galah::Macro& macro : mDocument.Product().macros)
+    parameterIds.push_back(macro.id);
+
+  addMenuRow("Parameter", selected->parameter, std::move(parameterIds),
+             [update](const std::string& value) { update(UiField::Parameter, value.c_str()); });
+
   addRow("Text", selected->text, [update](const char* text) { update(UiField::Text, text); });
   addRow("Style", std::to_string(selected->style),
          [update](const char* text) { update(UiField::Style, text); });
@@ -1561,6 +1752,30 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
     return -1;
   };
 
+  // Labels for a multi-position element: the exposed entry's own labels first,
+  // then the graph parameter's, so the preview shows what the product will.
+  const auto elementLabels = [this](const std::string& id)
+  {
+    for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
+    {
+      if (parameter.id != id)
+        continue;
+
+      if (!parameter.valueLabels.empty())
+        return parameter.valueLabels;
+
+      const int store =
+        mActiveGraph != nullptr ? galah::FindParameterIndex(*mActiveGraph, parameter.path) : -1;
+
+      if (store >= 0 && store < static_cast<int>(mParameters.size()))
+        return mParameters[static_cast<std::size_t>(store)].desc.valueLabels;
+
+      return std::vector<std::string>{};
+    }
+
+    return std::vector<std::string>{};
+  };
+
   for (const galah::iplug::UiElement& element : spec.elements)
   {
     const IRECT bounds = mapBounds(element);
@@ -1602,12 +1817,50 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
         pGraphics->AttachControl(
           new galah::iplug::LedControl(bounds, kPreviewBypass, theme, /*invert*/ true));
         break;
+      case galah::iplug::UiElementType::Toggle:
+      {
+        const int index = previewIndex(element.parameter);
+
+        if (index >= 0)
+          pGraphics->AttachControl(new galah::iplug::ToggleSwitchControl(
+            bounds, index, theme, elementLabels(element.parameter)));
+
+        break;
+      }
+      case galah::iplug::UiElementType::Tab:
+      {
+        const int index = previewIndex(element.parameter);
+
+        if (index >= 0)
+          pGraphics->AttachControl(new galah::iplug::ChoiceStripControl(
+            bounds, index,
+            IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody), theme,
+            elementLabels(element.parameter)));
+
+        break;
+      }
       default:
         break;
     }
   }
 }
 #endif
+
+void GalahLab::ShowNodeInfo(const std::string& typeId)
+{
+#if IPLUG_EDITOR
+  if (mInfo == nullptr)
+    return;
+
+  const galah::iplug::NodeTypeInfo* info = mCatalog->Find(typeId);
+
+  if (info == nullptr)
+    return;
+
+  mInfo->Show(typeId.c_str(), galah::iplug::NodeTypeInfoText(*info));
+  mModalStack.Open(mInfo);
+#endif
+}
 
 void GalahLab::ExposeParameter(const std::string& path)
 {

@@ -51,6 +51,11 @@ public:
   virtual ChannelLayout InputLayout(int port) const = 0;
   virtual ChannelLayout OutputLayout(int port) const = 0;
 
+  /** Optional short name of a port for editors ("A", "L", "in"); empty when
+   *  the port order is self-explanatory. */
+  virtual std::string_view InputPortName(int /*port*/) const { return {}; }
+  virtual std::string_view OutputPortName(int /*port*/) const { return {}; }
+
   /**
    * Parameters this type declares, in NodeDesc::parameters order. The graph
    * owns the values and hands them to the node through SetParameterValues().

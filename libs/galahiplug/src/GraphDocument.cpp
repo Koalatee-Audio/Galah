@@ -230,6 +230,23 @@ bool GraphDocument::SetState(std::uint64_t id, const std::string& key, const std
   return true;
 }
 
+bool GraphDocument::SetNodeEnabled(std::uint64_t id, bool enabled)
+{
+  const int index = IndexOf(id);
+
+  if (index < 0)
+    return false;
+
+  NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(index)];
+
+  if (node.enabled == enabled)
+    return false;
+
+  node.enabled = enabled;
+  ++mRevision;
+  return true;
+}
+
 void GraphDocument::ReplaceGraph(GraphDesc description)
 {
   mDescription = std::move(description);

@@ -76,18 +76,6 @@ bool ParseFlags(const nlohmann::json& entry, ParameterFlags& flags, ProductError
   return true;
 }
 
-/** True when path points at a node the document has disabled: the entry is
- *  inactive in the runtime graph, not stale. */
-bool PathInDisabledNode(const GraphDesc& graph, const std::string& path)
-{
-  if (path.size() < 2 || path[0] != 'n' || path.find('/') == std::string::npos)
-    return false;
-
-  const int node = std::atoi(path.c_str() + 1);
-  return node >= 0 && node < static_cast<int>(graph.nodes.size()) &&
-         !graph.nodes[static_cast<std::size_t>(node)].enabled;
-}
-
 bool ReadString(const nlohmann::json& object, const char* key, std::string& value, bool required,
                 ProductError& error, const std::string& context)
 {
@@ -556,13 +544,12 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
     {
       const auto it = byPath.find(parameter.path);
 
+      // A disabled node keeps its entries in the namespace: they are inactive,
+      // never stale, so a missing path is the only reference error.
       if (it == byPath.end())
       {
-        // A disabled branch keeps its entries: they are inactive, not stale.
-        if (!PathInDisabledNode(descriptor.graph, parameter.path))
-          add("parameter \"" + parameter.id + "\": path \"" + parameter.path +
-              "\" does not resolve in the graph");
-
+        add("parameter \"" + parameter.id + "\": path \"" + parameter.path +
+            "\" does not resolve in the graph");
         continue;
       }
 
@@ -576,8 +563,7 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
     {
       for (const MacroTarget& target : macro.targets)
       {
-        if (byPath.find(target.path) == byPath.end() &&
-            !PathInDisabledNode(descriptor.graph, target.path))
+        if (byPath.find(target.path) == byPath.end())
           add("macro \"" + macro.id + "\": target \"" + target.path +
               "\" does not resolve in the graph");
       }
@@ -585,10 +571,8 @@ bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* gr
 
     for (const Calculation& calculation : descriptor.calculations)
     {
-      if (!calculation.target.empty() && byPath.find(calculation.target) == byPath.end() &&
-          !PathInDisabledNode(descriptor.graph, calculation.target))
-        add("calculation: target \"" + calculation.target +
-            "\" does not resolve in the graph");
+      if (!calculation.target.empty() && byPath.find(calculation.target) == byPath.end())
+        add("calculation: target \"" + calculation.target + "\" does not resolve in the graph");
     }
   }
 
@@ -608,15 +592,29 @@ int FindParameterIndex(const RuntimeGraph& graph, const std::string& path)
   return -1;
 }
 
-void ApplyMacro(const Macro& macro, double value, RuntimeGraph& graph)
+bool ApplyMacro(const Macro& macro, double value, RuntimeGraph& graph)
 {
+  bool requiresPrepareChanged = false;
+
   for (const MacroTarget& target : macro.targets)
   {
     const int index = FindParameterIndex(graph, target.path);
 
-    if (index >= 0)
-      graph.SetParameter(index, target.offset + target.scale * value);
+    if (index < 0)
+      continue;
+
+    const ParameterDesc& desc = graph.GetParameters()[static_cast<std::size_t>(index)].desc;
+    const double mapped = std::clamp(target.offset + target.scale * value, desc.minValue,
+                                     desc.maxValue);
+
+    if (HasFlag(desc.flags, ParameterFlags::RequiresPrepare) &&
+        graph.GetParameter(index) != mapped)
+      requiresPrepareChanged = true;
+
+    graph.SetParameter(index, mapped);
   }
+
+  return requiresPrepareChanged;
 }
 
 double NoteDivisionFraction(std::string_view division)
@@ -708,6 +706,15 @@ bool CalculationRuntime::Prepare(const ProductDescriptor& descriptor,
       continue;
     }
 
+    const ParameterInfo& targetInfo =
+      graph.GetParameters()[static_cast<std::size_t>(targetIndex)];
+    Target target;
+    target.index = targetIndex;
+    target.minValue = targetInfo.desc.minValue;
+    target.maxValue = targetInfo.desc.maxValue;
+    target.requiresPrepare =
+      HasFlag(targetInfo.desc.flags, ParameterFlags::RequiresPrepare);
+
     if (calculation.kind == "tempo_sync")
     {
       const auto division = calculation.arguments.find("division");
@@ -726,7 +733,7 @@ bool CalculationRuntime::Prepare(const ProductDescriptor& descriptor,
         continue;
       }
 
-      mTempoEntries.push_back({targetIndex, fraction});
+      mTempoEntries.push_back({target, fraction});
     }
     else if (calculation.kind == "unit_conversion")
     {
@@ -758,7 +765,7 @@ bool CalculationRuntime::Prepare(const ProductDescriptor& descriptor,
         continue;
       }
 
-      mConversionEntries.push_back({targetIndex, sourceIndex, conversion, factor});
+      mConversionEntries.push_back({target, sourceIndex, conversion, factor});
     }
     else
     {
@@ -769,15 +776,32 @@ bool CalculationRuntime::Prepare(const ProductDescriptor& descriptor,
   return error.empty();
 }
 
-void CalculationRuntime::Process(RuntimeGraph& graph, double hostTempoBpm) const
+bool CalculationRuntime::Process(RuntimeGraph& graph, double hostTempoBpm) const
 {
+  bool requiresPrepareChanged = false;
+
+  // Every write is clamped to the target's declared domain, and a changed
+  // RequiresPrepare value is reported so the caller can rebuild the graph.
+  const auto write = [&graph, &requiresPrepareChanged](const Target& target, double value)
+  {
+    if (target.index < 0)
+      return;
+
+    const double clamped = std::clamp(value, target.minValue, target.maxValue);
+
+    if (target.requiresPrepare && graph.GetParameter(target.index) != clamped)
+      requiresPrepareChanged = true;
+
+    graph.SetParameter(target.index, clamped);
+  };
+
   if (hostTempoBpm > 0.0)
   {
     // A whole note is four quarter beats of 60000 / bpm milliseconds.
     const double wholeNoteMs = 240000.0 / hostTempoBpm;
 
     for (const TempoEntry& entry : mTempoEntries)
-      graph.SetParameter(entry.targetIndex, entry.fraction * wholeNoteMs);
+      write(entry.target, entry.fraction * wholeNoteMs);
   }
 
   for (const ConversionEntry& entry : mConversionEntries)
@@ -790,7 +814,9 @@ void CalculationRuntime::Process(RuntimeGraph& graph, double hostTempoBpm) const
     else if (entry.conversion == Conversion::FromDb)
       value = std::pow(10.0, source / 20.0);
 
-    graph.SetParameter(entry.targetIndex, value);
+    write(entry.target, value);
   }
+
+  return requiresPrepareChanged;
 }
 } // namespace galah

@@ -17,7 +17,9 @@
 #include "galah/ProcessorRegistry.h"
 #include "galah/SvfProcessor.h"
 
+#include "galahiplug/ChoiceControls.h"
 #include "galahiplug/GraphCanvasControl.h"
+#include "galahiplug/InfoModal.h"
 #include "galahiplug/PedalControls.h"
 #include "galahiplug/WindowChrome.h"
 
@@ -639,6 +641,7 @@ ControlGallery::ControlGallery(const InstanceInfo& info)
   GetParam(kKnobMix)->InitDouble("Mix", 50.0, 0.0, 100.0, 1.0, "%");
   GetParam(kKnobTone)->InitDouble("Tone", 0.0, -12.0, 12.0, 0.1, "dB");
   GetParam(kFootswitch)->InitBool("Footswitch", false);
+  GetParam(kChoice)->InitDouble("Choice", 0.0, 0.0, 2.0, 1.0, "");
 
   mDemoCatalog = std::make_unique<galah::iplug::NodeCatalog>(MakeDemoRegistry(), DemoTypes());
 
@@ -714,6 +717,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   mModalStack.Clear();
   mModal = nullptr;
   mConfirm = nullptr;
+  mInfo = nullptr;
   mMeter = nullptr;
 
   const galah::iplug::Theme& theme = mTheme;
@@ -1159,6 +1163,35 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       stripRect);
   }
 
+  // Choice strip: segments bound to a stepped parameter, custom labels.
+  {
+    const IRECT area = nextRow(
+      80.f, "galah::iplug::ChoiceStripControl",
+      "(bounds, paramIdx, textStyle, theme, labels, stripLabel = {}). A concrete "
+      "SegmentStripControl bound to one stepped parameter; the labels are the caller's, so "
+      "\"A/B\" can read \"Clean/Dirty\".");
+    const IRECT stripRect = area.GetFromTop(30.f).GetFromLeft(std::min(260.f, area.W()));
+    pViewport->AddChild(
+      new galah::iplug::ChoiceStripControl(
+        stripRect, kChoice,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody), theme,
+        {"Clean", "Crunch", "Dirty"}, "mode"),
+      stripRect);
+  }
+
+  // Toggle switch: the physical multi-position toggle.
+  {
+    const IRECT area = nextRow(
+      80.f, "galah::iplug::ToggleSwitchControl",
+      "(bounds, paramIdx, theme, labels). A chrome bezel and bat lever bound to one stepped "
+      "parameter: the lever rests at the active position, clicking a label selects it and "
+      "clicking the bezel advances.");
+    const IRECT switchRect = area.GetFromTop(56.f).GetFromLeft(std::min(220.f, area.W()));
+    pViewport->AddChild(
+      new galah::iplug::ToggleSwitchControl(switchRect, kChoice, theme, {"Low", "Mid", "High"}),
+      switchRect);
+  }
+
   // Split button.
   {
     const IRECT area = nextRow(
@@ -1180,9 +1213,10 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   {
     const IRECT area = nextRow(
       160.f, "galah::iplug::ListControl",
-      "(bounds, theme, items); SetFilter(query); SetItems(items); OnSelect(id). A grouped, "
-      "vertically scrollable list: flat rows with a hover highlight, group headers, and the "
-      "panel as the only chrome. One control draws and hit-tests every row.");
+      "(bounds, theme, items); SetFilter(query); SetItems(items); SetSelected(id); "
+      "OnSelect(id). A grouped, vertically scrollable list: flat rows with hover and "
+      "selection highlights, group headers, and the panel as the only chrome. One control "
+      "draws and hit-tests every row.");
     std::vector<galah::iplug::ListItem> items = {
       {"gain", "gain", "Utility"},     {"gain_db", "gain_db", "Utility"},
       {"delay", "delay", "Utility"},   {"delay_ms", "delay_ms", "Utility"},
@@ -1191,7 +1225,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       {"upmix", "upmix", "Routing"},   {"nam_model", "nam_model", "Models"},
       {"ir", "ir", "Models"},
     };
-    pViewport->AddChild(new galah::iplug::ListControl(area, theme, std::move(items)), area);
+    auto* pList = new galah::iplug::ListControl(area, theme, std::move(items));
+    pList->SetSelected("gain");
+    pViewport->AddChild(pList, area);
   }
 
   // Modal stack.
@@ -1264,6 +1300,30 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       primaryRect);
   }
 
+  // Info modal.
+  {
+    const IRECT area = nextRow(
+      90.f, "galah::iplug::InfoModal",
+      "(bounds, panelBounds, theme); Show(title, body). A read-only dialog on the shared modal "
+      "stack: a multi-line body and one close button. NodeCatalog::NodeTypeInfoText builds the "
+      "text from a type's description and its parameters.");
+    const IRECT buttonRect = area.GetFromTop(30.f).GetFromLeft(std::min(160.f, area.W()));
+    pViewport->AddChild(
+      new galah::iplug::ActionButtonControl(
+        buttonRect,
+        [this](IControl*)
+        {
+          mInfo->Show("switch",
+                      "gates input into one of N outputs\n\n"
+                      "select - Select [0..7] (stepped)\n"
+                      "outputs - Outputs [2..8] (stepped) (rebuilds the graph)");
+          mModalStack.Open(mInfo);
+        },
+        "open info", theme, theme.panel,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
+      buttonRect);
+  }
+
   // Graph canvas over the demo document.
   {
     const IRECT area = nextRow(
@@ -1288,6 +1348,11 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   pGraphics->AttachControl(mConfirm);
   mConfirm->SetModalStack(&mModalStack);
   mConfirm->Hide(true);
+
+  mInfo = new galah::iplug::InfoModal(bounds, panelBounds, theme);
+  pGraphics->AttachControl(mInfo);
+  mInfo->SetModalStack(&mModalStack);
+  mInfo->Hide(true);
 
   // The row list knows its height only once every row is built.
   pViewport->SetContentHeight(y);

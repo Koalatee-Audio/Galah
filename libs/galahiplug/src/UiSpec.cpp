@@ -1,9 +1,12 @@
 #include "galahiplug/UiSpec.h"
 
 #include <cstring>
+#include <set>
 #include <utility>
 
 #include <nlohmann/json.hpp>
+
+#include "galah/Product.h"
 
 namespace galah::iplug
 {
@@ -201,5 +204,47 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
 
   spec = std::move(loaded);
   return true;
+}
+
+bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
+                std::vector<std::string>& errors)
+{
+  const std::size_t before = errors.size();
+  const auto add = [&errors](std::string message) { errors.push_back(std::move(message)); };
+
+  std::set<std::string> ids;
+  std::set<std::string> bindable;
+
+  for (const galah::ExposedParameter& parameter : product.parameters)
+    bindable.insert(parameter.id);
+
+  for (const galah::Macro& macro : product.macros)
+    bindable.insert(macro.id);
+
+  int index = 0;
+
+  for (const UiElement& element : spec.elements)
+  {
+    const std::string context = "ui element " + std::to_string(index++) + " \"" + element.id + "\"";
+
+    if (element.id.empty())
+      add("ui element " + std::to_string(index - 1) + ": empty id");
+    else if (!ids.insert(element.id).second)
+      add(context + ": duplicate id");
+
+    if (element.width <= 0.f || element.height <= 0.f)
+      add(context + ": empty size");
+
+    if (!element.parameter.empty() && bindable.find(element.parameter) == bindable.end())
+      add(context + ": parameter \"" + element.parameter +
+          "\" is not an exposed parameter or macro");
+    else if (element.parameter.empty() &&
+             (element.type == UiElementType::Knob || element.type == UiElementType::Slider ||
+              element.type == UiElementType::Button || element.type == UiElementType::Toggle ||
+              element.type == UiElementType::Meter))
+      add(context + ": no parameter bound");
+  }
+
+  return errors.size() == before;
 }
 } // namespace galah::iplug

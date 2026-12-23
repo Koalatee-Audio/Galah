@@ -182,7 +182,10 @@ void BinChicken::OnReset()
 
   const int latency = mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0;
   SetLatency(latency);
-  mDryRing.assign(static_cast<std::size_t>(latency), 0.0);
+  // One second of headroom: a rebuild that raises the latency then only moves
+  // the dry ring's read offset instead of reallocating under the audio thread.
+  const int capacity = std::max({latency, static_cast<int>(sampleRate), 1});
+  mDryRing.assign(static_cast<std::size_t>(capacity), 0.0);
   mDryWrite = 0;
   mBypassSmoother.Prepare(static_cast<int>(0.02 * sampleRate));
   mBypassSmoother.Reset(GetParam(NParams() - 1)->Value());
@@ -203,13 +206,15 @@ void BinChicken::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
     mOutputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
   }
 
-  galah::RuntimeGraph* graph = mRuntime.Graph();
+  galah::RuntimeGraph* graph = mRuntime.BeginBlock();
   mBypassSmoother.SetTarget(GetParam(NParams() - 1)->Value());
 
   // Derived values (the fat slapback's time) follow the host tempo; the
-  // evaluator was prepared off the audio thread and only does arithmetic.
-  if (graph != nullptr)
-    mCalculations.Process(*graph, GetTempo());
+  // evaluator was prepared off the audio thread and only does arithmetic. A
+  // changed RequiresPrepare target asks the main thread for a rebuild.
+  if (graph != nullptr && mCalculations.Process(*graph, GetTempo()))
+    mRuntime.RequestRebuild();
+
   int offset = 0;
 
   while (offset < nFrames)
@@ -235,19 +240,26 @@ void BinChicken::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
       std::copy(mInputScratch.begin(), mInputScratch.begin() + chunk, mOutputScratch.begin());
     }
 
-    // Bypass: mix the dry signal in, delayed by the graph latency so it stays
+    // Bypass: mix the dry signal in, delayed by the graph's latency so it stays
     // aligned with the wet path. The ring always advances, bypassed or not.
+    const int capacity = static_cast<int>(mDryRing.size());
+    const int latency = graph != nullptr ? graph->LatencySamples() : 0;
+    // A rebuild can raise the latency past the ring's headroom; the dry path
+    // is then short (no crash, no reallocation on the audio thread).
+    const int dryOffset = capacity > 0 ? std::min(latency, capacity - 1) : 0;
+
     for (int frame = 0; frame < chunk; ++frame)
     {
       const std::size_t index = static_cast<std::size_t>(frame);
       const double input = mInputScratch[index];
       double dry = input;
 
-      if (!mDryRing.empty())
+      if (capacity > 0)
       {
-        dry = mDryRing[static_cast<std::size_t>(mDryWrite)];
         mDryRing[static_cast<std::size_t>(mDryWrite)] = input;
-        mDryWrite = (mDryWrite + 1) % static_cast<int>(mDryRing.size());
+        mDryWrite = (mDryWrite + 1) % capacity;
+        const int read = (mDryWrite - 1 - dryOffset + capacity) % capacity;
+        dry = mDryRing[static_cast<std::size_t>(read)];
       }
 
       const double bypass = mBypassSmoother.Next();
@@ -266,6 +278,25 @@ void BinChicken::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
   }
 }
 #endif
+
+void BinChicken::OnIdle()
+{
+  // A RequiresPrepare parameter changed (host automation, macro or a
+  // tempo-synced calculation): rebuild off the audio thread and hand the new
+  // graph over. The timer that drives this runs without an editor too.
+  if (mRuntime.RebuildRequested() && GetSampleRate() > 0.0)
+  {
+    std::string error;
+
+    if (!mRuntime.Rebuild(galah::host::MakeStandardRegistry(), {GetSampleRate(), kMaxBlockSize},
+                          error))
+      DBGMSG("Bin Chicken rebuild: %s\n", error.c_str());
+
+    SetLatency(mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0);
+  }
+
+  mRuntime.Collect();
+}
 
 void BinChicken::OnParamChange(int paramIdx)
 {

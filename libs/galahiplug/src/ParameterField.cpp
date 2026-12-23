@@ -31,7 +31,12 @@ float ParameterField::Height() const
 
 IRECT ParameterField::ValueBounds(const IRECT& bounds) const
 {
-  return bounds.GetFromRight(std::min(92.f, bounds.W() * 0.6f)).GetPadded(0.f, -3.f, 0.f, -3.f);
+  // A segment strip needs room for its labels; plain values stay compact.
+  const bool segments = IsSegmentField();
+  const float maxWidth = segments ? 150.f : 92.f;
+  const float fraction = segments ? 0.7f : 0.6f;
+  return bounds.GetFromRight(std::min(maxWidth, bounds.W() * fraction))
+    .GetPadded(0.f, -3.f, 0.f, -3.f);
 }
 
 std::string ParameterField::Format() const
@@ -75,6 +80,34 @@ void ParameterField::Draw(IGraphics& g, const IRECT& bounds) const
   const IRECT valueBounds = ValueBounds(bounds);
   g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody),
              mDesc.id.c_str(), bounds.GetReducedFromRight(valueBounds.W() + 6.f));
+
+  // Enumerated values read better as a row of segments (A|B|C) than as text:
+  // the labels are visible at a glance and one click picks a value.
+  if (SegmentsFit(bounds))
+  {
+    const int count = SegmentCount();
+    const float width = valueBounds.W() / static_cast<float>(count);
+    const int active = static_cast<int>(std::llround(mValue - mDesc.minValue));
+
+    for (int index = 0; index < count; ++index)
+    {
+      const IRECT segment(valueBounds.L + width * static_cast<float>(index), valueBounds.T,
+                          valueBounds.L + width * static_cast<float>(index + 1), valueBounds.B);
+      const bool on = index == active;
+      g.FillRect(on ? mTheme.accent : mTheme.header, segment);
+
+      if (index > 0)
+        g.DrawLine(mTheme.panelBorder, segment.L, segment.T + 2.f, segment.L, segment.B - 2.f,
+                   nullptr, 1.f);
+
+      g.DrawText(IText(mTheme.textSmall, EAlign::Center, on ? mTheme.text : mTheme.dimText)
+                   .WithFont(mTheme.fontBody),
+                 mDesc.valueLabels[static_cast<std::size_t>(index)].c_str(), segment);
+    }
+
+    return;
+  }
+
   g.FillRoundRect(mTheme.background, valueBounds, 3.f);
   g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
              Format().c_str(), valueBounds);
@@ -109,6 +142,56 @@ void ParameterField::OpenEditor(::iplug::igraphics::IControl& control, const IRE
   char text[64];
   std::snprintf(text, sizeof(text), "%g", mValue);
   control.GetUI()->CreateTextEntry(control, entryText, valueBounds, text, 0);
+}
+
+bool ParameterField::IsSegmentField() const
+{
+  return galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) &&
+         !mDesc.valueLabels.empty() && std::isfinite(mDesc.minValue) &&
+         std::isfinite(mDesc.maxValue) && SegmentCount() > 1;
+}
+
+bool ParameterField::SegmentsFit(const IRECT& bounds) const
+{
+  if (!IsSegmentField())
+    return false;
+
+  std::size_t longest = 0;
+
+  for (int index = 0; index < SegmentCount(); ++index)
+    longest = std::max(longest, mDesc.valueLabels[static_cast<std::size_t>(index)].size());
+
+  // Rough advance per character for the body font, plus a little padding.
+  const float needed = static_cast<float>(longest) * mTheme.textSmall * 0.62f + 4.f;
+  return ValueBounds(bounds).W() / static_cast<float>(SegmentCount()) >= needed;
+}
+
+int ParameterField::SegmentCount() const
+{
+  return std::min(static_cast<int>(mDesc.valueLabels.size()),
+                  static_cast<int>(mDesc.maxValue - mDesc.minValue) + 1);
+}
+
+bool ParameterField::ClickSegment(float x, const IRECT& bounds)
+{
+  if (!SegmentsFit(bounds))
+    return false;
+
+  const IRECT valueBounds = ValueBounds(bounds);
+  const int count = SegmentCount();
+  const float width = valueBounds.W() / static_cast<float>(count);
+  const int index = std::clamp(static_cast<int>((x - valueBounds.L) / width), 0, count - 1);
+  const double value = mDesc.minValue + static_cast<double>(index);
+
+  if (value != mValue)
+  {
+    mValue = value;
+
+    if (OnChange)
+      OnChange(value);
+  }
+
+  return true;
 }
 
 bool ParameterField::CompleteText(const char* str)

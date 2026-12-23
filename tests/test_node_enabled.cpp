@@ -26,31 +26,48 @@ galah::ProcessorRegistry MakeRegistry()
 
 void RunNodeEnabledChecks()
 {
-  // A disabled node stays in the document but compiles to silence and has no
-  // parameters in the runtime namespace.
+  // A disabled node stays in the document but compiles to silence. Its
+  // parameters stay in the runtime namespace (inactive), so disabling and
+  // re-enabling a branch never shifts a path or its index.
   {
     galah::GraphDesc desc;
     desc.nodes = {{.typeId = "gain"}, {.typeId = "svf"}};
-    desc.nodes[0].enabled = false;
     desc.wires = {{0, 0, 1, 0}};
     desc.inputs = {{0, 0}};
     desc.outputs = {{1, 0}};
 
+    galah::CompileResult enabled = galah::Compile(desc, MakeRegistry());
+    CHECK(enabled.Succeeded());
+
+    desc.nodes[0].enabled = false;
     galah::CompileResult compiled = galah::Compile(desc, MakeRegistry());
     CHECK(compiled.Succeeded());
 
-    if (!compiled.graph)
+    if (!compiled.graph || !enabled.graph)
       return;
 
     compiled.graph->Prepare({48000.0, 8});
+    enabled.graph->Prepare({48000.0, 8});
 
-    bool hasDisabledParameter = false;
+    // Same namespace positions: same path and index in both graphs.
+    CHECK_EQ(compiled.graph->GetParameters().size(), enabled.graph->GetParameters().size());
 
-    for (const galah::ParameterInfo& info : compiled.graph->GetParameters())
-      hasDisabledParameter = hasDisabledParameter || info.path.rfind("n0/", 0) == 0;
+    bool hasInactive = false;
 
-    CHECK(!hasDisabledParameter);
-    CHECK_EQ(compiled.graph->GetDescription().nodes[0].enabled, false);
+    for (int index = 0; index < compiled.graph->NumParameters(); ++index)
+    {
+      const galah::ParameterInfo& disabledInfo =
+        compiled.graph->GetParameters()[static_cast<std::size_t>(index)];
+      const galah::ParameterInfo& enabledInfo =
+        enabled.graph->GetParameters()[static_cast<std::size_t>(index)];
+      CHECK_EQ(disabledInfo.path, enabledInfo.path);
+      CHECK_EQ(disabledInfo.index, enabledInfo.index);
+      CHECK_EQ(disabledInfo.active, disabledInfo.node != 0);
+      CHECK(enabledInfo.active);
+      hasInactive = hasInactive || !disabledInfo.active;
+    }
+
+    CHECK(hasInactive);
 
     std::vector<double> input(8, 1.0);
     std::vector<double> output(8, 1.0);

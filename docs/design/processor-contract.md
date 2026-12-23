@@ -16,8 +16,9 @@ handoff are implemented and documented below.
 - `galah/Port.h` - `ChannelLayout` (mono/stereo; the value is the channel count).
 - `galah/Parameter.h` - `ParameterDesc`, `ParameterInfo` and the graph-owned
   `ParameterStore` of atomic values.
-- `galah/Processor.h` - port declarations, parameter declarations,
-  `Prepare`/`Reset`, latency and the audio-thread `Process`.
+- `galah/Processor.h` - port declarations (with optional editor-facing port
+  names), parameter declarations, `Prepare`/`Reset`, latency and the
+  audio-thread `Process`.
 - `galah/Graph.h` - `NodeId`, `NodeDesc`, `Wire`, `GraphEndpoint`, `GraphDesc`,
   `GraphError`, `CyclePolicy` and `ValidateGraph` (endpoints, port indices,
   duplicate inputs, and cycles when the policy rejects them).
@@ -51,6 +52,9 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `DcBlockerProcessor` | `dc_block` | mono 1 in, 1 out | `frequency` (Hz, default 10) | one-pole high-pass |
 | `SampleDelayProcessor` | `delay` | mono 1 in, 1 out | `delay` (samples, stepped, `RequiresPrepare`; max at construction) | reports its delay as latency and as a feedback break |
 | `MillisecondDelayProcessor` | `delay_ms` | mono 1 in, 1 out | `delay` (ms, `RequiresPrepare`; max at construction) | converted at the project sample rate |
+| `EchoProcessor` | `echo` | mono 1 in, 1 out | `time` (ms, max at construction), `feedback` (%), `mix` (%) | musical delay: reports zero latency, crossfades a time change instead of clicking or shifting pitch |
+| `SwitchProcessor` | `switch` | 1 mono in, N mono out | `select` (stepped: A..), `outputs` (2..8, `RequiresPrepare`: N at construction) | gates the input into one output; paired with `router` it is bypass or A/B |
+| `RouterProcessor` | `router` | N mono in, 1 mono out | `select` (stepped: A..), `inputs` (2..8, `RequiresPrepare`: N at construction) | chooses one input; PDC aligns all |
 | `MixerProcessor` | `mixer2`/`mixer4` | N mono in, 1 mono out | `gain0`..`gain<N-1>` - linear amplitude, % | port count fixed at construction |
 | `DownmixProcessor` | `downmix` | stereo in, mono out | none | averages the channels |
 | `UpmixProcessor` | `upmix` | mono in, stereo out | none | duplicates into both channels |
@@ -68,7 +72,9 @@ pairs.
 Adding a node type: register it in the lab (`src/GalahLab/LabRegistry.cpp`) and
 in the standard registry (`libs/galahost`), add a row to this table, declare
 its parameters honestly (finite domain when known, `RequiresPrepare` when read
-in `Prepare`), and cover it with a test in `tests/`.
+in `Prepare`), give it a one-line description (the editor's info panel shows it
+with the parameter list, and every core type should have one), and cover it
+with a test in `tests/`.
 
 ## Decisions in this draft
 
@@ -92,9 +98,11 @@ in `Prepare`), and cover it with a test in `tests/`.
 
 Implemented in `galah/Parameter.h` and `RuntimeGraph`:
 
-- Each processor type declares `ParameterDesc` entries: stable string id,
-  display name, domain (unbounded unless the type knows better), default, unit
-  and flags (`Stepped`, `Boolean`, `Hidden`, `RequiresPrepare`).
+- Each processor type declares `ParameterDesc` entries: stable string id, display
+  name, domain (unbounded unless the type knows better), default, unit and
+  flags (`Stepped`, `Boolean`, `Hidden`, `RequiresPrepare`). `valueLabels` name
+  stepped values, and `countParameter` points at a sibling parameter that sets
+  how many of them are valid (a switch's `select` follows its `outputs`).
   `RequiresPrepare` marks a value read in `Prepare()` (a delay length, an
   oversampling factor): changing it must rebuild and re-prepare the graph and
   update the reported latency, not just write the store.
@@ -135,9 +143,12 @@ Implemented in `galah/GraphState.h`:
   reinterpreted. Version 1 (positional values, no ids) is rejected: the project
   is pre-release and has no v1 documents.
 - A disabled node stays in the document with its parameters and wiring, but
-  `Compile` runs it as a port-matched silence: the processor is never executed,
-  so a switched-off branch costs nothing on the audio thread while node
-  indices (and therefore parameter paths) stay stable.
+  `Compile` runs it as a port-matched silence: the real processor is never
+  executed, so a switched-off branch costs nothing on the audio thread. Its
+  parameter declarations stay in the flattened namespace with
+  `ParameterInfo::active` false, so paths and indices survive a bypass; the
+  values are still validated and saved, and re-enabling the node reuses the
+  same entries.
 - `SaveGraphJson`/`LoadGraphJson` carry the same model as versioned JSON
   (nlohmann/json, MIT) for the graph editor and hand edits. The binary chunk
   remains the product state format.

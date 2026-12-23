@@ -63,6 +63,10 @@ public:
   /** Sets opaque node state (a file path, a name); bumps Revision(). */
   bool SetState(std::uint64_t id, const std::string& key, const std::string& value);
 
+  /** Enables or disables a node (a structural change: bumps Revision()).
+   *  A disabled node stays in the document but compiles to silence. */
+  bool SetNodeEnabled(std::uint64_t id, bool enabled);
+
   /** Position of the node in GraphDesc::nodes, or -1. */
   int IndexOf(std::uint64_t id) const;
 

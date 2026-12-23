@@ -3,6 +3,8 @@
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
 
+#include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
@@ -104,6 +106,54 @@ void RunGraphStateChecks()
     CHECK(!galah::LoadGraphState(chunk, loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::UnknownVersion);
     CHECK(error.message.find("v1") != std::string::npos);
+  }
+
+  // Version 2 has no enabled flag: its nodes load as all-enabled.
+  {
+    std::vector<unsigned char> chunk = {'G', 'L', 'S', 'G'};
+
+    const auto u32 = [&chunk](std::uint32_t value)
+    {
+      for (int shift = 0; shift < 32; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+    };
+    const auto u64 = [&chunk](std::uint64_t value)
+    {
+      for (int shift = 0; shift < 64; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+    };
+    const auto f64 = [&u64](double value)
+    {
+      std::uint64_t bits = 0;
+      std::memcpy(&bits, &value, sizeof(bits));
+      u64(bits);
+    };
+    const auto text = [&u32, &chunk](const std::string& value)
+    {
+      u32(static_cast<std::uint32_t>(value.size()));
+      chunk.insert(chunk.end(), value.begin(), value.end());
+    };
+
+    u32(2);   // version
+    u32(1);   // one node
+    u64(7);   // stable id
+    text("gain");
+    // No enabled flag in v2.
+    u32(1);   // one parameter
+    text("gain");
+    f64(0.5);
+    u32(0);   // no opaque state
+    u32(0);   // no wires
+    u32(0);   // no inputs
+    u32(0);   // no outputs
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(chunk, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 1u);
+    CHECK_EQ(loaded.nodes[0].id, 7u);
+    CHECK(loaded.nodes[0].enabled);
+    CHECK_EQ(loaded.nodes[0].parameters[0].value, 0.5);
   }
 
   // A truncated chunk is rejected without touching the target.
