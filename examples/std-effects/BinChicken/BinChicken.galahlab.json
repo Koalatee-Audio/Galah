@@ -1,268 +1,624 @@
 {
-  "version": 3,
-  "nextId": 16,
+  "calculations": [
+    {
+      "arguments": {
+        "division": "1/32"
+      },
+      "kind": "tempo_sync",
+      "target": "n12/time"
+    }
+  ],
   "graph": {
-    "version": 2,
+    "inputs": [
+      {
+        "node": 0,
+        "port": 0
+      }
+    ],
     "nodes": [
       {
         "id": 3,
-        "type": "gain_db",
-        "parameters": { "gain": 18.0 },
-        "state": {}
+        "parameters": {
+          "gain": 18.0
+        },
+        "state": {},
+        "type": "gain_db"
       },
       {
         "id": 4,
-        "type": "waveshaper",
-        "parameters": { "mode": 1, "oversample": 1 },
-        "state": {}
+        "parameters": {
+          "mode": 1.0,
+          "oversample": 1.0
+        },
+        "state": {},
+        "type": "waveshaper"
       },
       {
         "id": 5,
-        "type": "bias",
-        "parameters": { "bias": 0.2 },
-        "state": {}
+        "parameters": {
+          "bias": 0.2
+        },
+        "state": {},
+        "type": "bias"
       },
       {
         "id": 6,
-        "type": "gain_db",
-        "parameters": { "gain": 12.0 },
-        "state": {}
+        "parameters": {
+          "gain": 12.0
+        },
+        "state": {},
+        "type": "gain_db"
       },
       {
         "id": 7,
-        "type": "waveshaper",
-        "parameters": { "mode": 0, "oversample": 2 },
-        "state": {}
+        "parameters": {
+          "mode": 0.0,
+          "oversample": 2.0
+        },
+        "state": {},
+        "type": "waveshaper"
       },
       {
         "id": 8,
-        "type": "waveshaper",
-        "parameters": { "mode": 1, "oversample": 2 },
-        "state": {}
+        "parameters": {
+          "mode": 1.0,
+          "oversample": 2.0
+        },
+        "state": {},
+        "type": "waveshaper"
       },
       {
         "id": 9,
-        "type": "mixer2",
-        "parameters": { "gain0": 0.5, "gain1": 0.5 },
-        "state": {}
+        "parameters": {
+          "gain0": 0.5,
+          "gain1": 0.5
+        },
+        "state": {},
+        "type": "mixer2"
       },
       {
         "id": 10,
-        "type": "dc_block",
-        "parameters": { "frequency": 10.0 },
-        "state": {}
+        "parameters": {
+          "frequency": 10.0
+        },
+        "state": {},
+        "type": "dc_block"
       },
       {
         "id": 11,
-        "type": "svf",
-        "parameters": { "mode": 1, "frequency": 120.0, "q": 0.707, "gain": 0.0 },
-        "state": {}
+        "parameters": {
+          "frequency": 120.0,
+          "gain": 0.0,
+          "mode": 1.0,
+          "q": 0.707
+        },
+        "state": {},
+        "type": "svf"
       },
       {
         "id": 12,
-        "type": "svf",
-        "parameters": { "mode": 0, "frequency": 6000.0, "q": 0.707, "gain": 0.0 },
-        "state": {}
+        "parameters": {
+          "frequency": 6000.0,
+          "gain": 0.0,
+          "mode": 0.0,
+          "q": 0.707
+        },
+        "state": {},
+        "type": "svf"
       },
       {
         "id": 13,
-        "type": "svf",
-        "parameters": { "mode": 5, "frequency": 1800.0, "q": 1.2, "gain": 4.0 },
-        "state": {}
+        "parameters": {
+          "frequency": 1800.0,
+          "gain": 4.0,
+          "mode": 5.0,
+          "q": 1.2
+        },
+        "state": {},
+        "type": "svf"
       },
       {
         "id": 14,
-        "type": "gain_db",
-        "parameters": { "gain": -20.0 },
-        "state": {}
+        "parameters": {
+          "gain": -20.0
+        },
+        "state": {},
+        "type": "gain_db"
       },
       {
         "id": 15,
-        "type": "echo",
-        "parameters": { "time": 60.0, "feedback": 0.15, "mix": 0.25 },
-        "state": {}
+        "parameters": {
+          "feedback": 0.15,
+          "mix": 0.25,
+          "time": 60.0
+        },
+        "state": {},
+        "type": "echo"
       }
     ],
-    "wires": [
-      { "fromNode": 0, "fromPort": 0, "toNode": 1, "toPort": 0 },
-      { "fromNode": 1, "fromPort": 0, "toNode": 2, "toPort": 0 },
-      { "fromNode": 2, "fromPort": 0, "toNode": 3, "toPort": 0 },
-      { "fromNode": 3, "fromPort": 0, "toNode": 4, "toPort": 0 },
-      { "fromNode": 3, "fromPort": 0, "toNode": 5, "toPort": 0 },
-      { "fromNode": 4, "fromPort": 0, "toNode": 6, "toPort": 0 },
-      { "fromNode": 5, "fromPort": 0, "toNode": 6, "toPort": 1 },
-      { "fromNode": 6, "fromPort": 0, "toNode": 7, "toPort": 0 },
-      { "fromNode": 7, "fromPort": 0, "toNode": 8, "toPort": 0 },
-      { "fromNode": 8, "fromPort": 0, "toNode": 9, "toPort": 0 },
-      { "fromNode": 9, "fromPort": 0, "toNode": 10, "toPort": 0 },
-      { "fromNode": 10, "fromPort": 0, "toNode": 11, "toPort": 0 },
-      { "fromNode": 11, "fromPort": 0, "toNode": 12, "toPort": 0 }
-    ],
-    "inputs": [
-      { "node": 0, "port": 0 }
-    ],
     "outputs": [
-      { "node": 12, "port": 0 }
+      {
+        "node": 12,
+        "port": 0
+      }
+    ],
+    "version": 3,
+    "wires": [
+      {
+        "fromNode": 0,
+        "fromPort": 0,
+        "toNode": 1,
+        "toPort": 0
+      },
+      {
+        "fromNode": 1,
+        "fromPort": 0,
+        "toNode": 2,
+        "toPort": 0
+      },
+      {
+        "fromNode": 2,
+        "fromPort": 0,
+        "toNode": 3,
+        "toPort": 0
+      },
+      {
+        "fromNode": 3,
+        "fromPort": 0,
+        "toNode": 4,
+        "toPort": 0
+      },
+      {
+        "fromNode": 3,
+        "fromPort": 0,
+        "toNode": 5,
+        "toPort": 0
+      },
+      {
+        "fromNode": 4,
+        "fromPort": 0,
+        "toNode": 6,
+        "toPort": 0
+      },
+      {
+        "fromNode": 5,
+        "fromPort": 0,
+        "toNode": 6,
+        "toPort": 1
+      },
+      {
+        "fromNode": 6,
+        "fromPort": 0,
+        "toNode": 7,
+        "toPort": 0
+      },
+      {
+        "fromNode": 7,
+        "fromPort": 0,
+        "toNode": 8,
+        "toPort": 0
+      },
+      {
+        "fromNode": 8,
+        "fromPort": 0,
+        "toNode": 9,
+        "toPort": 0
+      },
+      {
+        "fromNode": 9,
+        "fromPort": 0,
+        "toNode": 10,
+        "toPort": 0
+      },
+      {
+        "fromNode": 10,
+        "fromPort": 0,
+        "toNode": 11,
+        "toPort": 0
+      },
+      {
+        "fromNode": 11,
+        "fromPort": 0,
+        "toNode": 12,
+        "toPort": 0
+      }
     ]
   },
-  "positions": {
-    "1": { "x": 24, "y": 120 },
-    "3": { "x": 304, "y": 120 },
-    "4": { "x": 584, "y": 120 },
-    "5": { "x": 864, "y": 120 },
-    "6": { "x": 24, "y": 340 },
-    "7": { "x": 304, "y": 340 },
-    "8": { "x": 584, "y": 340 },
-    "9": { "x": 864, "y": 340 },
-    "10": { "x": 24, "y": 560 },
-    "11": { "x": 304, "y": 560 },
-    "12": { "x": 584, "y": 560 },
-    "13": { "x": 864, "y": 560 },
-    "14": { "x": 24, "y": 780 },
-    "15": { "x": 304, "y": 780 },
-    "2": { "x": 584, "y": 780 }
-  },
-  "parameters": [
-    {
-      "id": "drive",
-      "path": "n0/gain",
-      "name": "Drive",
-      "group": "Gain",
-      "min": -24.0,
-      "max": 48.0,
-      "default": 18.0,
-      "skew": 1.0,
-      "unit": "dB",
-      "flags": [],
-      "valueLabels": []
-    },
-    {
-      "id": "bias",
-      "path": "n2/bias",
-      "name": "Bias",
-      "group": "Gain",
-      "min": -0.5,
-      "max": 0.5,
-      "default": 0.2,
-      "skew": 1.0,
-      "unit": "",
-      "flags": [],
-      "valueLabels": []
-    },
-    {
-      "id": "low",
-      "path": "n8/frequency",
-      "name": "Low",
-      "group": "Tone",
-      "min": 20.0,
-      "max": 2000.0,
-      "default": 120.0,
-      "skew": 0.5,
-      "unit": "Hz",
-      "flags": [],
-      "valueLabels": []
-    },
-    {
-      "id": "high",
-      "path": "n9/frequency",
-      "name": "High",
-      "group": "Tone",
-      "min": 1000.0,
-      "max": 12000.0,
-      "default": 6000.0,
-      "skew": 0.5,
-      "unit": "Hz",
-      "flags": [],
-      "valueLabels": []
-    },
-    {
-      "id": "presence",
-      "path": "n10/gain",
-      "name": "Presence",
-      "group": "Tone",
-      "min": -12.0,
-      "max": 12.0,
-      "default": 4.0,
-      "skew": 1.0,
-      "unit": "dB",
-      "flags": [],
-      "valueLabels": []
-    },
-    {
-      "id": "level",
-      "path": "n11/gain",
-      "name": "Level",
-      "group": "Output",
-      "min": -48.0,
-      "max": 0.0,
-      "default": -20.0,
-      "skew": 1.0,
-      "unit": "dB",
-      "flags": [],
-      "valueLabels": []
-    },
-    {
-      "id": "fat",
-      "path": "n12/mix",
-      "name": "Fat",
-      "group": "Output",
-      "min": 0.0,
-      "max": 1.0,
-      "default": 0.25,
-      "skew": 1.0,
-      "unit": "",
-      "flags": [],
-      "valueLabels": []
-    }
-  ],
   "macros": [
     {
-      "id": "mix",
-      "name": "Mix",
-      "min": 0.0,
-      "max": 1.0,
       "default": 0.5,
+      "id": "mix",
+      "max": 1.0,
+      "min": 0.0,
+      "name": "Mix",
       "targets": [
-        { "path": "n6/gain0", "scale": 1.0, "offset": 0.0 },
-        { "path": "n6/gain1", "scale": -1.0, "offset": 1.0 }
+        {
+          "offset": 0.0,
+          "path": "n6/gain0",
+          "scale": 1.0
+        },
+        {
+          "offset": 1.0,
+          "path": "n6/gain1",
+          "scale": -1.0
+        }
       ]
     }
   ],
-  "calculations": [
+  "nextId": 16,
+  "parameters": [
     {
-      "target": "n12/time",
-      "kind": "tempo_sync",
-      "arguments": { "division": "1/32" }
+      "default": 18.0,
+      "flags": [],
+      "group": "Gain",
+      "id": "drive",
+      "max": 48.0,
+      "min": -24.0,
+      "name": "Drive",
+      "path": "n0/gain",
+      "skew": 1.0,
+      "unit": "dB",
+      "valueLabels": []
+    },
+    {
+      "default": 0.2,
+      "flags": [],
+      "group": "Gain",
+      "id": "bias",
+      "max": 0.5,
+      "min": -0.5,
+      "name": "Bias",
+      "path": "n2/bias",
+      "skew": 1.0,
+      "unit": "",
+      "valueLabels": []
+    },
+    {
+      "default": 120.0,
+      "flags": [],
+      "group": "Tone",
+      "id": "low",
+      "max": 2000.0,
+      "min": 20.0,
+      "name": "Low",
+      "path": "n8/frequency",
+      "skew": 0.5,
+      "unit": "Hz",
+      "valueLabels": []
+    },
+    {
+      "default": 6000.0,
+      "flags": [],
+      "group": "Tone",
+      "id": "high",
+      "max": 12000.0,
+      "min": 1000.0,
+      "name": "High",
+      "path": "n9/frequency",
+      "skew": 0.5,
+      "unit": "Hz",
+      "valueLabels": []
+    },
+    {
+      "default": 4.0,
+      "flags": [],
+      "group": "Tone",
+      "id": "presence",
+      "max": 12.0,
+      "min": -12.0,
+      "name": "Presence",
+      "path": "n10/gain",
+      "skew": 1.0,
+      "unit": "dB",
+      "valueLabels": []
+    },
+    {
+      "default": -20.0,
+      "flags": [],
+      "group": "Output",
+      "id": "level",
+      "max": 0.0,
+      "min": -48.0,
+      "name": "Level",
+      "path": "n11/gain",
+      "skew": 1.0,
+      "unit": "dB",
+      "valueLabels": []
+    },
+    {
+      "default": 0.25,
+      "flags": [],
+      "group": "Output",
+      "id": "fat",
+      "max": 1.0,
+      "min": 0.0,
+      "name": "Fat",
+      "path": "n12/mix",
+      "skew": 1.0,
+      "unit": "",
+      "valueLabels": []
     }
   ],
+  "positions": {
+    "1": {
+      "x": 24.0,
+      "y": 120.0
+    },
+    "10": {
+      "x": 24.0,
+      "y": 560.0
+    },
+    "11": {
+      "x": 304.0,
+      "y": 560.0
+    },
+    "12": {
+      "x": 584.0,
+      "y": 560.0
+    },
+    "13": {
+      "x": 864.0,
+      "y": 560.0
+    },
+    "14": {
+      "x": 24.0,
+      "y": 780.0
+    },
+    "15": {
+      "x": 304.0,
+      "y": 780.0
+    },
+    "2": {
+      "x": 584.0,
+      "y": 780.0
+    },
+    "3": {
+      "x": 304.0,
+      "y": 120.0
+    },
+    "4": {
+      "x": 584.0,
+      "y": 120.0
+    },
+    "5": {
+      "x": 864.0,
+      "y": 120.0
+    },
+    "6": {
+      "x": 24.0,
+      "y": 340.0
+    },
+    "7": {
+      "x": 304.0,
+      "y": 340.0
+    },
+    "8": {
+      "x": 584.0,
+      "y": 340.0
+    },
+    "9": {
+      "x": 864.0,
+      "y": 340.0
+    }
+  },
   "product": {
-    "name": "Bin Chicken",
+    "formats": [
+      "app",
+      "vst3"
+    ],
     "manufacturer": "Koalatee Audio",
-    "uniqueId": "BnCk",
-    "formats": ["app", "vst3"]
+    "name": "Bin Chicken",
+    "uniqueId": "BnCk"
   },
   "ui": {
-    "width": 420,
+    "elements": [
+      {
+        "asset": "background.png",
+        "bounds": [
+          0.0,
+          422.0,
+          208.0,
+          198.0
+        ],
+        "id": "background",
+        "parameter": "",
+        "style": 0,
+        "text": "",
+        "type": "image"
+      },
+      {
+        "bounds": [
+          20.0,
+          16.0,
+          380.0,
+          36.0
+        ],
+        "id": "wordmark",
+        "parameter": "",
+        "style": 1,
+        "text": "BIN CHICKEN",
+        "type": "label"
+      },
+      {
+        "bounds": [
+          20.0,
+          52.0,
+          380.0,
+          20.0
+        ],
+        "id": "subtitle",
+        "parameter": "",
+        "style": 2,
+        "text": "BLACK METAL DISTORTION",
+        "type": "label"
+      },
+      {
+        "bounds": [
+          30.0,
+          84.0,
+          100.0,
+          100.0
+        ],
+        "id": "drive",
+        "parameter": "drive",
+        "style": 0,
+        "text": "DRIVE",
+        "type": "knob"
+      },
+      {
+        "bounds": [
+          160.0,
+          84.0,
+          100.0,
+          100.0
+        ],
+        "id": "bias",
+        "parameter": "bias",
+        "style": 0,
+        "text": "BIAS",
+        "type": "knob"
+      },
+      {
+        "bounds": [
+          290.0,
+          84.0,
+          100.0,
+          100.0
+        ],
+        "id": "low",
+        "parameter": "low",
+        "style": 0,
+        "text": "LOW",
+        "type": "knob"
+      },
+      {
+        "bounds": [
+          30.0,
+          196.0,
+          100.0,
+          100.0
+        ],
+        "id": "high",
+        "parameter": "high",
+        "style": 0,
+        "text": "HIGH",
+        "type": "knob"
+      },
+      {
+        "bounds": [
+          160.0,
+          196.0,
+          100.0,
+          100.0
+        ],
+        "id": "presence",
+        "parameter": "presence",
+        "style": 0,
+        "text": "PRESENCE",
+        "type": "knob"
+      },
+      {
+        "bounds": [
+          290.0,
+          196.0,
+          100.0,
+          100.0
+        ],
+        "id": "level",
+        "parameter": "level",
+        "style": 0,
+        "text": "LEVEL",
+        "type": "knob"
+      },
+      {
+        "bounds": [
+          90.0,
+          308.0,
+          100.0,
+          100.0
+        ],
+        "id": "mix",
+        "parameter": "mix",
+        "style": 0,
+        "text": "MIX",
+        "type": "knob"
+      },
+      {
+        "bounds": [
+          230.0,
+          308.0,
+          100.0,
+          100.0
+        ],
+        "id": "fat",
+        "parameter": "fat",
+        "style": 0,
+        "text": "FAT",
+        "type": "knob"
+      },
+      {
+        "bounds": [
+          190.0,
+          420.0,
+          40.0,
+          40.0
+        ],
+        "id": "led",
+        "parameter": "",
+        "style": 0,
+        "text": "",
+        "type": "led"
+      },
+      {
+        "bounds": [
+          160.0,
+          466.0,
+          100.0,
+          100.0
+        ],
+        "id": "footswitch",
+        "parameter": "",
+        "style": 0,
+        "text": "",
+        "type": "footswitch"
+      },
+      {
+        "bounds": [
+          20.0,
+          594.0,
+          380.0,
+          20.0
+        ],
+        "id": "manufacturer",
+        "parameter": "",
+        "style": 2,
+        "text": "KOALATEE AUDIO",
+        "type": "label"
+      }
+    ],
     "height": 620,
     "theme": {
-      "mode": "dark",
+      "colors": {
+        "accent": "#3460A0",
+        "background": "#121418",
+        "danger": "#BA4242",
+        "dimText": "#B2BAC6",
+        "header": "#1A1D23",
+        "panel": "#262930",
+        "panelBorder": "#3C404A",
+        "text": "#ECEEF2"
+      },
       "fontBody": "Roboto-Regular",
-      "fontDisplay": "SpaceGrotesk-Medium"
+      "fontDisplay": "space-grotesk-medium",
+      "mode": "light",
+      "textSizes": {
+        "large": 20.0,
+        "normal": 16.0,
+        "small": 14.0,
+        "title": 26.0
+      }
     },
-    "elements": [
-      { "id": "wordmark", "type": "label", "bounds": [20, 16, 380, 36], "parameter": "", "text": "BIN CHICKEN", "style": 1 },
-      { "id": "subtitle", "type": "label", "bounds": [20, 52, 380, 20], "parameter": "", "text": "BLACK METAL DISTORTION", "style": 2 },
-      { "id": "drive", "type": "knob", "bounds": [30, 84, 100, 100], "parameter": "drive", "text": "DRIVE", "style": 0 },
-      { "id": "bias", "type": "knob", "bounds": [160, 84, 100, 100], "parameter": "bias", "text": "BIAS", "style": 0 },
-      { "id": "low", "type": "knob", "bounds": [290, 84, 100, 100], "parameter": "low", "text": "LOW", "style": 0 },
-      { "id": "high", "type": "knob", "bounds": [30, 196, 100, 100], "parameter": "high", "text": "HIGH", "style": 0 },
-      { "id": "presence", "type": "knob", "bounds": [160, 196, 100, 100], "parameter": "presence", "text": "PRESENCE", "style": 0 },
-      { "id": "level", "type": "knob", "bounds": [290, 196, 100, 100], "parameter": "level", "text": "LEVEL", "style": 0 },
-      { "id": "mix", "type": "knob", "bounds": [90, 308, 100, 100], "parameter": "mix", "text": "MIX", "style": 0 },
-      { "id": "fat", "type": "knob", "bounds": [230, 308, 100, 100], "parameter": "fat", "text": "FAT", "style": 0 },
-      { "id": "led", "type": "led", "bounds": [190, 420, 40, 40], "parameter": "", "text": "", "style": 0 },
-      { "id": "footswitch", "type": "footswitch", "bounds": [160, 466, 100, 100], "parameter": "", "text": "", "style": 0 },
-      { "id": "manufacturer", "type": "label", "bounds": [20, 594, 380, 20], "parameter": "", "text": "KOALATEE AUDIO", "style": 2 }
-    ]
-  }
+    "width": 420
+  },
+  "version": 4
 }

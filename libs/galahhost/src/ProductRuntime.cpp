@@ -61,10 +61,14 @@ bool ProductRuntime::Load(const std::string& json, std::string& error)
 
   mParameterIds.clear();
 
+  // Host order: registered exposed parameters first (output-only meter levels
+  // are display-only and have no host index), then macros.
   for (const ExposedParameter& parameter : mDocument.Product().parameters)
-    mParameterIds.push_back(parameter.id);
+  {
+    if (!HasFlag(parameter.flags, ParameterFlags::Output))
+      mParameterIds.push_back(parameter.id);
+  }
 
-  // Host order: exposed parameters first, then macros.
   for (const Macro& macro : mDocument.Product().macros)
     mParameterIds.push_back(macro.id);
 
@@ -105,9 +109,18 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
   const bool valid = ValidateDocument(mDocument, compiled.graph.get(), error);
 
   mStoreIndices.clear();
+  mHostStoreIndices.clear();
 
+  // Every exposed parameter keeps a store index (the UI can bind a meter to an
+  // output one); only non-output entries get a host index.
   for (const ExposedParameter& parameter : mDocument.Product().parameters)
-    mStoreIndices.push_back(ParameterIndex(*compiled.graph, parameter.path));
+  {
+    const int storeIndex = ParameterIndex(*compiled.graph, parameter.path);
+    mStoreIndices.push_back(storeIndex);
+
+    if (!HasFlag(parameter.flags, ParameterFlags::Output))
+      mHostStoreIndices.push_back(storeIndex);
+  }
 
   mRebuildRequested.store(false, std::memory_order_release);
   mHandoff.Publish(std::move(compiled.graph));
@@ -170,9 +183,11 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
 
 int ProductRuntime::StoreIndex(const std::string& exposedId) const
 {
-  for (std::size_t index = 0; index < mParameterIds.size(); ++index)
+  const std::vector<ExposedParameter>& parameters = mDocument.Product().parameters;
+
+  for (std::size_t index = 0; index < parameters.size() && index < mStoreIndices.size(); ++index)
   {
-    if (mParameterIds[index] == exposedId && index < mStoreIndices.size())
+    if (parameters[index].id == exposedId)
       return mStoreIndices[index];
   }
 
@@ -186,11 +201,11 @@ void ProductRuntime::SetParameter(int hostIndex, double value)
   if (graph == nullptr || hostIndex < 0)
     return;
 
-  const int exposedCount = static_cast<int>(mStoreIndices.size());
+  const int exposedCount = static_cast<int>(mHostStoreIndices.size());
 
   if (hostIndex < exposedCount)
   {
-    const int storeIndex = mStoreIndices[static_cast<std::size_t>(hostIndex)];
+    const int storeIndex = mHostStoreIndices[static_cast<std::size_t>(hostIndex)];
 
     if (storeIndex < 0)
       return;

@@ -156,7 +156,7 @@
 
                                                    },
                                     "state":  {
-                                                  "model":  "examples/SimpleAmp/resources/wavenet.nam"
+                                                  "model":  "examples/assets/wavenet.nam"
                                               }
                                 },
                                 {
@@ -166,7 +166,7 @@
 
                                                    },
                                     "state":  {
-                                                  "ir":  "examples/SimpleAmp/resources/cab.wav"
+                                                  "ir":  "examples/assets/cab.wav"
                                               }
                                 }
                             ],

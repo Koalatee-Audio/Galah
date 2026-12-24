@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@
 
 #include "galahiplug/Theme.h"
 
+#include "galahhost/ProductEditor.h"
 #include "galahhost/ProductRuntime.h"
 
 namespace galah::host
@@ -64,6 +66,10 @@ protected:
   /** Adds the product's editor: theme, fonts and the controls the document
    *  does not describe. */
   virtual void AttachEditor(::iplug::igraphics::IGraphics& graphics) = 0;
+
+  /** Loads the embedded fonts and images and attaches the document's UI,
+   *  keeping the meters for OnIdle. A product calls it from AttachEditor. */
+  void AttachDocumentUi(::iplug::igraphics::IGraphics& graphics);
 #endif
 
 private:
@@ -89,6 +95,12 @@ private:
 #endif
 
   ProductRuntime mRuntime;
+  // Embedded UI assets: bitmaps by asset name, and the meters fed from the
+  // graph store in OnIdle. mAssetsGraphics remembers which editor loaded them.
+  std::map<std::string, ::iplug::igraphics::IBitmap> mBitmaps;
+  ::iplug::igraphics::IGraphics* mAssetsGraphics = nullptr;
+  std::vector<ProductMeter> mMeters;
+  void UpdateMeters();
   // Owned font names: Theme keeps pointers and the document supplies strings.
   std::string mBodyFont;
   std::string mDisplayFont;

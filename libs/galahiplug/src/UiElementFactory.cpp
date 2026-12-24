@@ -1,0 +1,245 @@
+#include "galahiplug/UiElementFactory.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "IControls.h"
+
+#include "galahiplug/ChoiceControls.h"
+#include "galahiplug/DialKnobControl.h"
+#include "galahiplug/GainMeterControl.h"
+#include "galahiplug/PedalControls.h"
+#include "galahiplug/SliderControl.h"
+
+namespace galah::iplug
+{
+namespace
+{
+using namespace ::iplug::igraphics;
+
+/** Draws one bitmap with the element's fit style. */
+class UiImageControl final : public IControl
+{
+public:
+  UiImageControl(const IRECT& bounds, const IBitmap& bitmap, int style)
+  : IControl(bounds)
+  , mBitmap(bitmap)
+  , mStyle(style)
+  {
+    mIgnoreMouse = true;
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    if (!mBitmap.IsValid() || mRECT.W() <= 0.f || mRECT.H() <= 0.f)
+      return;
+
+    const float bitmapWidth = static_cast<float>(std::max(1, mBitmap.W()));
+    const float bitmapHeight = static_cast<float>(std::max(1, mBitmap.H()));
+
+    switch (mStyle)
+    {
+      // 0 = Fit: contain, preserving the aspect ratio (the default).
+      case 0:
+      {
+        const float scale = std::min(mRECT.W() / bitmapWidth, mRECT.H() / bitmapHeight);
+        g.DrawFittedBitmap(mBitmap,
+                           mRECT.GetCentredInside(bitmapWidth * scale, bitmapHeight * scale));
+        break;
+      }
+      // 1 = Stretch: fill the bounds, ignoring the aspect ratio.
+      case 1:
+        g.DrawFittedBitmap(mBitmap, mRECT);
+        break;
+      // 2 = Fill: cover the bounds, preserving the aspect ratio and cropping.
+      case 2:
+      {
+        const float scale = std::max(mRECT.W() / bitmapWidth, mRECT.H() / bitmapHeight);
+        const IRECT target(mRECT.MW() - bitmapWidth * scale * 0.5f,
+                           mRECT.MH() - bitmapHeight * scale * 0.5f,
+                           mRECT.MW() + bitmapWidth * scale * 0.5f,
+                           mRECT.MH() + bitmapHeight * scale * 0.5f);
+        if (!g.CheckLayer(mLayer))
+        {
+          g.StartLayer(this, mRECT);
+          g.DrawFittedBitmap(mBitmap, target);
+          mLayer = g.EndLayer();
+        }
+        g.DrawLayer(mLayer);
+        break;
+      }
+      // 3 = Tile at the bitmap's own size.
+      case 3:
+      {
+        if (!g.CheckLayer(mLayer))
+        {
+          g.StartLayer(this, mRECT);
+          for (float y = mRECT.T; y < mRECT.B; y += bitmapHeight)
+          {
+            for (float x = mRECT.L; x < mRECT.R; x += bitmapWidth)
+              g.DrawFittedBitmap(mBitmap, IRECT(x, y, x + bitmapWidth, y + bitmapHeight));
+          }
+          mLayer = g.EndLayer();
+        }
+        g.DrawLayer(mLayer);
+        break;
+      }
+      default: break;
+    }
+  }
+
+private:
+  IBitmap mBitmap;
+  int mStyle = 0;
+  ILayerPtr mLayer;
+};
+
+/** Filled or recessed panel background. */
+class UiPanelControl final : public IControl
+{
+public:
+  UiPanelControl(const IRECT& bounds, const Theme& theme, bool recessed)
+  : IControl(bounds)
+  , mColor(recessed ? theme.background : theme.panel)
+  , mBorder(theme.panelBorder)
+  , mRecessed(recessed)
+  {
+    mIgnoreMouse = true;
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    g.FillRoundRect(mColor, mRECT, 4.f, &mBlend);
+
+    if (!mRecessed)
+      g.DrawRoundRect(mBorder, mRECT, 4.f, &mBlend, 1.f);
+  }
+
+private:
+  IColor mColor;
+  IColor mBorder;
+  bool mRecessed = false;
+};
+} // namespace
+
+std::vector<AttachedUiElement> AttachUiElements(
+  IGraphics& graphics, const UiSpec& spec, const Theme& theme, const UiBinding& binding,
+  const std::function<IRECT(const UiElement&)>& mapBounds, float scale)
+{
+  std::vector<AttachedUiElement> attached;
+  const auto attach = [&graphics, &attached](const UiElement& element, IControl* control)
+  {
+    if (control == nullptr)
+      return;
+
+    graphics.AttachControl(control);
+    attached.push_back({&element, control});
+  };
+
+  const auto parameter = [&binding](const std::string& id)
+  { return binding.parameterIndex ? binding.parameterIndex(id) : -1; };
+
+  const auto labels = [&binding](const UiElement& element)
+  {
+    return binding.labels ? binding.labels(element) : std::vector<std::string>{};
+  };
+
+  const auto size = [scale](float value) { return value * scale; };
+
+  for (const UiElement& element : spec.elements)
+  {
+    const IRECT bounds = mapBounds(element);
+
+    switch (element.type)
+    {
+      case UiElementType::Knob:
+      {
+        const int index = parameter(element.parameter);
+
+        if (index >= 0)
+          attach(element,
+                 new DialKnobControl(bounds, index, theme, element.text.c_str()));
+        break;
+      }
+      case UiElementType::Slider:
+      {
+        const int index = parameter(element.parameter);
+
+        if (index >= 0)
+          attach(element, new SliderControl(bounds, index, element.text.c_str(), theme));
+        break;
+      }
+      case UiElementType::Toggle:
+      {
+        const int index = parameter(element.parameter);
+
+        if (index >= 0)
+          attach(element, new ToggleSwitchControl(bounds, index, theme, labels(element)));
+        break;
+      }
+      case UiElementType::Tab:
+      {
+        const int index = parameter(element.parameter);
+
+        if (index >= 0)
+          attach(element, new ChoiceStripControl(
+                            bounds, index,
+                            IText(size(theme.textSmall), EAlign::Center, theme.text)
+                              .WithFont(theme.fontBody),
+                            theme, labels(element)));
+        break;
+      }
+      case UiElementType::Meter:
+      {
+        const IVStyle style =
+          DEFAULT_STYLE.WithShowValue(false).WithLabelText(
+            IText(size(theme.textSmall), EAlign::Center, theme.dimText).WithFont(theme.fontBody));
+        attach(element, new GainMeterControl(bounds, element.text.c_str(), style, theme));
+        break;
+      }
+      case UiElementType::Label:
+      {
+        IText text;
+
+        if (element.style == 1)
+          text = IText(size(theme.textTitle), EAlign::Center, theme.text)
+                   .WithFont(theme.fontDisplay);
+        else if (element.style == 2)
+          text = IText(size(theme.textSmall), EAlign::Center, theme.dimText)
+                   .WithFont(theme.fontBody);
+        else
+          text = IText(size(theme.textNormal), EAlign::Center, theme.text)
+                   .WithFont(theme.fontBody);
+
+        attach(element, new ITextControl(bounds, element.text.c_str(), text));
+        break;
+      }
+      case UiElementType::Panel:
+        attach(element, new UiPanelControl(bounds, theme, element.style == 1));
+        break;
+      case UiElementType::Footswitch:
+        if (binding.bypassParameter >= 0)
+          attach(element, new FootswitchControl(bounds, binding.bypassParameter, theme));
+        break;
+      case UiElementType::Led:
+        if (binding.bypassParameter >= 0)
+          attach(element,
+                 new LedControl(bounds, binding.bypassParameter, theme, /*invert*/ true));
+        break;
+      case UiElementType::Image:
+      {
+        const IBitmap bitmap = binding.bitmap ? binding.bitmap(element.asset) : IBitmap();
+
+        if (bitmap.IsValid())
+          attach(element, new UiImageControl(bounds, bitmap, element.style));
+        break;
+      }
+      default:
+        // No control yet: the element stays in the document for later.
+        break;
+    }
+  }
+
+  return attached;
+}
+} // namespace galah::iplug

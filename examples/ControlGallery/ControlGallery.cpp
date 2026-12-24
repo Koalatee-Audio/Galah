@@ -18,9 +18,12 @@
 #include "galah/SvfProcessor.h"
 
 #include "galahiplug/ChoiceControls.h"
+#include "galahiplug/ColorSwatchControl.h"
 #include "galahiplug/GraphCanvasControl.h"
 #include "galahiplug/InfoModal.h"
+#include "galahiplug/MenuFieldControl.h"
 #include "galahiplug/PedalControls.h"
+#include "galahiplug/ThemeModal.h"
 #include "galahiplug/WindowChrome.h"
 
 namespace
@@ -718,6 +721,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   mModal = nullptr;
   mConfirm = nullptr;
   mInfo = nullptr;
+  mThemeModal = nullptr;
   mMeter = nullptr;
 
   const galah::iplug::Theme& theme = mTheme;
@@ -883,6 +887,39 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       pCaption->SetDirty(false);
     };
     pViewport->AddChild(pEntry, entryRect);
+  }
+
+  // Menu field.
+  {
+    const IRECT area = nextRow(
+      110.f, "galah::iplug::MenuFieldControl",
+      "(bounds, text, theme); SetItems(items); SetValue(value); SetEmptyLabel(text); "
+      "OnChange(value). A themed field that picks one fixed option through iPlug's popup "
+      "menu, so a document cannot be given an id that does not exist.");
+    const IRECT fieldRect(area.L, area.T, std::min(area.L + 240.f, area.R), area.T + 26.f);
+    auto* pMenu = new galah::iplug::MenuFieldControl(
+      fieldRect,
+      IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody), theme);
+    pMenu->SetItems({"option A", "option B", "option C"});
+    pMenu->SetValue("option B");
+    pViewport->AddChild(pMenu, fieldRect);
+  }
+
+  // Color swatches.
+  {
+    const IRECT area = nextRow(
+      90.f, "galah::iplug::ColorSwatchControl",
+      "(bounds, color); SetColor(color); Color(); OnClick. A color chip that shows its hex "
+      "code, used by color editors to open a picker.");
+    const IColor colors[] = {theme.accent, theme.panel, theme.danger, theme.dimText};
+    float x = area.L;
+
+    for (const IColor& color : colors)
+    {
+      const IRECT swatchRect(x, area.T, x + 90.f, area.T + 26.f);
+      pViewport->AddChild(new galah::iplug::ColorSwatchControl(swatchRect, color), swatchRect);
+      x += 98.f;
+    }
   }
 
   // Parameter slider.
@@ -1213,19 +1250,25 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   {
     const IRECT area = nextRow(
       160.f, "galah::iplug::ListControl",
-      "(bounds, theme, items); SetFilter(query); SetItems(items); SetSelected(id); "
-      "OnSelect(id). A grouped, vertically scrollable list: flat rows with hover and "
-      "selection highlights, group headers, and the panel as the only chrome. One control "
-      "draws and hit-tests every row.");
+      "(bounds, theme, items, iconFont = nullptr); SetFilter(query); SetItems(items); "
+      "SetSelected(id); OnSelect(id). A grouped, vertically scrollable list: flat rows with "
+      "hover and selection highlights, optional icon glyphs, group headers, and the panel as "
+      "the only chrome. One control draws and hit-tests every row.");
     std::vector<galah::iplug::ListItem> items = {
-      {"gain", "gain", "Utility"},     {"gain_db", "gain_db", "Utility"},
-      {"delay", "delay", "Utility"},   {"delay_ms", "delay_ms", "Utility"},
-      {"svf", "svf", "Filters"},       {"mixer2", "mixer2", "Routing"},
-      {"mixer4", "mixer4", "Routing"}, {"downmix", "downmix", "Routing"},
-      {"upmix", "upmix", "Routing"},   {"nam_model", "nam_model", "Models"},
-      {"ir", "ir", "Models"},
+      {"gain", "gain", "Utility", false, galah::iplug::kIconRiEqualizerLine},
+      {"gain_db", "gain_db", "Utility", false, galah::iplug::kIconRiEqualizerLine},
+      {"delay", "delay", "Utility", false, galah::iplug::kIconRiTimerLine},
+      {"delay_ms", "delay_ms", "Utility", false, galah::iplug::kIconRiTimerLine},
+      {"svf", "svf", "Filters", false, galah::iplug::kIconRiFilter3Line},
+      {"mixer2", "mixer2", "Routing", false, galah::iplug::kIconRiMergeCellsHorizontal},
+      {"mixer4", "mixer4", "Routing", false, galah::iplug::kIconRiMergeCellsHorizontal},
+      {"downmix", "downmix", "Routing", false, galah::iplug::kIconRiContractLeftLine},
+      {"upmix", "upmix", "Routing", false, galah::iplug::kIconRiExpandLeftLine},
+      {"nam_model", "nam_model", "Models", false, galah::iplug::kIconRiCpuLine},
+      {"ir", "ir", "Models", false, galah::iplug::kIconRiSoundModuleLine},
     };
-    auto* pList = new galah::iplug::ListControl(area, theme, std::move(items));
+    auto* pList = new galah::iplug::ListControl(area, theme, std::move(items),
+                                               galah::iplug::kRemixIconFont);
     pList->SetSelected("gain");
     pViewport->AddChild(pList, area);
   }
@@ -1324,6 +1367,31 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       buttonRect);
   }
 
+  // Theme editor modal.
+  {
+    const IRECT area = nextRow(
+      110.f, "galah::iplug::ThemeModal",
+      "(bounds, panelBounds, theme, UiTheme& target, fontFamilies, onChange). Edits a product "
+      "document's theme - mode, fonts, type scale and the eight palette colors through "
+      "IGraphics::PromptForColor - and reports each change by key.");
+    const IRECT buttonRect = area.GetFromTop(30.f).GetFromLeft(std::min(160.f, area.W()));
+    pViewport->AddChild(
+      new galah::iplug::ActionButtonControl(
+        buttonRect,
+        [this](IControl*)
+        {
+          if (!mThemeTarget.palette)
+            mThemeTarget.palette = galah::iplug::UiPalette{};
+          if (!mThemeTarget.sizes)
+            mThemeTarget.sizes = galah::iplug::UiTypeScale{};
+          mThemeModal->SyncFromTarget();
+          mModalStack.Open(mThemeModal);
+        },
+        "open theme", theme, theme.panel,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
+      buttonRect);
+  }
+
   // Graph canvas over the demo document.
   {
     const IRECT area = nextRow(
@@ -1353,6 +1421,15 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   pGraphics->AttachControl(mInfo);
   mInfo->SetModalStack(&mModalStack);
   mInfo->Hide(true);
+
+  const IRECT themePanelBounds(bounds.MW() - 340.f, bounds.MH() - 200.f, bounds.MW() + 340.f,
+                                bounds.MH() + 200.f);
+  mThemeModal = new galah::iplug::ThemeModal(
+    bounds, themePanelBounds, theme, mThemeTarget,
+    {"IBMPlexSans", "SpaceGrotesk", "Roboto-Regular"}, [](const std::string&) {});
+  pGraphics->AttachControl(mThemeModal);
+  mThemeModal->SetModalStack(&mModalStack);
+  mThemeModal->Hide(true);
 
   // The row list knows its height only once every row is built.
   pViewport->SetContentHeight(y);

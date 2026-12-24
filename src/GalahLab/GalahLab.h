@@ -1,7 +1,10 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,8 +21,12 @@
 namespace galah::iplug
 {
 class ConfirmModal;
+class GainMeterControl;
 class GraphCanvasControl;
 class InfoModal;
+class ListControl;
+class ThemeModal;
+class UiLayoutControl;
 }
 
 const int kNumPresets = 1;
@@ -110,21 +117,74 @@ private:
   void SyncRequiresPrepareToDocument();
   galah::ExposedParameter* FindExposed(const std::string& id);
   galah::iplug::UiElement* FindUiElement(const std::string& id);
+  /** Writes an element's bounds into the document and schedules the redraw. */
+  void ApplyUiBounds(const std::string& id, const ::iplug::igraphics::IRECT& bounds);
+  /** Swaps the selected UI element with its neighbour (delta -1 or +1), which
+   *  changes the draw order. */
+  void MoveSelectedUiElement(int delta);
+  /** Rebuilds the preview theme from the document's ui theme. */
+  void RefreshPreviewTheme();
+  /** Font files next to the document (resources/fonts), family/path pairs. */
+  std::vector<std::pair<std::string, std::string>> AvailableFonts() const;
+  /** Image files in the document's resources folder, by asset name. */
+  std::vector<std::string> AvailableImages() const;
+  /** Saves the element list scroll offset and defers a product re-layout. */
+  void RequestProductLayout();
+  /** A theme field changed in the theme editor: record it and refresh. */
+  void OnThemeChanged(const std::string& key);
+  /** Seeds the editable theme overrides from the preview and opens the theme
+   *  editor. */
+  void OpenThemeEditor();
   void ExposeParameter(const std::string& path);
   void RemoveSelectedExposed();
   void MoveSelectedExposed(int delta);
   /** Opens the info modal for a node type. */
   void ShowNodeInfo(const std::string& typeId);
 
+  // Undo/redo: full snapshots of the document and the editor selection, with
+  // separate histories for the graph canvas and the product editor.
+  struct DocumentSnapshot
+  {
+    galah::iplug::GraphDocument document;
+    std::string selectedExposed;
+    std::string selectedUiElement;
+  };
+
+  struct DocumentHistory
+  {
+    std::vector<DocumentSnapshot> undo;
+    std::vector<DocumentSnapshot> redo;
+    // Coalescing: repeated pushes with the same key inside a short window are
+    // one entry (a drag, a held arrow key).
+    std::string lastKey;
+    std::chrono::steady_clock::time_point lastTime;
+  };
+
+  DocumentHistory& ActiveHistory() { return mProductMode ? mProductHistory : mGraphHistory; }
+  DocumentSnapshot Capture() const;
+  void Restore(const DocumentSnapshot& snapshot);
+  /** Records the state before a change. key coalesces rapid repeats. */
+  void PushUndo(const std::string& key = {});
+  void Undo();
+  void Redo();
+  void ClearHistories();
+
   galah::iplug::GraphDocument mDocument;
   std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::GraphCanvasControl* mCanvas = nullptr;
+  // Owned by IGraphics; the element list of the active product tab.
+  galah::iplug::ListControl* mUiElementList = nullptr;
+  // Element list scroll offset, kept across the layout rebuilds a selection
+  // triggers so the selected row stays visible.
+  float mUiElementListScroll = 0.f;
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ConfirmModal* mConfirm = nullptr;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::InfoModal* mInfo = nullptr;
+  // Owned by IGraphics; the theme editor opened from the layout editor.
+  galah::iplug::ThemeModal* mThemeModal = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
   // Product editor mode: the body shows exposed parameters instead of the graph.
@@ -132,7 +192,7 @@ private:
   // Deferred re-layout: rebuilding from inside a control's callback would
   // delete that control while it runs.
   bool mProductDirty = false;
-  // Product editor tab: 0 parameters, 1 UI spec, 2 preview.
+  // Product editor tab: 0 parameters, 1 UI elements, 2 layout editor.
   int mProductTab = 0;
   // Exposed parameter being edited, by product id.
   std::string mSelectedExposed;
@@ -145,12 +205,41 @@ private:
   // Owned theme value so the header toggle can switch modes; controls reference
   // this object, which is rebuilt in place.
   galah::iplug::Theme mTheme;
+  // The designed product's theme, built from the document and rendered by the
+  // preview. Its palette mutates in place so open controls follow color edits.
+  galah::iplug::Theme mPreviewTheme;
+  // Owned font names: Theme keeps pointers into these.
+  std::string mPreviewBodyFont;
+  std::string mPreviewDisplayFont;
+  // The opened document's file, for resolving its resources folder.
+  std::filesystem::path mDocumentPath;
+  // A theme edit rebuilds the preview on the next idle; the theme modal is
+  // reopened afterwards so the design flow is not interrupted.
+  bool mReopenThemeModal = false;
+  // Font family names already loaded into the UI, so repeated layouts do not
+  // re-map the font files.
+  std::vector<std::string> mLoadedFonts;
+  // Product images loaded from the document's resources, by asset name.
+  std::map<std::string, ::iplug::igraphics::IBitmap> mBitmaps;
   // The toggle defers its layout rebuild to OnIdle: re-laying out from the
   // button's own action would delete the button mid-callback.
   bool mThemeDirty = false;
   galah::GraphHandoff mHandoff;
   galah::RuntimeGraph* mActiveGraph = nullptr; // Owned by mHandoff.
   std::vector<galah::ParameterInfo> mParameters;
+  // Preview meters fed from the graph store in OnIdle (rebuilt on every layout).
+  struct PreviewMeter
+  {
+    galah::iplug::GainMeterControl* control = nullptr;
+    int left = -1;
+    int right = -1;
+    double lastLeft = -1.0;
+    double lastRight = -1.0;
+  };
+  std::vector<PreviewMeter> mPreviewMeters;
+  void UpdatePreviewMeters();
+  DocumentHistory mGraphHistory;
+  DocumentHistory mProductHistory;
   std::string mStatus;
   std::atomic<bool> mGraphDirty{false};
   std::atomic<double> mSampleRate{0.0};

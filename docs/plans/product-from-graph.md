@@ -1,6 +1,6 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** in progress (P0-P5 done; P6 and P8 partial; P7 open).
+**Status:** in progress (P0-P6 done; P8 partial; P7 open).
 Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
@@ -33,9 +33,9 @@ Exactly one product for now, so the plan is proven end to end before it grows:
 - **Acceptance:** the same document that designs it builds it, and playing
   through the app sounds the same as the lab.
 
-The rest of this plan describes the mechanism that product needs: P0-P5.
-Presets (P7) are out of scope for the demo, and the designer polish (P6) and
-logic blocks (P8) can wait until after it ships.
+The rest of this plan describes the mechanism that product needs: P0-P6.
+Presets (P7) are out of scope for the demo, and logic blocks (P8) can wait
+until after it ships.
 
 ## Goal
 
@@ -276,14 +276,22 @@ product proves it needs the CPU or the topology difference.
 - v1 is form-based: a list of elements, each with a type, bounds, parameter
   binding and optional label/style. Adding, selecting and editing an element
   rebuilds the preview, which is a galahiplug canvas rendering real controls.
+- The two lab views are one builder (2026-12-23): **UI ELEMENTS** creates an
+  element and sets its data binding and limits, the **LAYOUT EDITOR** places it
+  (drag, resize, snap, numeric bounds), sizes the canvas and edits the theme.
+  `style` is a named preset per element type, resolved from the Theme.
+- Element kinds: knob, slider, button (its behavior arrives with the logic
+  blocks), toggle, meter (bound to a meter node's output parameters), label,
+  panel, tab, footswitch, led and image (a bitmap from the product's resources,
+  bound to nothing).
 - The preview runs against the live graph's parameter store, so moving a knob
   in the designed UI sounds immediately - the main reason to design in the lab.
-- Direct manipulation (drag, resize, snap, multi-select) is a later phase on
-  top of the same model.
+- Direct manipulation (drag, resize, snap) is in on top of the same model.
 - Skinning reuses `galahiplug::Theme`: the document's `ui.theme` carries the
-  mode and the font families (palette overrides can follow), so the wrapper
-  builds the Theme and a product adds no per-element colors. Editing the theme
-  in the lab's UI tab is still P6.
+  mode (dark, light or custom), the font families and, in custom mode, the
+  palette and type scale overrides. The preview and the product build the same
+  Theme from it; the lab loads fonts from the document's `resources/fonts`
+  folder and a product loads them from embedded data.
 
 ### Galahhost runtime
 
@@ -538,8 +546,9 @@ product proves it needs the CPU or the topology difference.
     checks the parameter returned and a second save is byte-identical.
     `BinChicken.clap` passes, so the VST3 and CLAP state round-trips are both
     verified. P5 is done.
-- [ ] **P6 - Designer UX.** Direct manipulation in the preview (drag,
-  resize, snap), element list polish, style presets from the Theme.
+- [x] **P6 - Designer UX.** Direct manipulation in the preview (drag,
+  resize, snap), element list polish, style presets from the Theme. **Closed
+  2026-12-24** after manual sign-off.
   - **2026-12-22:** Full WYSIWYG confirmed as the direction, so this phase is
     in scope for the product document, not optional polish.
   - **2026-12-22 (partial):** Layout editing in the preview: `UiLayoutControl`
@@ -549,6 +558,116 @@ product proves it needs the CPU or the topology difference.
     opens a document at startup for scripts and captures. Element list polish
     and theme style presets are still open (the document's theme block landed
     early in P5; editing it in the lab is what remains).
+  - **2026-12-23 (P6 pass, code only - UI not yet verified):**
+    - `UiLayoutControl` snaps to a 4 px grid and to sibling edges/centres with
+      alignment guides (`Alt` suspends snapping), keeps the aspect ratio on
+      Shift-resize and nudges the selection with the arrow keys.
+    - The product tabs are **UI ELEMENTS** (create, bind, limits/defaults) and
+      **LAYOUT EDITOR** (element list, bounds fields, canvas size, theme,
+      tempo). The element list gained type icons, bound-parameter display and
+      a duplicate action; list and canvas selection stay in sync.
+    - One shared element factory (`galahiplug/UiElementFactory.h`) renders the
+      spec for both the lab preview and `galahhost`, so the two cannot drift;
+      slider, meter and image elements render now. `style` is edited as a
+      named per-type preset instead of a bare number.
+    - The theme editor edits mode, font families, the type scale and the eight
+      palette colors through iPlug's color picker; the preview follows the
+      document theme and loads its fonts from the document's resources folder.
+    - Document version 4: custom theme overrides, the image element (`asset`)
+      and the meter's right binding (`parameterRight`); v1-v3 documents load
+      unchanged.
+    - `galah_add_product()` embeds the product's `RESOURCES` as data (fonts
+      under their file stem, images by file name) and the wrapper loads them by
+      name; Bin Chicken no longer loads fonts itself.
+    - A `meter` processor publishes per-channel peak levels through output-only
+      parameters (`ParameterFlags::Output`); the UI reads them from the store.
+    - Undo/redo (100 entries, `Ctrl+Z` / `Ctrl+Shift+Z`, header buttons) with
+      separate histories for the graph canvas and the product editor.
+    - Startup capture hooks: `GALAH_LAB_DOCUMENT` opens a file,
+      `GALAH_LAB_PRODUCT` starts in the product editor, `GALAH_LAB_TAB`
+      selects `parameters`/`ui`/`layout`, `GALAH_LAB_LAYOUT` starts in box
+      mode and `GALAH_LAB_THEME` opens the theme editor.
+  - **2026-12-24 (Roam verification):** all changes built
+    (`GalahLab-app`, `BinChicken-app`, `BinChicken-vst3`, `BinChicken-clap`,
+    `ControlGallery-app`, `galah_tests`), `galah_tests` passes in Release and
+    under ASan (1580 checks), the VST3 validator passes 47/47 and the CLAP
+    state round-trip passes. Driven through the running apps and captured:
+    - Layout: move snaps to the 4 px grid and to sibling edges/centres with
+      guides; `Alt` suspends snapping (X 33/Y 87); arrow nudge 1 px and Shift
+      10 px; resize snaps (W 142/H 140) and Shift keeps the aspect ratio
+      (160/160); list selection highlights the canvas box and updates the
+      bounds fields.
+    - UI ELEMENTS: type icons, bound-parameter labels, duplicate, named style
+      dropdown (Body/Display/Caption), and `Ctrl+Z` plus the header undo/redo
+      buttons across duplicate and style edits.
+    - Theme editor: the color picker (Windows choose-color dialog) changed
+      Background to `#80FFFF` and switched the mode to custom; the preview
+      follows live behind the modal; mode light and Body font changes rebuild
+      the preview with the modal kept open; the Small size entry edits the
+      type scale; fonts come from the document's `resources/fonts` folder.
+    - Documents: the preview follows the document theme (light document
+      renders light); an image element renders from `resources/<asset>` and
+      from embedded `RESOURCES` data inside the real Bin Chicken app (tested
+      with a temporary `logo.png`, then reverted); a meter element renders in
+      the preview.
+    - Undo/redo: drag undo restores the previous bounds and redo re-applies
+      them; the graph editor has its own stack (add node, undo, redo).
+    - Control Gallery: the new `MenuFieldControl`, `ColorSwatchControl`,
+      `ThemeModal` rows render with their descriptions.
+    - Still for manual acceptance: real audio through the meter node (the lab
+      capture ran in silence), and the rest of interactive feel as the user
+      tests the designer.
+  - **2026-12-24 (designer pass 2):**
+    - `ListControl` gained `ScrollOffset()`/`SetScrollOffset()`; GalahLab
+      remembers the element list scroll offset across the layout rebuilds a
+      selection triggers, so selecting a row keeps it visible (both UI
+      ELEMENTS and LAYOUT EDITOR).
+    - The layout editor's element list takes the remaining sidebar height above
+      its fixed rows instead of a fixed 140 px, so it scales with the window.
+    - New elements default to 100x100 centered (with a small stagger) instead
+      of zero size: a zero-size element could neither render in the preview nor
+      be grabbed in box mode. `UiLayoutControl` also draws and hit-tests
+      existing zero-size elements as a 10x10 box so they can be resized back
+      into existence.
+    - `AvailableImages()` scans the document's `resources` folder recursively,
+      matches extensions case-insensitively and lists `.png .jpg .jpeg` - the
+      bitmap formats iPlug2's NanoVG `LoadBitmap` supports
+      (`IGraphicsNanoVG::BitmapExtSupported`). The UI ELEMENTS tab shows the
+      Asset as a picker of those files (and keeps the current value if
+      missing). Multiple image elements with distinct assets render through the
+      same shared factory in the lab and the product; the element list shows
+      the asset when nothing is bound.
+    - `DialKnobControl` now passes a Theme-derived `IVStyle` (label `dimText`,
+      value `text`, `fontBody`) to `IVKnobControl` instead of iPlug's default
+      black label/value text.
+    - The save dialog starts from the document's current file name and
+      directory instead of `graph.galahlab.json`; the open dialog starts in the
+      document's directory.
+    - The optional example copy is now a build-time-checked CMake script
+      (`src/GalahLab/copy-example.cmake`): removing `examples/GalahLab` no
+      longer breaks `GalahLab-app` or `run-galahlab.bat`, even without
+      reconfiguring.
+    - Verified in the running apps (Roam): the background image renders once
+      sized (and behind controls when first in the list), image elements move
+      and resize in box mode, the Asset picker lists every image including an
+      uppercase extension, a fresh Add creates a visible 100x100 control, the
+      list keeps its scroll offset on selection, the save dialog suggests the
+      open document's file, and `GalahLab-app` builds twice with
+      `examples/GalahLab` renamed away.
+  - **2026-12-24 (designer pass 3):**
+    - Picking an image asset defaults the element's size to the bitmap's
+      natural pixel size (through `IGraphics::LoadBitmap`), scaled down
+      proportionally to fit the design canvas when it is larger than the
+      canvas. Verified: `big.png` 1000x500 -> 420x210, `background.png`
+      618x620 -> 420x421, `logo.png` 120x60 -> 120x60.
+    - The LAYOUT EDITOR has UP/DOWN buttons for the selected element (shared
+      `MoveSelectedUiElement` with the UI ELEMENTS tab), so draw order can be
+      changed from either place; disabled at the list ends. Verified with two
+      overlapping images: moving `blue` below `red` puts blue on top.
+    - Changing an element's Type now rebuilds the form, so the image Asset row
+      and the meter Right row appear immediately.
+    - `examples/GalahLab` was confirmed removable: the user removed the echo
+      example and the build still passes.
 - [ ] **P7 - Presets and migration.** Default preset, preset browser, and a
   documented state version/migration path (including a DBLR v3 adapter when
   the product adopts this).
@@ -619,12 +738,12 @@ None right now.
 - **Host automation:** the exposed entry's range, default and unit come from
   the document and its skew becomes the host parameter's shape; macros appear
   to the host as one parameter with their targets hidden.
-- **Assets:** the product's `resources/` folder is a development input only:
-  the lab loads the files from disk. A bundled product embeds them - on
-  Windows `resources/main.rc` compiles fonts and images into the binary
-  (iPlug's `RESOURCES` mechanism is a no-op there), on macOS they land inside
-  the bundle's Resources folder - so nothing is deployed loose next to the
-  binary. The UI spec references them by file name.
+- **Assets:** the product's `resources/` folder is a development input: the lab
+  loads the files from disk next to the document. `galah_add_product()` embeds
+  every file listed in `RESOURCES` as data in the binary - fonts under their
+  file stem, images under their file name - and the wrapper loads them by name,
+  so nothing is deployed loose next to the binary and the resource compiler is
+  not involved. (2026-12-23: this replaced the earlier `main.rc` font embedding.)
 - **Manifest:** none. The product document carries the ids, version, formats
   and asset references, and `galah_add_product()` validates the metadata at
   configure time.

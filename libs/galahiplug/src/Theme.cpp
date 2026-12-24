@@ -1,5 +1,7 @@
 #include "galahiplug/Theme.h"
 
+#include "galahiplug/UiSpec.h"
+
 namespace galah::iplug
 {
 const Theme& DefaultDarkTheme()
@@ -54,6 +56,40 @@ void SetThemeMode(Theme& theme, Theme::Mode mode)
   theme.dimText = palette.dimText;
   theme.accent = palette.accent;
   theme.danger = palette.danger;
+}
+
+void ApplyUiTheme(Theme& theme, const UiTheme& uiTheme)
+{
+  SetThemeMode(theme, uiTheme.mode == UiTheme::Mode::Light ? Theme::Mode::Light
+                                                           : Theme::Mode::Dark);
+
+  if (uiTheme.mode != UiTheme::Mode::Custom)
+    return;
+
+  const auto toColor = [](const UiColor& color)
+  { return ::iplug::igraphics::IColor(color.a, color.r, color.g, color.b); };
+
+  if (uiTheme.palette)
+  {
+    const UiPalette& palette = *uiTheme.palette;
+    theme.background = toColor(palette.background);
+    theme.panel = toColor(palette.panel);
+    theme.panelBorder = toColor(palette.panelBorder);
+    theme.header = toColor(palette.header);
+    theme.text = toColor(palette.text);
+    theme.dimText = toColor(palette.dimText);
+    theme.accent = toColor(palette.accent);
+    theme.danger = toColor(palette.danger);
+  }
+
+  if (uiTheme.sizes)
+  {
+    const UiTypeScale& sizes = *uiTheme.sizes;
+    theme.textSmall = sizes.textSmall;
+    theme.textNormal = sizes.textNormal;
+    theme.textLarge = sizes.textLarge;
+    theme.textTitle = sizes.textTitle;
+  }
 }
 
 void ThemePopupMenu(::iplug::igraphics::IPopupMenuControl& menu, const Theme& theme)

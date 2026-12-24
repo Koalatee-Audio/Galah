@@ -115,8 +115,7 @@ END
 // Generated from the TEXTINCLUDE 3 resource.
 //
 #include "..\config.h"
-ROBOTO_FN TTF ROBOTO_FN
-SPACEGROTESK_FN TTF SPACEGROTESK_FN
-REMIXICON_FN TTF REMIXICON_FN
+// Fonts and images are embedded as data by galah_add_product(), not through
+// the resource compiler.
 /////////////////////////////////////////////////////////////////////////////
 #endif    // not APSTUDIO_INVOKED

@@ -22,6 +22,12 @@ enum class ParameterFlags : unsigned
   Hidden = 1u << 2,
   /** A change needs a new Prepare(): latency or allocation depends on it. */
   RequiresPrepare = 1u << 3,
+  /**
+   * Written by the processor (a meter's level) and read by the UI. It is not an
+   * automation input, so a product never registers it as a host parameter; the
+   * processor receives write access through SetOutputParameterValues().
+   */
+  Output = 1u << 4,
 };
 
 inline constexpr ParameterFlags operator|(ParameterFlags left, ParameterFlags right)
@@ -126,6 +132,12 @@ public:
 
   /** Start of one node's contiguous range, for ProcessContext. */
   const std::atomic<double>* Data(int offset) const
+  {
+    return mValues ? mValues.get() + offset : nullptr;
+  }
+
+  /** Writable start of one node's range, for parameters flagged Output. */
+  std::atomic<double>* Data(int offset)
   {
     return mValues ? mValues.get() + offset : nullptr;
   }

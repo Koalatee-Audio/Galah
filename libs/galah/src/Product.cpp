@@ -28,6 +28,7 @@ constexpr FlagName kFlagNames[] = {
   {ParameterFlags::Boolean, "boolean"},
   {ParameterFlags::Hidden, "hidden"},
   {ParameterFlags::RequiresPrepare, "requiresPrepare"},
+  {ParameterFlags::Output, "output"},
 };
 
 bool Fail(ProductError& error, std::string message)

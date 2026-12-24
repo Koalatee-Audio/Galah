@@ -227,6 +227,9 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - **2026-12-17:** The Wasm UI briefly needed a shim for `Browser.preloadedImages`
     (iPlug2 never defined it at the old pin). The iPlug2 bump fixed it upstream,
     so the shim was removed.
+  - **2026-12-23:** Removed. The Standard Line products cover the example role
+    now; its NAM/IR data files moved to `examples/assets/` (the Bin Chicken
+    audition document uses them).
   - **2026-12-17:** `galahiplug` does not link iPlug2 yet: iPlug2's targets are
     configured per plugin target by `iplug_add_plugin`, not by a bare library.
     The dependency arrives with the first real controls in G7.
@@ -461,7 +464,11 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     the logic-block primitives (`switch`/`router`, structural switches through
     `NodeDesc::enabled` with graph state v3). P0-P4 are done there; P5's
     state round-trip is verified with the VST3 SDK validator and the CLAP
-    state host, and P6/P7/P8 remain open.
+    state host.
+  - **2026-12-24:** P5 and P6 of `docs/plans/product-from-graph.md` are done:
+    the generic `ProductPlugin`, the versioned state, the descriptor/asset
+    embedding, the shared UI element factory, theme editing, meter output
+    parameters and designer undo/redo. P7 and P8 remain.
   - **2026-12-23:** P5 detour into `galahhost`: `ProductState` (versioned
     graph chunk + host parameter values), `ProductParameters` (host parameter
     registration) and the `ProductPlugin` base that owns the generic plugin

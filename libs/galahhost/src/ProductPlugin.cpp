@@ -1,11 +1,13 @@
 #include "galahhost/ProductPlugin.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <utility>
 
 #include "galah/GraphState.h"
 
+#include "galahhost/ProductAssets.h"
 #include "galahhost/ProductParameters.h"
 #include "galahhost/ProductState.h"
 #include "galahhost/ProductStatus.h"
@@ -53,8 +55,8 @@ void ProductPlugin::ApplyDocumentTheme()
   // Theme keeps font pointers, so the names are owned here and outlive it.
   mBodyFont = theme.fontBody;
   mDisplayFont = theme.fontDisplay;
-  mTheme = theme.mode == iplug::UiTheme::Mode::Light ? iplug::DefaultLightTheme()
-                                                    : iplug::DefaultDarkTheme();
+  mTheme = iplug::DefaultDarkTheme();
+  iplug::ApplyUiTheme(mTheme, theme);
 
   if (!mBodyFont.empty())
     mTheme.fontBody = mBodyFont.c_str();
@@ -63,14 +65,82 @@ void ProductPlugin::ApplyDocumentTheme()
     mTheme.fontDisplay = mDisplayFont.c_str();
 }
 
+#if IPLUG_EDITOR
+void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
+{
+  // Fonts and images are embedded with the document: load them by name once
+  // per editor. A new IGraphics (the window was recreated) reloads them.
+  if (mAssetsGraphics != &graphics)
+  {
+    mBitmaps.clear();
+
+    for (int index = 0; index < assets::kAssetCount; ++index)
+    {
+      const assets::Asset& asset = assets::kAssets[index];
+
+      if (asset.font)
+        graphics.LoadFont(asset.name, const_cast<unsigned char*>(asset.data), asset.size);
+      else
+        mBitmaps[asset.name] = graphics.LoadBitmap(asset.name, asset.data, asset.size);
+    }
+
+    mAssetsGraphics = &graphics;
+  }
+
+  ProductUiBinding binding;
+  binding.parameterIndex = [this](const std::string& id) { return HostIndex(id); };
+  binding.storeIndex = [this](const std::string& id) { return mRuntime.StoreIndex(id); };
+  binding.bitmap = [this](const std::string& name)
+  {
+    const auto it = mBitmaps.find(name);
+    return it != mBitmaps.end() ? it->second : ::iplug::igraphics::IBitmap();
+  };
+  binding.bypassParameter = FootswitchParameter();
+  mMeters = AttachProductUi(graphics, Document(), mTheme, binding);
+}
+
+void ProductPlugin::UpdateMeters()
+{
+  galah::RuntimeGraph* graph = mRuntime.Graph();
+
+  if (graph == nullptr || mMeters.empty())
+    return;
+
+  for (ProductMeter& meter : mMeters)
+  {
+    if (meter.control == nullptr)
+      continue;
+
+    const double left = meter.left >= 0 ? graph->GetParameter(meter.left) : 0.0;
+    const double right = meter.right >= 0 ? graph->GetParameter(meter.right) : left;
+
+    if (std::abs(left - meter.lastLeft) < 1e-4 && std::abs(right - meter.lastRight) < 1e-4)
+      continue;
+
+    meter.lastLeft = left;
+    meter.lastRight = right;
+    meter.control->SetValue(left, 0);
+    meter.control->SetValue(right, 1);
+    meter.control->SetDirty(false);
+  }
+}
+#endif // IPLUG_EDITOR
+
 int ProductPlugin::HostIndex(const std::string& exposedId) const
 {
-  const std::vector<ExposedParameter>& parameters = Document().Product().parameters;
+  const std::vector<ExposedParameter>& exposedParameters = Document().Product().parameters;
+  int hostIndex = 0;
 
-  for (int index = 0; index < static_cast<int>(parameters.size()); ++index)
+  for (const ExposedParameter& parameter : exposedParameters)
   {
-    if (parameters[static_cast<std::size_t>(index)].id == exposedId)
-      return index;
+    // Output-only parameters (meter levels) are not host parameters.
+    if (HasFlag(parameter.flags, ParameterFlags::Output))
+      continue;
+
+    if (parameter.id == exposedId)
+      return hostIndex;
+
+    ++hostIndex;
   }
 
   const std::vector<Macro>& macros = Document().Product().macros;
@@ -78,7 +148,7 @@ int ProductPlugin::HostIndex(const std::string& exposedId) const
   for (int index = 0; index < static_cast<int>(macros.size()); ++index)
   {
     if (macros[static_cast<std::size_t>(index)].id == exposedId)
-      return static_cast<int>(parameters.size()) + index;
+      return hostIndex + index;
   }
 
   return -1;
@@ -236,6 +306,10 @@ void ProductPlugin::OnIdle()
     SetLatency(mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0);
   }
 
+#if IPLUG_EDITOR
+  UpdateMeters();
+#endif
+
 #if defined(APP_API) && IPLUG_EDITOR
   UpdateStatusReadout();
 #endif
@@ -327,8 +401,7 @@ void ProductPlugin::OnRestoreState()
 }
 
 #if defined(APP_API)
-void ProductPlugin::RecordCpuBlock(std::chrono::steady_clock::time_point blockStart)
-{
+void ProductPlugin::RecordCpuBlock(std::chrono::steady_clock::time_point blockStart){
   const std::chrono::steady_clock::time_point blockEnd = std::chrono::steady_clock::now();
 
   // The wall time between block starts is the audio callback period, so the

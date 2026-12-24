@@ -1,5 +1,6 @@
 #include "galahiplug/UiSpec.h"
 
+#include <cstdio>
 #include <cstring>
 #include <set>
 #include <utility>
@@ -24,6 +25,7 @@ constexpr TypeName kTypeNames[] = {
   {UiElementType::Meter, "meter"},         {UiElementType::Label, "label"},
   {UiElementType::Panel, "panel"},         {UiElementType::Tab, "tab"},
   {UiElementType::Footswitch, "footswitch"}, {UiElementType::Led, "led"},
+  {UiElementType::Image, "image"},
 };
 
 bool Fail(std::string& error, std::string message)
@@ -52,8 +54,77 @@ bool ReadString(const nlohmann::json& object, const char* key, std::string& valu
   return true;
 }
 
-bool ReadElement(const nlohmann::json& entry, UiElement& element, std::string& error,
-                 const std::string& context)
+int HexDigit(char c)
+{
+  if (c >= '0' && c <= '9')
+    return c - '0';
+
+  if (c >= 'a' && c <= 'f')
+    return c - 'a' + 10;
+
+  if (c >= 'A' && c <= 'F')
+    return c - 'A' + 10;
+
+  return -1;
+}
+
+/** "#RRGGBB" or "#RRGGBBAA"; alpha is only written when it is not opaque. */
+std::string FormatColor(const UiColor& color)
+{
+  const auto clamp = [](int value) { return value < 0 ? 0 : (value > 255 ? 255 : value); };
+  char text[16];
+
+  if (clamp(color.a) == 255)
+    std::snprintf(text, sizeof(text), "#%02X%02X%02X", clamp(color.r), clamp(color.g),
+                  clamp(color.b));
+  else
+    std::snprintf(text, sizeof(text), "#%02X%02X%02X%02X", clamp(color.r), clamp(color.g),
+                  clamp(color.b), clamp(color.a));
+
+  return text;
+}
+
+bool ParseColor(const std::string& text, UiColor& color)
+{
+  if (text.empty() || text[0] != '#' || (text.size() != 7 && text.size() != 9))
+    return false;
+
+  int values[4] = {0, 0, 0, 255};
+
+  for (std::size_t index = 0; index < (text.size() - 1) / 2; ++index)
+  {
+    const int high = HexDigit(text[1 + index * 2]);
+    const int low = HexDigit(text[2 + index * 2]);
+
+    if (high < 0 || low < 0)
+      return false;
+
+    values[index] = high * 16 + low;
+  }
+
+  color = UiColor{values[0], values[1], values[2], values[3]};
+  return true;
+}
+
+bool ReadColor(const nlohmann::json& object, const char* key, UiColor& color, std::string& error,
+               const std::string& context)
+{
+  const auto it = object.find(key);
+
+  if (it == object.end())
+    return Fail(error, context + ": missing " + key);
+
+  if (!it->is_string())
+    return Fail(error, context + ": " + key + " must be a color string");
+
+  if (!ParseColor(it->get<std::string>(), color))
+    return Fail(error, context + ": " + key + " must be #RRGGBB or #RRGGBBAA");
+
+  return true;
+}
+
+bool ReadElements(const nlohmann::json& entry, UiElement& element, std::string& error,
+                  const std::string& context)
 {
   if (!entry.is_object())
     return Fail(error, context + " must be an object");
@@ -84,6 +155,8 @@ bool ReadElement(const nlohmann::json& entry, UiElement& element, std::string& e
   element.height = (*bounds)[3].get<float>();
 
   if (!ReadString(entry, "parameter", element.parameter, false, error, context) ||
+      !ReadString(entry, "parameterRight", element.parameterRight, false, error, context) ||
+      !ReadString(entry, "asset", element.asset, false, error, context) ||
       !ReadString(entry, "text", element.text, false, error, context))
     return false;
 
@@ -98,6 +171,124 @@ bool ReadElement(const nlohmann::json& entry, UiElement& element, std::string& e
   }
 
   return true;
+}
+
+bool ReadTheme(const nlohmann::json& theme, UiTheme& loaded, std::string& error)
+{
+  if (!theme.is_object())
+    return Fail(error, "ui: theme must be an object");
+
+  const char* const kPaletteKeys[] = {"background", "panel", "panelBorder", "header",
+                                     "text",       "dimText", "accent",     "danger"};
+
+  const auto mode = theme.find("mode");
+
+  if (mode != theme.end())
+  {
+    if (!mode->is_string())
+      return Fail(error, "ui: theme mode must be a string");
+
+    const std::string name = mode->get<std::string>();
+
+    if (name == "dark")
+      loaded.mode = UiTheme::Mode::Dark;
+    else if (name == "light")
+      loaded.mode = UiTheme::Mode::Light;
+    else if (name == "custom")
+      loaded.mode = UiTheme::Mode::Custom;
+    else
+      return Fail(error, "ui: unknown theme mode \"" + name + "\"");
+  }
+
+  if (!ReadString(theme, "fontBody", loaded.fontBody, false, error, "ui theme") ||
+      !ReadString(theme, "fontDisplay", loaded.fontDisplay, false, error, "ui theme"))
+    return false;
+
+  const auto colors = theme.find("colors");
+
+  if (colors != theme.end())
+  {
+    if (!colors->is_object())
+      return Fail(error, "ui theme: colors must be an object");
+
+    UiPalette palette;
+    UiColor* const roles[] = {&palette.background, &palette.panel,    &palette.panelBorder,
+                             &palette.header,     &palette.text,     &palette.dimText,
+                             &palette.accent,     &palette.danger};
+
+    for (int index = 0; index < 8; ++index)
+    {
+      if (!ReadColor(*colors, kPaletteKeys[index], *roles[index], error, "ui theme colors"))
+        return false;
+    }
+
+    loaded.palette = palette;
+  }
+
+  const auto sizes = theme.find("textSizes");
+
+  if (sizes != theme.end())
+  {
+    if (!sizes->is_object())
+      return Fail(error, "ui theme: textSizes must be an object");
+
+    UiTypeScale scale;
+    struct SizeField
+    {
+      const char* key;
+      float* value;
+    };
+
+    const SizeField fields[] = {{"small", &scale.textSmall},
+                                {"normal", &scale.textNormal},
+                                {"large", &scale.textLarge},
+                                {"title", &scale.textTitle}};
+
+    for (const SizeField& field : fields)
+    {
+      const auto it = sizes->find(field.key);
+
+      if (it == sizes->end())
+        return Fail(error, std::string("ui theme: textSizes is missing ") + field.key);
+
+      if (!it->is_number())
+        return Fail(error, std::string("ui theme: text size ") + field.key + " must be a number");
+
+      *field.value = it->get<float>();
+
+      if (!(*field.value > 0.f))
+        return Fail(error, std::string("ui theme: text size ") + field.key +
+                             " must be positive");
+    }
+
+    loaded.sizes = scale;
+  }
+
+  return true;
+}
+
+const char* const* StyleList(UiElementType type, int& count)
+{
+  static const char* const kDefault[] = {"Default"};
+  static const char* const kLabel[] = {"Body", "Display", "Caption"};
+  static const char* const kPanel[] = {"Filled", "Recessed"};
+  static const char* const kImage[] = {"Fit", "Stretch", "Fill", "Tile"};
+
+  switch (type)
+  {
+    case UiElementType::Label:
+      count = 3;
+      return kLabel;
+    case UiElementType::Panel:
+      count = 2;
+      return kPanel;
+    case UiElementType::Image:
+      count = 4;
+      return kImage;
+    default:
+      count = 1;
+      return kDefault;
+  }
 }
 } // namespace
 
@@ -129,29 +320,79 @@ bool UiElementTypeFromName(const char* name, UiElementType& type)
   return false;
 }
 
+int UiStyleCount(UiElementType type)
+{
+  int count = 1;
+  StyleList(type, count);
+  return count;
+}
+
+const char* UiStyleName(UiElementType type, int style)
+{
+  int count = 0;
+  const char* const* names = StyleList(type, count);
+  return style >= 0 && style < count ? names[style] : nullptr;
+}
+
 std::string SaveUiJson(const UiSpec& spec)
 {
   nlohmann::json root;
   root["width"] = spec.width;
   root["height"] = spec.height;
   root["theme"] = {
-    {"mode", spec.theme.mode == UiTheme::Mode::Light ? "light" : "dark"},
+    {"mode", spec.theme.mode == UiTheme::Mode::Light
+               ? "light"
+               : (spec.theme.mode == UiTheme::Mode::Custom ? "custom" : "dark")},
     {"fontBody", spec.theme.fontBody},
     {"fontDisplay", spec.theme.fontDisplay},
   };
+
+  if (spec.theme.palette)
+  {
+    const UiPalette& palette = *spec.theme.palette;
+    root["theme"]["colors"] = {
+      {"background", FormatColor(palette.background)},
+      {"panel", FormatColor(palette.panel)},
+      {"panelBorder", FormatColor(palette.panelBorder)},
+      {"header", FormatColor(palette.header)},
+      {"text", FormatColor(palette.text)},
+      {"dimText", FormatColor(palette.dimText)},
+      {"accent", FormatColor(palette.accent)},
+      {"danger", FormatColor(palette.danger)},
+    };
+  }
+
+  if (spec.theme.sizes)
+  {
+    const UiTypeScale& sizes = *spec.theme.sizes;
+    root["theme"]["textSizes"] = {
+      {"small", sizes.textSmall},
+      {"normal", sizes.textNormal},
+      {"large", sizes.textLarge},
+      {"title", sizes.textTitle},
+    };
+  }
 
   nlohmann::json elements = nlohmann::json::array();
 
   for (const UiElement& element : spec.elements)
   {
-    elements.push_back({
+    nlohmann::json entry = {
       {"id", element.id},
       {"type", UiElementTypeName(element.type)},
       {"bounds", {element.x, element.y, element.width, element.height}},
       {"parameter", element.parameter},
       {"text", element.text},
       {"style", element.style},
-    });
+    };
+
+    if (!element.parameterRight.empty())
+      entry["parameterRight"] = element.parameterRight;
+
+    if (!element.asset.empty())
+      entry["asset"] = element.asset;
+
+    elements.push_back(std::move(entry));
   }
 
   root["elements"] = std::move(elements);
@@ -188,32 +429,8 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
 
   const auto theme = root.find("theme");
 
-  if (theme != root.end())
-  {
-    if (!theme->is_object())
-      return Fail(error, "ui: theme must be an object");
-
-    const auto mode = theme->find("mode");
-
-    if (mode != theme->end())
-    {
-      if (!mode->is_string())
-        return Fail(error, "ui: theme mode must be a string");
-
-      const std::string name = mode->get<std::string>();
-
-      if (name == "dark")
-        loaded.theme.mode = UiTheme::Mode::Dark;
-      else if (name == "light")
-        loaded.theme.mode = UiTheme::Mode::Light;
-      else
-        return Fail(error, "ui: unknown theme mode \"" + name + "\"");
-    }
-
-    if (!ReadString(*theme, "fontBody", loaded.theme.fontBody, false, error, "ui theme") ||
-        !ReadString(*theme, "fontDisplay", loaded.theme.fontDisplay, false, error, "ui theme"))
-      return false;
-  }
+  if (theme != root.end() && !ReadTheme(*theme, loaded.theme, error))
+    return false;
 
   const auto elements = root.find("elements");
 
@@ -229,7 +446,7 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
       UiElement element;
       const std::string context = "ui element " + std::to_string(index++);
 
-      if (!ReadElement(entry, element, error, context))
+      if (!ReadElements(entry, element, error, context))
         return false;
 
       loaded.elements.push_back(std::move(element));
@@ -245,6 +462,9 @@ bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
 {
   const std::size_t before = errors.size();
   const auto add = [&errors](std::string message) { errors.push_back(std::move(message)); };
+
+  if ((spec.width <= 0 || spec.height <= 0) && !spec.elements.empty())
+    add("ui: the canvas size must be positive");
 
   std::set<std::string> ids;
   std::set<std::string> bindable;
@@ -277,6 +497,18 @@ bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
               element.type == UiElementType::Button || element.type == UiElementType::Toggle ||
               element.type == UiElementType::Meter))
       add(context + ": no parameter bound");
+
+    if (!element.parameterRight.empty() &&
+        bindable.find(element.parameterRight) == bindable.end())
+      add(context + ": parameterRight \"" + element.parameterRight +
+          "\" is not an exposed parameter or macro");
+
+    if (UiStyleName(element.type, element.style) == nullptr)
+      add(context + ": unknown style " + std::to_string(element.style) + " for type " +
+          UiElementTypeName(element.type));
+
+    if (element.type == UiElementType::Image && element.asset.empty())
+      add(context + ": image has no asset");
   }
 
   return errors.size() == before;

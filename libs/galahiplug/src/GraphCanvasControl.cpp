@@ -205,6 +205,9 @@ void GraphCanvasControl::RebuildFields()
       field->OnChange = [this, nodeId = node.id, parameterId = desc.id,
                          requiresPrepare](double newValue)
       {
+        if (OnBeforeEdit)
+          OnBeforeEdit("param:" + std::to_string(nodeId) + ":" + parameterId);
+
         mDocument.SetParameter(nodeId, parameterId, newValue);
 
         // Other fields depend on it (port counts, enum sizes): rebuild them on
@@ -945,6 +948,9 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 
   if (hit.wire >= 0)
   {
+    if (OnBeforeEdit)
+      OnBeforeEdit("graph");
+
     if (mDocument.RemoveWire(hit.wire) && OnStructureChanged)
       OnStructureChanged();
 
@@ -955,6 +961,12 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 
   if (hit.boundary != 0)
   {
+    const bool hasEndpoint = hit.boundary == 1 ? !mDocument.Description().inputs.empty()
+                                              : !mDocument.Description().outputs.empty();
+
+    if (hasEndpoint && OnBeforeEdit)
+      OnBeforeEdit("graph");
+
     const bool changed = hit.boundary == 1 ? mDocument.ClearGraphInput()
                                            : mDocument.ClearGraphOutput();
 
@@ -982,9 +994,17 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   if (hit.remove)
   {
     if (OnRequestRemoveNode)
+    {
       OnRequestRemoveNode(hit.node);
-    else if (mDocument.RemoveNode(hit.node) && OnStructureChanged)
-      OnStructureChanged();
+    }
+    else
+    {
+      if (OnBeforeEdit)
+        OnBeforeEdit("graph");
+
+      if (mDocument.RemoveNode(hit.node) && OnStructureChanged)
+        OnStructureChanged();
+    }
 
     ClampPan();
     SetDirty(false);
@@ -995,9 +1015,14 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   {
     const NodeDesc* node = FindNode(hit.node);
 
-    if (node != nullptr && mDocument.SetNodeEnabled(hit.node, !node->enabled) &&
-        OnStructureChanged)
-      OnStructureChanged();
+    if (node != nullptr)
+    {
+      if (OnBeforeEdit)
+        OnBeforeEdit("graph");
+
+      if (mDocument.SetNodeEnabled(hit.node, !node->enabled) && OnStructureChanged)
+        OnStructureChanged();
+    }
 
     ClampPan();
     SetDirty(false);
@@ -1127,10 +1152,16 @@ void GraphCanvasControl::OnMouseUp(float x, float y, const IMouseMod& /*mod*/)
 
     if (hit.node == GraphDocument::kGraphOutputId && hit.port >= 0)
     {
+      if (OnBeforeEdit)
+        OnBeforeEdit("graph");
+
       changed = mDocument.SetGraphOutput(mDragNode, mWireFromPort);
     }
     else if (hit.node != 0 && hit.port >= 0 && !hit.output)
     {
+      if (OnBeforeEdit)
+        OnBeforeEdit("graph");
+
       changed = mDragNode == GraphDocument::kGraphInputId
                   ? mDocument.SetGraphInput(hit.node, hit.port)
                   : mDocument.Connect(mDragNode, mWireFromPort, hit.node, hit.port);

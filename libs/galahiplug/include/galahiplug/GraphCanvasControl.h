@@ -48,6 +48,9 @@ public:
 
   /** A structural edit happened: the owner should rebuild the runtime graph. */
   std::function<void()> OnStructureChanged;
+  /** Called before the canvas changes the document, with a key that groups
+   *  rapid repeats (a parameter drag) into one undo entry. */
+  std::function<void(const std::string& key)> OnBeforeEdit;
   /** A parameter value was edited on the canvas. */
   std::function<void(std::uint64_t, const std::string&, double)> OnParameterChanged;
   /** A node asked for a file: (node, state key, extension). */

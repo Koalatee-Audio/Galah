@@ -2,9 +2,7 @@
 
 #include "IControls.h"
 
-#include "galahiplug/ChoiceControls.h"
-#include "galahiplug/DialKnobControl.h"
-#include "galahiplug/PedalControls.h"
+#include "galahiplug/UiElementFactory.h"
 
 namespace galah::host
 {
@@ -40,84 +38,48 @@ std::vector<std::string> ElementLabels(const iplug::GraphDocument& document,
 }
 } // namespace
 
-void AttachProductUi(::iplug::igraphics::IGraphics& graphics,
-                     const iplug::GraphDocument& document, const iplug::Theme& theme,
-                     const HostParameterIndex& parameterIndex, int bypassParameter)
+std::vector<ProductMeter> AttachProductUi(::iplug::igraphics::IGraphics& graphics,
+                                          const iplug::GraphDocument& document,
+                                          const iplug::Theme& theme,
+                                          const ProductUiBinding& binding)
 {
   using namespace ::iplug::igraphics;
 
-  for (const iplug::UiElement& element : document.Ui().elements)
-  {
-    const IRECT bounds(element.x, element.y, element.x + element.width,
-                       element.y + element.height);
+  iplug::UiBinding uiBinding;
+  uiBinding.parameterIndex = binding.parameterIndex;
+  uiBinding.labels = [&document](const iplug::UiElement& element)
+  { return ElementLabels(document, element); };
+  uiBinding.bitmap = binding.bitmap;
+  uiBinding.bypassParameter = binding.bypassParameter;
 
-    switch (element.type)
+  // The product's spec coordinates are the editor's pixels.
+  const std::vector<iplug::AttachedUiElement> attached = iplug::AttachUiElements(
+    graphics, document.Ui(), theme, uiBinding,
+    [](const iplug::UiElement& element)
     {
-      case iplug::UiElementType::Knob:
-      {
-        const int index = parameterIndex(element.parameter);
+      return IRECT(element.x, element.y, element.x + element.width,
+                   element.y + element.height);
+    });
 
-        if (index >= 0)
-          graphics.AttachControl(
-            new iplug::DialKnobControl(bounds, index, theme, element.text.c_str()));
+  std::vector<ProductMeter> meters;
 
-        break;
-      }
-      case iplug::UiElementType::Label:
-      {
-        IText text(theme.textNormal, EAlign::Center, theme.text);
+  for (const iplug::AttachedUiElement& entry : attached)
+  {
+    if (entry.element->type != iplug::UiElementType::Meter)
+      continue;
 
-        if (element.style == 1)
-          text = IText(theme.textTitle, EAlign::Center, theme.text).WithFont(theme.fontDisplay);
-        else if (element.style == 2)
-          text = IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody);
-        else
-          text = IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody);
+    ProductMeter meter;
+    meter.control = static_cast<galah::iplug::GainMeterControl*>(entry.control);
+    meter.left = binding.storeIndex ? binding.storeIndex(entry.element->parameter) : -1;
+    meter.right = entry.element->parameterRight.empty()
+                    ? meter.left
+                    : (binding.storeIndex ? binding.storeIndex(entry.element->parameterRight)
+                                          : -1);
 
-        graphics.AttachControl(new ITextControl(bounds, element.text.c_str(), text));
-        break;
-      }
-      case iplug::UiElementType::Panel:
-        graphics.FillRect(theme.panel, bounds);
-        break;
-      case iplug::UiElementType::Footswitch:
-        if (bypassParameter >= 0)
-          graphics.AttachControl(new iplug::FootswitchControl(bounds, bypassParameter, theme));
-
-        break;
-      case iplug::UiElementType::Led:
-        // The parameter is bypass: the light is on while the pedal is active.
-        if (bypassParameter >= 0)
-          graphics.AttachControl(
-            new iplug::LedControl(bounds, bypassParameter, theme, /*invert*/ true));
-
-        break;
-      case iplug::UiElementType::Toggle:
-      {
-        const int index = parameterIndex(element.parameter);
-
-        if (index >= 0)
-          graphics.AttachControl(new iplug::ToggleSwitchControl(
-            bounds, index, theme, ElementLabels(document, element)));
-
-        break;
-      }
-      case iplug::UiElementType::Tab:
-      {
-        const int index = parameterIndex(element.parameter);
-
-        if (index >= 0)
-          graphics.AttachControl(new iplug::ChoiceStripControl(
-            bounds, index,
-            IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody), theme,
-            ElementLabels(document, element)));
-
-        break;
-      }
-      default:
-        // No control yet: the element stays in the document for later.
-        break;
-    }
+    if (meter.control != nullptr && meter.left >= 0)
+      meters.push_back(meter);
   }
+
+  return meters;
 }
 } // namespace galah::host

@@ -2,12 +2,31 @@
 
 #include <algorithm>
 
+#include "galah/Parameter.h"
+
 namespace galah::host
 {
+namespace
+{
+/** A parameter the processor writes (a meter level) is display-only: the host
+ *  must not automate it, so it gets no host parameter index. */
+bool IsOutputOnly(const ExposedParameter& parameter)
+{
+  return HasFlag(parameter.flags, ParameterFlags::Output);
+}
+} // namespace
+
 int ProductParameterCount(const iplug::GraphDocument& document)
 {
-  return static_cast<int>(document.Product().parameters.size()) +
-         static_cast<int>(document.Product().macros.size()) + 1;
+  int count = 1; // The footswitch.
+
+  for (const ExposedParameter& parameter : document.Product().parameters)
+  {
+    if (!IsOutputOnly(parameter))
+      ++count;
+  }
+
+  return count + static_cast<int>(document.Product().macros.size());
 }
 
 void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
@@ -17,6 +36,9 @@ void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
 
   for (const ExposedParameter& parameter : document.Product().parameters)
   {
+    if (IsOutputOnly(parameter))
+      continue;
+
     plugin.GetParam(index)
       ->InitDouble(parameter.name.c_str(), parameter.defaultValue, parameter.minValue,
                    parameter.maxValue, 0.01, parameter.unit.c_str());

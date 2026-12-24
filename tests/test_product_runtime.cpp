@@ -134,6 +134,54 @@ void RunProductRuntimeChecks()
     runtime.Collect();
   }
 
+  // An output-only parameter (a meter level) keeps a store index for the UI
+  // but takes no host parameter slot, so host indices never point at it.
+  {
+    GraphDocument document;
+    const std::uint64_t gain = document.AddNode("gain", {40.f, 40.f});
+    const std::uint64_t meter = document.AddNode("meter", {240.f, 40.f});
+    document.SetGraphInput(gain, 0);
+    document.Connect(gain, 0, meter, 0);
+    document.SetGraphOutput(meter, 0);
+
+    galah::ExposedParameter drive;
+    drive.id = "drive";
+    drive.path = "n0/gain";
+    drive.name = "Drive";
+
+    galah::ExposedParameter level;
+    level.id = "level";
+    level.path = "n1/levelL";
+    level.name = "Level";
+    level.flags = galah::ParameterFlags::Output;
+
+    document.Product().parameters = {level, drive};
+    document.Product().product.name = "Meter Product";
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.Load(document.SaveDocumentJson(), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    // Host order skips the meter level; the store still resolves it.
+    CHECK_EQ(static_cast<int>(runtime.ParameterIds().size()), 1);
+
+    if (!runtime.ParameterIds().empty())
+      CHECK_EQ(runtime.ParameterIds()[0], std::string("drive"));
+
+    CHECK(runtime.StoreIndex("level") >= 0);
+    CHECK(runtime.StoreIndex("drive") >= 0);
+
+    if (runtime.Graph() != nullptr && runtime.StoreIndex("drive") >= 0)
+    {
+      runtime.SetParameter(0, 0.5);
+      CHECK_EQ(runtime.Graph()->GetParameter(runtime.StoreIndex("drive")), 0.5);
+    }
+
+    runtime.Collect();
+  }
+
   // Restoring a graph from its JSON (the state path) replaces the document's
   // graph and re-resolves the exposed parameters on the next Prepare().
   {

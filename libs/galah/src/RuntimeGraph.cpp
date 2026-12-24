@@ -783,8 +783,12 @@ public:
     for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
     {
       if (processors[static_cast<std::size_t>(nodeId)])
-        processors[static_cast<std::size_t>(nodeId)]->SetParameterValues(
-          impl->parameterStore.Data(parameterOffsets[static_cast<std::size_t>(nodeId)]));
+      {
+        std::atomic<double>* values =
+          impl->parameterStore.Data(parameterOffsets[static_cast<std::size_t>(nodeId)]);
+        processors[static_cast<std::size_t>(nodeId)]->SetParameterValues(values);
+        processors[static_cast<std::size_t>(nodeId)]->SetOutputParameterValues(values);
+      }
     }
 
     const Schedule schedule = BuildSchedule(graph, processors, errors);
@@ -1002,7 +1006,9 @@ public:
 
     for (Node& node : nodes)
     {
-      node.processor->SetParameterValues(parameterStore.Data(node.parameterOffset));
+      std::atomic<double>* values = parameterStore.Data(node.parameterOffset);
+      node.processor->SetParameterValues(values);
+      node.processor->SetOutputParameterValues(values);
       node.processor->Prepare(setup);
     }
 

@@ -69,6 +69,13 @@ public:
    */
   virtual void SetParameterValues(const std::atomic<double>* /*values*/) {}
 
+  /**
+   * Writable view of the same range, for parameters flagged
+   * ParameterFlags::Output (a meter publishes its level here). A processor may
+   * only write entries it declared as Output; everything else stays input.
+   */
+  virtual void SetOutputParameterValues(std::atomic<double>* /*values*/) {}
+
   /** Allocate and size everything for the setup. Off the audio thread. */
   virtual void Prepare(const ProcessSetup& setup) = 0;
 

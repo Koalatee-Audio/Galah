@@ -7,7 +7,6 @@
 
 #include "galahiplug/IconButtonControl.h"
 #include "galahiplug/Icons.h"
-#include "galahhost/ProductEditor.h"
 #include "galahhost/ProductParameters.h"
 
 #include "config.h"
@@ -66,13 +65,9 @@ BinChicken::BinChicken(const InstanceInfo& info)
 void BinChicken::AttachEditor(IGraphics& graphics)
 {
   graphics.AttachPanelBackground(mTheme.background);
-  graphics.LoadFont("Roboto-Regular", ROBOTO_FN);
-  graphics.LoadFont("SpaceGrotesk-Medium", SPACEGROTESK_FN);
-  graphics.LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
 
-  galah::host::AttachProductUi(graphics, Document(), mTheme,
-                               [this](const std::string& id) { return HostIndex(id); },
-                               FootswitchParameter());
+  // Fonts, images and the document's controls come from the wrapper.
+  AttachDocumentUi(graphics);
 
   // Audio device settings belong to the app, not the product document.
   const IRECT bounds = graphics.GetBounds();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,9 @@ enum class UiElementType
   /** Pedal footswitch: drives the app's bypass, no exposed parameter. */
   Footswitch,
   /** Indicator light: shows the bypass state. */
-  Led
+  Led,
+  /** Bitmap from the product's resources; binds to no parameter. */
+  Image
 };
 
 /** Lowercase name used in the JSON and for diagnostics. */
@@ -32,6 +35,41 @@ const char* UiElementTypeName(UiElementType type);
 
 /** Finds a type by its lowercase name; false when unknown. */
 bool UiElementTypeFromName(const char* name, UiElementType& type);
+
+/**
+ * One RGBA color as plain document data. The spec codec is headless (the unit
+ * tests compile it without iPlug), so it stores its own color instead of
+ * iPlug's IColor; the UI layer converts.
+ */
+struct UiColor
+{
+  int r = 0;
+  int g = 0;
+  int b = 0;
+  int a = 255;
+};
+
+/** The eight semantic palette roles, overridden as a set. */
+struct UiPalette
+{
+  UiColor background;
+  UiColor panel;
+  UiColor panelBorder;
+  UiColor header;
+  UiColor text;
+  UiColor dimText;
+  UiColor accent;
+  UiColor danger;
+};
+
+/** The theme's type scale, overridden as a set. */
+struct UiTypeScale
+{
+  float textSmall = 14.f;
+  float textNormal = 16.f;
+  float textLarge = 20.f;
+  float textTitle = 26.f;
+};
 
 /** One placed control in the designed product UI. */
 struct UiElement
@@ -44,18 +82,29 @@ struct UiElement
   float height = 0.f;
   /** Exposed parameter id this element binds to; empty for labels and panels. */
   std::string parameter;
+  /** Second parameter binding for elements that display two values (a meter's
+   *  right channel). Empty when unused. */
+  std::string parameterRight;
+  /** Asset file name for elements that draw one (an image), from the
+   *  product's resources folder. Empty when unused. */
+  std::string asset;
   std::string text;
   int style = 0;
 };
 
-/** Whole-product skin choices from the document. The wrapper builds a
- *  galahiplug Theme from them; palette overrides can come later. */
+/**
+ * Whole-product skin choices from the document. The wrapper builds a
+ * galahiplug Theme from them; palette and type scale overrides apply in
+ * custom mode only and stay in the document when the mode goes back to a
+ * preset, so a design is never lost by toggling.
+ */
 struct UiTheme
 {
   enum class Mode
   {
     Dark,
-    Light
+    Light,
+    Custom
   };
 
   Mode mode = Mode::Dark;
@@ -63,6 +112,10 @@ struct UiTheme
   std::string fontBody;
   /** Font family for titles and the wordmark; empty keeps the default. */
   std::string fontDisplay;
+  /** Custom-mode palette; unset uses the base mode's palette. */
+  std::optional<UiPalette> palette;
+  /** Custom-mode type scale; unset uses the base mode's scale. */
+  std::optional<UiTypeScale> sizes;
 };
 
 /**
@@ -78,6 +131,13 @@ struct UiSpec
   std::vector<UiElement> elements;
 };
 
+/** Number of named styles an element type offers (at least one). */
+int UiStyleCount(UiElementType type);
+
+/** Human-readable name of a style index; the first name is the default.
+ *  Returns nullptr when the index is out of range for the type. */
+const char* UiStyleName(UiElementType type, int style);
+
 /** Serializes the spec as the document's "ui" object. */
 std::string SaveUiJson(const UiSpec& spec);
 
@@ -86,9 +146,9 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error);
 
 /**
  * Checks element ids and bindings against the product's exposed parameters and
- * macros: unique non-empty ids, a positive size and a parameter that exists
- * (empty unbinds). Appends one message per problem and returns true when none
- * was added.
+ * macros: unique non-empty ids, a positive size, a valid style, an image with
+ * an asset, and a parameter that exists (empty unbinds). Appends one message
+ * per problem and returns true when none was added.
  */
 bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
                 std::vector<std::string>& errors);

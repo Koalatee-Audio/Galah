@@ -40,8 +40,10 @@ notices live in the NAM source tree.
 
 ## Roboto
 
-- Font: `src/GalahLab/resources/fonts/Roboto-Regular.ttf` and
-  `examples/SimpleAmp/resources/fonts/Roboto-Regular.ttf` (Regular, static TTF)
+- Font: `src/GalahLab/resources/fonts/Roboto-Regular.ttf`,
+  `examples/ControlGallery/resources/fonts/Roboto-Regular.ttf` and
+  `examples/std-effects/BinChicken/resources/fonts/Roboto-Regular.ttf`
+  (Regular, static TTF)
 - Designer: Christian Robertson
 - Project: https://github.com/googlefonts/roboto
 - Copyright 2011 Google Inc.

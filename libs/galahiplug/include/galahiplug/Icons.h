@@ -9,7 +9,7 @@
 namespace galah::iplug
 {
 // pGraphics->LoadFont(kRemixIconFont, "remixicon.ttf");
-inline constexpr const char* kRemixIconFont = "RemixIcon";
+inline constexpr const char* kRemixIconFont = "remixicon";
 // pGraphics->LoadFont(kFontaudioFont, "fontaudio.ttf");
-inline constexpr const char* kFontaudioFont = "Fontaudio";
+inline constexpr const char* kFontaudioFont = "fontaudio";
 } // namespace galah::iplug

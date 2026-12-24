@@ -7,6 +7,7 @@
 #include "galah/Delay.h"
 #include "galah/Echo.h"
 #include "galah/Gain.h"
+#include "galah/Meter.h"
 #include "galah/Mixer.h"
 #include "galah/SvfProcessor.h"
 #include "galah/Switch.h"
@@ -41,6 +42,8 @@ ProcessorRegistry MakeStandardRegistry()
                     { return std::make_unique<SwitchProcessor>(SwitchOutputsFromNode(node)); });
   registry.Register("router", [](const NodeDesc& node)
                     { return std::make_unique<RouterProcessor>(RouterInputsFromNode(node)); });
+  registry.Register("meter", [](const NodeDesc& node)
+                    { return std::make_unique<MeterProcessor>(MeterChannelsFromNode(node)); });
 
   return registry;
 }

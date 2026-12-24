@@ -11,11 +11,11 @@ $pedal.nextId = 18
 
 $pedal.graph.nodes += [pscustomobject]@{
   id = 16; type = 'nam_model'; parameters = @{}
-  state = @{ model = 'examples/SimpleAmp/resources/wavenet.nam' }
+  state = @{ model = 'examples/assets/wavenet.nam' }
 }
 $pedal.graph.nodes += [pscustomobject]@{
   id = 17; type = 'ir'; parameters = @{}
-  state = @{ ir = 'examples/SimpleAmp/resources/cab.wav' }
+  state = @{ ir = 'examples/assets/cab.wav' }
 }
 $pedal.graph.wires += [pscustomobject]@{ fromNode = 12; fromPort = 0; toNode = 13; toPort = 0 }
 $pedal.graph.wires += [pscustomobject]@{ fromNode = 13; fromPort = 0; toNode = 14; toPort = 0 }

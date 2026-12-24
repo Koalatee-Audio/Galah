@@ -86,7 +86,10 @@ private:
   galah::GraphHandoff mHandoff;
   std::atomic<bool> mRebuildRequested{false};
   std::vector<std::string> mParameterIds;
-  // Store index per exposed parameter, resolved in Prepare().
+  // Store index per exposed parameter, resolved in Prepare() (document order,
+  // output-only entries included so the UI can bind meters).
   std::vector<int> mStoreIndices;
+  // Store index per host-registered exposed parameter (host order).
+  std::vector<int> mHostStoreIndices;
 };
 } // namespace galah::host

@@ -22,8 +22,9 @@ public:
                   bool valueIsEditable = false, bool valueInWidget = false,
                   ::iplug::igraphics::EDirection direction =
                     ::iplug::igraphics::EDirection::Vertical)
-  : ::iplug::igraphics::IVKnobControl(bounds, paramIdx, label, style, valueIsEditable,
-                                     valueInWidget, -135.f, 135.f, -135.f, direction)
+  : ::iplug::igraphics::IVKnobControl(bounds, paramIdx, label, ThemedStyle(theme, style),
+                                     valueIsEditable, valueInWidget, -135.f, 135.f, -135.f,
+                                     direction)
   , mTheme(theme)
   {
   }
@@ -35,8 +36,9 @@ public:
                   bool valueIsEditable = false, bool valueInWidget = false,
                   ::iplug::igraphics::EDirection direction =
                     ::iplug::igraphics::EDirection::Vertical)
-  : ::iplug::igraphics::IVKnobControl(bounds, std::move(action), label, style, valueIsEditable,
-                                     valueInWidget, -135.f, 135.f, -135.f, direction)
+  : ::iplug::igraphics::IVKnobControl(bounds, std::move(action), label,
+                                     ThemedStyle(theme, style), valueIsEditable, valueInWidget,
+                                     -135.f, 135.f, -135.f, direction)
   , mTheme(theme)
   {
   }
@@ -98,6 +100,23 @@ public:
   }
 
 private:
+  // iPlug's IVStyle defaults label and value text to black; the knob draws
+  // them from the Theme instead so they stay legible in both modes.
+  static ::iplug::igraphics::IVStyle ThemedStyle(const Theme& theme,
+                                                 const ::iplug::igraphics::IVStyle& base)
+  {
+    const ::iplug::igraphics::IText labelText =
+      ::iplug::igraphics::IText(theme.textSmall, ::iplug::igraphics::EVAlign::Top, theme.dimText)
+        .WithFont(theme.fontBody);
+    const ::iplug::igraphics::IText valueText =
+      ::iplug::igraphics::IText(theme.textSmall, ::iplug::igraphics::EVAlign::Bottom, theme.text)
+        .WithFont(theme.fontBody);
+    ::iplug::igraphics::IVStyle themed = base;
+    themed.labelText = labelText;
+    themed.valueText = valueText;
+    return themed;
+  }
+
   const Theme& mTheme;
 };
 } // namespace galah::iplug

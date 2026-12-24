@@ -8,6 +8,7 @@
 #include "galah/Delay.h"
 #include "galah/Echo.h"
 #include "galah/Gain.h"
+#include "galah/Meter.h"
 #include "galah/Mixer.h"
 #include "galah/SvfProcessor.h"
 #include "galah/Switch.h"
@@ -45,6 +46,8 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<SwitchProcessor>(SwitchOutputsFromNode(node)); });
   registry.Register("router", [](const NodeDesc& node)
                     { return std::make_unique<RouterProcessor>(RouterInputsFromNode(node)); });
+  registry.Register("meter", [](const NodeDesc& node)
+                    { return std::make_unique<MeterProcessor>(MeterChannelsFromNode(node)); });
 
   // File-backed nodes load from their opaque state. A failed load leaves the
   // node silent; the canvas shows the file name so a typo is visible.
@@ -110,6 +113,8 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "is open."},
     {"router", "", "", "Routing",
      "Picks one of N inputs to pass on - the other half of a selector switch."},
+    {"meter", "", "", "Utility",
+     "Measures the signal's level without changing it; a product's UI can display it."},
     {"nam_model", "model", "nam", "Models",
      "A neural amp model: emulates an amp or pedal from a trained model."},
     {"ir", "ir", "wav", "Models",

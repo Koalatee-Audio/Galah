@@ -41,7 +41,9 @@ rules, stop and ask instead of guessing.
   and channel layouts, wires and mixers, graph compilation, latency
   compensation and graph state. Headless and unit-testable.
 - **`libs/galahiplug`** - reusable iPlug2 controls and transformation views.
-  Depends on `galah`; never the reverse.
+  Depends on `galah`; never the reverse. It also owns the editor half of the
+  product document (`UiSpec.h`, `GraphDocument.h`) and the single
+  element-to-control mapping (`UiElementFactory.h`).
 - **`libs/galahhost`** - the generic product wrapper: it owns everything a
   product shares - host parameter registration, the product runtime graph,
   calculations, bypass, the versioned product state and the rebuild loop.
@@ -79,6 +81,15 @@ in the product repository.
   icon from lines and rects.
 - Controls are theme-driven: a `galahiplug` control takes a `Theme` (or a
   style built from one); no hard-coded palette values.
+- **One UI mapping.** The lab preview and `galahhost` render a product
+  document through `galahiplug::AttachUiElements`
+  (`libs/galahiplug/include/galahiplug/UiElementFactory.h`); never add an
+  element type to one of them only. Element order in a `UiSpec` is draw order
+  (first element is the background); `style` is a named per-type preset
+  (`UiStyleName`). New elements must have a positive size.
+- **Document-driven skin.** A product's `ui.theme` (mode dark/light/custom,
+  fonts, palette, type scale) is its only skin source; both the lab preview and
+  `galahhost::ProductPlugin` apply it through `galah::iplug::ApplyUiTheme`.
 - **Keep the node info current.** Every processor type's description and every
   parameter's description feeds the editor's info panel and is aimed at
   people who may not know audio terms. When you add, rename or change a
@@ -110,8 +121,7 @@ in the product repository.
   GalahLab-app`). The first build of an iPlug2 target compiles the framework
   and can take many minutes: start it in the background instead of blocking.
   Targets: `GalahLab-app`, `BinChicken-app`, `BinChicken-vst3`,
-  `ControlGallery-app`, `SimpleAmp-app`, `galah_tests`; executables land in
-  `build/out/`. Presets: `windows-x64`, `release`, `debug`, `asan`, `wasm`.
+  `ControlGallery-app`, `galah_tests`; executables land in `build/out/`. Presets: `windows-x64`, `release`, `debug`, `asan`, `wasm`.
 - Never deploy local builds into the user's plugin library: `IPLUG_DEPLOY_PLUGINS`
   stays OFF so plugins remain in `build/out/`, and the host is pointed at that
   folder for development. Only a deliberate release installs into the common
@@ -127,16 +137,45 @@ in the product repository.
 - `galahiplug` is an INTERFACE library: iPlug2 sources compile inside each
   consuming plugin target, so a change there is verified by building the app.
 - UI changes are verified by launching the app off-screen and capturing its
-  window with `scripts/capture-window.ps1` (Windows). Apps can be driven
-  through startup hooks in a capture, e.g. `GALAH_LAB_DOCUMENT` opens a
-  document in GalahLab.
+  window with `scripts/capture-window.ps1` (Windows). This is safe in Den mode
+  because it only starts the app in the background. GalahLab startup hooks:
+  `GALAH_LAB_DOCUMENT` (open a document), `GALAH_LAB_PRODUCT` (start in the
+  product editor), `GALAH_LAB_TAB` (`parameters`, `ui` or `layout`),
+  `GALAH_LAB_LAYOUT` (start in box-drag mode) and `GALAH_LAB_THEME` (open the
+  theme editor). Synthetic mouse/keyboard input is only allowed in Roam mode;
+  put scratch driver scripts under `.agent/temp/<branch>/`.
+- GalahLab's product builder has two views over one document: **UI ELEMENTS**
+  creates elements and edits bindings/limits, **LAYOUT EDITOR** places them
+  (drag/resize/snap in LAYOUT box mode, numeric bounds), sizes the canvas,
+  reorders them (UP/DOWN; order is draw order) and edits the theme. Undo/redo
+  uses separate 100-entry snapshot histories for the graph canvas and the
+  product editor (`Ctrl+Z` / `Ctrl+Shift+Z` and header buttons).
+- Product document version 4 (see `GraphDocument.cpp`): graph, positions,
+  product sections, UI spec with custom theme overrides, image `asset` and the
+  meter's `parameterRight`. `UiSpec.h`/`UiSpec.cpp` are compiled headlessly into
+  `galah_tests`, so they must never reference iPlug2 types (colors are stored as
+  plain `UiColor`).
+- `galah::ParameterFlags::Output` marks parameters written by a processor for
+  the UI (the `meter` node's `levelL`/`levelR`); they stay in the flattened
+  namespace and the store but are never registered as host parameters
+  (`ProductParameters.h`, `ProductPlugin::HostIndex`, `ProductRuntime`).
 - iPlug2 gotcha: in a CLAP build the unqualified name `Plugin` resolves to
   `clap::helpers::Plugin`'s injected class name, not the `iplug::Plugin` alias,
   so a product must write `iplug::Plugin` in its constructor initializer and
   in qualified base calls (`iplug::Plugin::OnRestoreState()`).
-- iPlug2 gotcha: `RESOURCES` only affects macOS bundles (and Linux copies);
-  on Windows `resources/main.rc` embeds fonts and images into the binary, so a
-  plugin built without the `.rc` ships without its fonts.
+- Assets / `RESOURCES`: `galah_add_product()` (`libs/galahhost/cmake/
+  Galahhost.cmake`) embeds every file listed in `RESOURCES` as data in the
+  binary and the wrapper loads it by name - fonts under their file stem, images
+  under their file name. The product document references assets by those names;
+  nothing needs to be listed in `main.rc` or deployed next to the binary.
+  iPlug2's NanoVG `LoadBitmap` only decodes `.png`, `.jpg` and `.jpeg`
+  (`BitmapExtSupported`), so keep image assets to those. The example document
+  copy in `src/GalahLab/copy-example.cmake` is optional by design: removing
+  `examples/GalahLab` must never break the build.
+- iPlug2 gotcha: `IVStyle`'s default label/value text is black
+  (`DEFAULT_TEXT_FGCOLOR`). A theme-driven control must build its `IVStyle`
+  from the Theme (see `DialKnobControl::ThemedStyle`); otherwise its text is
+  invisible in dark mode.
 - iPlug2 gotcha: `BundleResourcePath` is only implemented for VST3 on Windows.
   A standalone app gets an empty path and must fall back to `PluginPath`.
 - iPlug2 gotcha: `IControl` values are **normalized** (0..1), even for a
@@ -146,7 +185,11 @@ in the product repository.
 - iPlug2 gotcha: in an off-screen capture with synthesized input, raise the
   window first (topmost) and keep the cursor off child controls when sending
   wheel events - controls swallow the wheel. `PrintWindow` includes the 8 px
-  border and 31 px caption, so client coordinates are offset by those.
+  border and 31 px caption, so the capture image is offset from the client
+  area by those; compute click points from `ClientToScreen`, not `GetWindowRect`.
+- iPlug2 gotcha: Windows headers define `small` (and `near`/`far`) as macros,
+  so never use those identifiers as struct field or variable names in headers
+  compiled with iPlug2 on Windows.
 - Commit messages are one imperative sentence about the change ("Add ...",
   "Record ...", "Fix ..."), with no type prefixes.
 - G11's details live in `docs/plans/product-from-graph.md`; the platform plan

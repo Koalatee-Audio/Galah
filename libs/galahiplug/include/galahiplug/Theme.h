@@ -4,6 +4,8 @@
 
 namespace galah::iplug
 {
+struct UiTheme;
+
 /**
  * One UI theme: dark or light mode, the shared palette, the type scale and the
  * font roles. Galah controls take a theme instead of hard-coded colors, so a
@@ -71,6 +73,13 @@ const Theme& DefaultLightTheme();
 /** Swaps the theme's palette to the standard one for mode, keeping everything
  *  else (fonts, sizes, padding) that the caller customized. */
 void SetThemeMode(Theme& theme, Theme::Mode mode);
+
+/**
+ * Applies a product document's theme: the base palette for its mode, then the
+ * custom palette and type scale overrides when the mode is Custom. Fonts are
+ * the caller's job, because Theme keeps pointers to names it does not own.
+ */
+void ApplyUiTheme(Theme& theme, const UiTheme& uiTheme);
 
 /** Applies the theme to iPlug's in-app popup menu control. */
 void ThemePopupMenu(::iplug::igraphics::IPopupMenuControl& menu, const Theme& theme);

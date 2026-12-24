@@ -23,6 +23,8 @@ struct ListItem
   std::string group;
   /** Draws an info affordance that calls OnInfo instead of OnSelect. */
   bool info = false;
+  /** Optional glyph drawn before the label in the list's icon font. */
+  std::string icon;
 };
 
 /**
@@ -36,10 +38,11 @@ class ListControl final : public ::iplug::igraphics::IControl
 {
 public:
   ListControl(const ::iplug::igraphics::IRECT& bounds, const Theme& theme,
-              std::vector<ListItem> items)
+              std::vector<ListItem> items, const char* iconFont = nullptr)
   : ::iplug::igraphics::IControl(bounds)
   , mTheme(theme)
   , mItems(std::move(items))
+  , mIconFont(iconFont)
   {
     Rebuild();
   }
@@ -61,6 +64,16 @@ public:
   }
 
   const std::string& Selected() const { return mSelectedId; }
+
+  /** Current vertical scroll offset in pixels. */
+  float ScrollOffset() const { return mScrollY; }
+
+  /** Restores a vertical scroll offset (clamped to the content). */
+  void SetScrollOffset(float offset)
+  {
+    mScrollY = std::clamp(offset, 0.f, MaxScroll());
+    SetDirty(false);
+  }
 
   void SetItems(std::vector<ListItem> items)
   {
@@ -114,11 +127,26 @@ public:
         else if (!IsDisabled() && row.id == mHoverId)
           g.FillRect(mTheme.header, bounds);
 
+        float textLeft = bounds.L + 18.f;
+
+        if (!row.icon.empty() && mIconFont != nullptr)
+        {
+          g.DrawText(::iplug::igraphics::IText(mTheme.textSmall,
+                                              ::iplug::igraphics::EAlign::Center,
+                                              selected ? mTheme.text : mTheme.dimText)
+                       .WithFont(mIconFont),
+                     row.icon.c_str(),
+                     ::iplug::igraphics::IRECT(bounds.L + 8.f, bounds.T, bounds.L + 30.f,
+                                               bounds.B),
+                     pRowBlend);
+          textLeft = bounds.L + 34.f;
+        }
+
         g.DrawText(::iplug::igraphics::IText(mTheme.textSmall,
                                             ::iplug::igraphics::EAlign::Near, mTheme.text)
                      .WithFont(mTheme.fontBody),
                    row.label.c_str(),
-                   ::iplug::igraphics::IRECT(bounds.L + 18.f, bounds.T, bounds.R - 10.f,
+                   ::iplug::igraphics::IRECT(textLeft, bounds.T, bounds.R - 10.f,
                                              bounds.B),
                    pRowBlend);
 
@@ -242,6 +270,7 @@ private:
   {
     std::string id;
     std::string label;
+    std::string icon;
     ::iplug::igraphics::IRECT bounds; // document space, relative to the list top
     bool header = false;
     bool info = false;
@@ -326,7 +355,7 @@ private:
           y += 4.f;
 
         group = item.group;
-        mRows.push_back({group, group,
+        mRows.push_back({group, group, {},
                          ::iplug::igraphics::IRECT(0.f, y, mRECT.W() - 6.f, y + kHeaderHeight),
                          true});
         y += kHeaderHeight;
@@ -336,7 +365,7 @@ private:
         group.clear();
       }
 
-      mRows.push_back({item.id, item.label,
+      mRows.push_back({item.id, item.label, item.icon,
                        ::iplug::igraphics::IRECT(4.f, y, mRECT.W() - 12.f, y + kRowHeight),
                        false, item.info});
       y += kRowHeight;
@@ -351,6 +380,7 @@ private:
   const Theme& mTheme;
   std::vector<ListItem> mItems;
   std::vector<Row> mRows;
+  const char* mIconFont = nullptr;
   std::string mFilter;
   std::string mHoverId;
   std::string mSelectedId;

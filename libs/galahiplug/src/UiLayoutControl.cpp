@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "IPlugConstants.h"
+
 namespace galah::iplug
 {
 // Implementation file: iPlug graphics names are used throughout.
@@ -12,6 +14,15 @@ namespace
 {
 constexpr float kHandleSize = 12.f;
 constexpr float kMinSpecSize = 10.f;
+// Snapping works in spec coordinates: a 4 px design grid, and guides within
+// six screen pixels of an edge.
+constexpr float kGridStep = 4.f;
+constexpr float kSnapPixels = 6.f;
+
+float GridSnap(float value)
+{
+  return std::round(value / kGridStep) * kGridStep;
+}
 } // namespace
 
 UiLayoutControl::UiLayoutControl(const ::iplug::igraphics::IRECT& bounds, const UiSpec& spec,
@@ -44,10 +55,14 @@ float UiLayoutControl::Scale() const
 {
   const ::iplug::igraphics::IRECT frame = Frame();
   const float scale = Scale();
+  // A zero-size element (an older document or a hand edit) still gets a
+  // grabbable box so it can be resized instead of being lost off the canvas.
+  const float width = std::max(element.width, kMinSpecSize);
+  const float height = std::max(element.height, kMinSpecSize);
   return ::iplug::igraphics::IRECT(frame.L + element.x * scale,
                                    frame.T + element.y * scale,
-                                   frame.L + (element.x + element.width) * scale,
-                                   frame.T + (element.y + element.height) * scale);
+                                   frame.L + (element.x + width) * scale,
+                                   frame.T + (element.y + height) * scale);
 }
 
 ::iplug::igraphics::IRECT UiLayoutControl::HandleBounds(
@@ -55,6 +70,162 @@ float UiLayoutControl::Scale() const
 {
   return ::iplug::igraphics::IRECT(bounds.R - kHandleSize, bounds.B - kHandleSize,
                                    bounds.R, bounds.B);
+}
+
+bool UiLayoutControl::AlignEdge(float& value, bool horizontal, float threshold,
+                                float& guide) const
+{
+  // Candidate guide lines: the canvas edges and centre, and every other
+  // element's edges and centre.
+  std::vector<float> candidates;
+
+  if (horizontal)
+  {
+    candidates = {0.f, static_cast<float>(mSpec.width) * 0.5f, static_cast<float>(mSpec.width)};
+  }
+  else
+  {
+    candidates = {0.f, static_cast<float>(mSpec.height) * 0.5f, static_cast<float>(mSpec.height)};
+  }
+
+  for (int index = 0; index < static_cast<int>(mSpec.elements.size()); ++index)
+  {
+    if (index == mIndex)
+      continue;
+
+    const UiElement& element = mSpec.elements[static_cast<std::size_t>(index)];
+
+    if (horizontal)
+    {
+      candidates.push_back(element.x);
+      candidates.push_back(element.x + element.width * 0.5f);
+      candidates.push_back(element.x + element.width);
+    }
+    else
+    {
+      candidates.push_back(element.y);
+      candidates.push_back(element.y + element.height * 0.5f);
+      candidates.push_back(element.y + element.height);
+    }
+  }
+
+  float bestDelta = 0.f;
+  bool found = false;
+
+  for (const float candidate : candidates)
+  {
+    const float delta = candidate - value;
+
+    if (std::abs(delta) <= threshold && (!found || std::abs(delta) < std::abs(bestDelta)))
+    {
+      bestDelta = delta;
+      guide = candidate;
+      found = true;
+    }
+  }
+
+  if (found)
+    value += bestDelta;
+
+  return found;
+}
+
+void UiLayoutControl::SnapMove(float& left, float& top, float width, float height)
+{
+  mGuidesX.clear();
+  mGuidesY.clear();
+  const float threshold = kSnapPixels / std::max(Scale(), 1e-4f);
+
+  // Three anchors per axis: the element snaps when any edge or centre aligns.
+  float guide = 0.f;
+  float best = 0.f;
+  bool found = false;
+
+  for (const float anchor : {left, left + width * 0.5f, left + width})
+  {
+    float aligned = anchor;
+    float candidateGuide = 0.f;
+
+    if (AlignEdge(aligned, true, threshold, candidateGuide))
+    {
+      const float delta = aligned - anchor;
+
+      if (!found || std::abs(delta) < std::abs(best))
+      {
+        best = delta;
+        guide = candidateGuide;
+        found = true;
+      }
+    }
+  }
+
+  if (found)
+  {
+    left += best;
+    mGuidesX.push_back(guide);
+  }
+  else
+  {
+    left = GridSnap(left);
+  }
+
+  found = false;
+
+  for (const float anchor : {top, top + height * 0.5f, top + height})
+  {
+    float aligned = anchor;
+    float candidateGuide = 0.f;
+
+    if (AlignEdge(aligned, false, threshold, candidateGuide))
+    {
+      const float delta = aligned - anchor;
+
+      if (!found || std::abs(delta) < std::abs(best))
+      {
+        best = delta;
+        guide = candidateGuide;
+        found = true;
+      }
+    }
+  }
+
+  if (found)
+  {
+    top += best;
+    mGuidesY.push_back(guide);
+  }
+  else
+  {
+    top = GridSnap(top);
+  }
+}
+
+void UiLayoutControl::SnapResize(float left, float top, float& width, float& height,
+                                 bool keepAspect, float aspect)
+{
+  mGuidesX.clear();
+  mGuidesY.clear();
+  const float threshold = kSnapPixels / std::max(Scale(), 1e-4f);
+  float right = left + width;
+  float bottom = top + height;
+  float guide = 0.f;
+
+  if (AlignEdge(right, true, threshold, guide))
+    mGuidesX.push_back(guide);
+  else
+    right = GridSnap(right);
+
+  if (AlignEdge(bottom, false, threshold, guide))
+    mGuidesY.push_back(guide);
+  else
+    bottom = GridSnap(bottom);
+
+  width = std::max(kMinSpecSize, right - left);
+
+  if (keepAspect && aspect > 0.f)
+    height = std::max(kMinSpecSize, width / aspect);
+  else
+    height = std::max(kMinSpecSize, bottom - top);
 }
 
 void UiLayoutControl::Draw(::iplug::igraphics::IGraphics& g)
@@ -77,12 +248,30 @@ void UiLayoutControl::Draw(::iplug::igraphics::IGraphics& g)
     g.DrawText(text, element.id.c_str(), bounds.GetPadded(-3.f).GetFromTop(14.f));
     g.FillRect(mTheme.accent, HandleBounds(bounds));
   }
+
+  // Alignment guides for the gesture in progress.
+  const float scale = Scale();
+
+  for (const float guide : mGuidesX)
+  {
+    const float x = frame.L + guide * scale;
+    g.DrawLine(mTheme.accent, x, frame.T, x, frame.B, nullptr, 1.f);
+  }
+
+  for (const float guide : mGuidesY)
+  {
+    const float y = frame.T + guide * scale;
+    g.DrawLine(mTheme.accent, frame.L, y, frame.R, y, nullptr, 1.f);
+  }
 }
 
 void UiLayoutControl::OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod)
 {
   if (!mod.L)
     return;
+
+  if (auto* ui = GetUI())
+    ui->SetKeyboardFocus(this);
 
   mIndex = -1;
   mMode = DragMode::None;
@@ -105,6 +294,10 @@ void UiLayoutControl::OnMouseDown(float x, float y, const ::iplug::igraphics::IM
       mGrabY = y;
       mDragging = true;
       mSelected = mSpec.elements[static_cast<std::size_t>(index)].id;
+
+      if (OnSelect)
+        OnSelect(mSelected);
+
       SetDirty(false);
       return;
     }
@@ -112,7 +305,7 @@ void UiLayoutControl::OnMouseDown(float x, float y, const ::iplug::igraphics::IM
 }
 
 void UiLayoutControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
-                                  const ::iplug::igraphics::IMouseMod& /*mod*/)
+                                  const ::iplug::igraphics::IMouseMod& mod)
 {
   if (!mDragging || mIndex < 0)
     return;
@@ -128,6 +321,7 @@ void UiLayoutControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
   const float specHeight = static_cast<float>(mSpec.height);
   const float deltaX = (x - mGrabX) / scale;
   const float deltaY = (y - mGrabY) / scale;
+  const bool snap = !mod.A;
   float left = element.x;
   float top = element.y;
   float width = element.width;
@@ -135,15 +329,49 @@ void UiLayoutControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
 
   if (mMode == DragMode::Move)
   {
-    left = std::clamp(std::round(element.x + deltaX), 0.f, specWidth - element.width);
-    top = std::clamp(std::round(element.y + deltaY), 0.f, specHeight - element.height);
+    left = element.x + deltaX;
+    top = element.y + deltaY;
+
+    if (snap)
+      SnapMove(left, top, width, height);
+    else
+    {
+      mGuidesX.clear();
+      mGuidesY.clear();
+      left = std::round(left);
+      top = std::round(top);
+    }
+
+    left = std::clamp(left, 0.f, std::max(0.f, specWidth - width));
+    top = std::clamp(top, 0.f, std::max(0.f, specHeight - height));
   }
   else
   {
-    width = std::clamp(std::round(element.width + deltaX), kMinSpecSize,
-                       specWidth - element.x);
-    height = std::clamp(std::round(element.height + deltaY), kMinSpecSize,
-                        specHeight - element.y);
+    width = element.width + deltaX;
+    height = element.height + deltaY;
+
+    const float aspect = element.height > 0.f ? element.width / element.height : 0.f;
+
+    if (mod.S && aspect > 0.f)
+    {
+      if (std::abs(deltaX) >= std::abs(deltaY))
+        height = width / aspect;
+      else
+        width = height * aspect;
+    }
+
+    if (snap)
+      SnapResize(left, top, width, height, mod.S, aspect);
+    else
+    {
+      mGuidesX.clear();
+      mGuidesY.clear();
+      width = std::round(width);
+      height = std::round(height);
+    }
+
+    width = std::clamp(width, kMinSpecSize, std::max(kMinSpecSize, specWidth - left));
+    height = std::clamp(height, kMinSpecSize, std::max(kMinSpecSize, specHeight - top));
   }
 
   mDragged = IRECT(frame.L + left * scale, frame.T + top * scale,
@@ -154,6 +382,9 @@ void UiLayoutControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
 void UiLayoutControl::OnMouseUp(float /*x*/, float /*y*/,
                                 const ::iplug::igraphics::IMouseMod& /*mod*/)
 {
+  mGuidesX.clear();
+  mGuidesY.clear();
+
   if (!mDragging || mIndex < 0)
   {
     mDragging = false;
@@ -177,5 +408,42 @@ void UiLayoutControl::OnMouseUp(float /*x*/, float /*y*/,
     static_cast<float>(std::lround((mDragged.B - frame.T) / scale)));
   OnChange(id, bounds);
   SetDirty(false);
+}
+
+bool UiLayoutControl::OnKeyDown(float /*x*/, float /*y*/, const ::iplug::IKeyPress& key)
+{
+  if (mSelected.empty())
+    return false;
+
+  const UiElement* element = nullptr;
+
+  for (const UiElement& candidate : mSpec.elements)
+  {
+    if (candidate.id == mSelected)
+      element = &candidate;
+  }
+
+  if (element == nullptr || !OnChange)
+    return false;
+
+  const float step = key.S ? 10.f : 1.f;
+  float left = element->x;
+  float top = element->y;
+
+  switch (key.VK)
+  {
+    case ::iplug::kVK_LEFT: left -= step; break;
+    case ::iplug::kVK_RIGHT: left += step; break;
+    case ::iplug::kVK_UP: top -= step; break;
+    case ::iplug::kVK_DOWN: top += step; break;
+    default: return false;
+  }
+
+  left = std::clamp(left, 0.f, std::max(0.f, static_cast<float>(mSpec.width) - element->width));
+  top = std::clamp(top, 0.f, std::max(0.f, static_cast<float>(mSpec.height) - element->height));
+  OnChange(element->id,
+           IRECT(left, top, left + element->width, top + element->height));
+  SetDirty(false);
+  return true;
 }
 } // namespace galah::iplug

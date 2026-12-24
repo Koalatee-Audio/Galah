@@ -14,6 +14,7 @@ void RunGraphHandoffChecks();
 void RunGraphJsonChecks();
 void RunGraphRunnerChecks();
 void RunGraphStateChecks();
+void RunMeterChecks();
 void RunMixerChecks();
 void RunNodeEnabledChecks();
 void RunParameterChecks();
@@ -50,6 +51,7 @@ int main()
   RunGraphJsonChecks();
   RunGraphRunnerChecks();
   RunGraphStateChecks();
+  RunMeterChecks();
   RunMixerChecks();
   RunNodeEnabledChecks();
   RunParameterChecks();
