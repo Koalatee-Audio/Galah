@@ -1,7 +1,7 @@
 # Galah platform plan
 
-**Status:** in progress (G0-G7 and G9-G10 done; G8 has the pedal-board view
-deferred to G12; G11 is the first product).
+**Status:** in progress (G0-G7, G9-G10 and G11's P0-P7 done; G8 has the
+pedal-board view deferred to G12; G11 is the first product and P8 is partial).
 **Created:** 2026-12-16.
 **Updated:** 2026-12-21.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
@@ -420,9 +420,9 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     Bias, Low, High, Presence, Level) and a UI spec with a boutique skin.
   - UI: the kit's knobs and toggles plus a footswitch and an LED (new
     `galahiplug` controls, each with a gallery row), in the light/dark Theme.
-  - Packaging: `galahhost` builds the standalone app (and VST3 once the
-    wrapper is ready) from the document. No preset system: it is a demo
-    product.
+  - Packaging: `galahhost` builds the standalone app (and VST3/CLAP once the
+    wrapper was ready) from the document. The original demo scope had no
+    preset system; P7 added the preset browser on 2026-12-24 (see below).
   - Test rig: in the lab only - the pedal is auditioned into a clean NAM amp
     model and a cab IR (the repo's example `.nam`/`.wav` assets stand in until
     a clean model is chosen). The product graph stays the pedal alone.
@@ -469,6 +469,18 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     the generic `ProductPlugin`, the versioned state, the descriptor/asset
     embedding, the shared UI element factory, theme editing, meter output
     parameters and designer undo/redo. P7 and P8 remain.
+  - **2026-12-24 (P7):** P7 is done. Every product format now has a header with
+    a searchable preset dropdown; the standalone app adds a footer with the
+    CPU/latency readout and the settings button. User presets are versioned
+    `.galahpreset` JSON files under `<user config>/<manufacturer>/<product>/
+    presets` (`%APPDATA%\Koalatee Audio\Bin Chicken\presets` on Windows), and
+    the state formats/migration path are documented in
+    `docs/design/state-versions.md`. GalahLab's LAYOUT EDITOR preview draws
+    matching placeholders for the fixed chrome, and image elements may be
+    placed past the canvas edge (clipped). P8 remains partial: macros,
+    parameter switches and the structural switch model are in; switch-driven
+    structural disabling and disabling UI controls bound to inactive
+    parameters are open.
   - **2026-12-23:** P5 detour into `galahhost`: `ProductState` (versioned
     graph chunk + host parameter values), `ProductParameters` (host parameter
     registration) and the `ProductPlugin` base that owns the generic plugin

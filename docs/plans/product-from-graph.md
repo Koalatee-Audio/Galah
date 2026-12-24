@@ -24,18 +24,22 @@ Exactly one product for now, so the plan is proven end to end before it grows:
   clean NAM amp model and a cab IR (the repo's example `.nam`/`.wav` assets
   stand in until a clean model is chosen). Optional later: gate and a
   cathedral-ish ambience.
-- **Exposed parameters:** Drive, Bias, Low, High, Presence, Level (the host
-  parameter list), with a footswitch for bypass and an LED in the UI.
-- **UI:** a boutique skin from the Theme: six knobs, a footswitch, an LED,
-  a product wordmark. The pedal-board view is not involved (it is deferred).
-- **Deliverable:** a `galahhost` standalone app (VST3 when the wrapper is
-  ready) built from the product document. No presets: it is a demo product.
+- **Exposed parameters:** Drive, Bias, Low, High, Presence, Level and Fat
+  (the host parameter list), plus the Mix macro, with a footswitch for bypass
+  and an LED in the UI.
+- **UI:** a boutique skin from the Theme: eight knobs, a footswitch, an LED,
+  a product wordmark and an ibis background image. The pedal-board view is not
+  involved (it is deferred).
+- **Deliverable:** a `galahhost` standalone app (and VST3/CLAP once the
+  wrapper was ready) built from the product document. Presets were outside the
+  original demo scope and were added on 2026-12-24 as P7.
 - **Acceptance:** the same document that designs it builds it, and playing
   through the app sounds the same as the lab.
 
-The rest of this plan describes the mechanism that product needs: P0-P6.
-Presets (P7) are out of scope for the demo, and logic blocks (P8) can wait
-until after it ships.
+The rest of this plan describes the mechanism that product needs: P0-P8.
+P0-P7 are done. Logic blocks (P8) are partial: macros, parameter switches and
+the structural switch model are in, while switch-driven structural disabling
+and disabling UI controls bound to inactive parameters remain.
 
 ## Goal
 

@@ -5,15 +5,32 @@ built by `galahhost` from its product document.
 
 ## Files
 
-- `BinChicken.galahlab.json` - the product document: the pedal graph, the six
-  exposed parameters (Drive, Bias, Low, High, Presence, Level), the UI spec
-  and the product metadata. It opens in GalahLab like any document.
+- `BinChicken.galahlab.json` - the product document: the pedal graph, the
+  exposed parameters (Drive, Bias, Low, High, Presence, Level, Fat) and the
+  Mix macro, the UI spec and the product metadata. It opens in GalahLab like
+  any document.
 - `BinChicken.audition.galahlab.json` - the lab test rig: the same pedal
   followed by a clean NAM amp model and a cab IR. Lab only; the product graph
   stays the pedal alone. The amp and cab paths are relative to the repository
   root, so launch the lab from there (`run-galahlab.bat` does).
 - `BinChicken.cpp` / `config.h` - the thin iPlug2 host target; `galahhost`
-  builds the parameters, graph and editor from the document.
+  builds the parameters, graph, editor chrome and preset browser from the
+  document and this product adds only the embedded document and the
+  `ID_PREFERENCES` settings action.
+- `resources/` - the fonts and `background.png` embedded by
+  `galah_add_product()` (`RESOURCES` in `CMakeLists.txt`); the document
+  references them by file name, so a new font or image must be listed there.
+
+## Header, footer and presets
+
+The product wrapper draws a fixed header with the searchable preset dropdown
+in every format (standalone, VST3 and CLAP). The standalone app adds a footer
+with the DSP/latency readout and the settings button. Presets are stored as
+`.galahpreset` JSON files under
+`%APPDATA%\Koalatee Audio\Bin Chicken\presets` on Windows (with platform
+equivalents on macOS/Linux); the built-in **Default** preset restores the
+document's defaults. See `docs/design/state-versions.md` for the versioned
+state formats and migration path.
 
 ## Pedal chain
 

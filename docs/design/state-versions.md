@@ -37,6 +37,18 @@ Presets carry the same graph chunk and host parameter array as the product
 state, so a graph chunk migration (`GLSG` v2 -> v3) applies to both, and the
 preset file has its own wrapper version for changes to the file itself.
 
+## Platform notes
+
+- All preset and state file I/O runs on the UI thread (the preset browser's
+  save/load/delete and state restore); the audio thread only ever sees the
+  compiled graph and plain parameter values.
+- Linux and macOS use their native user config directories (see the table);
+  only Windows has been built and run so far.
+- WASM is preview-only: Emscripten's in-memory filesystem does not survive a
+  reload, so user presets are not persisted in a WASM build. iPlug2's
+  `WEB_API` mounts IDBFS at `/<PLUG_NAME>_data` if a wasm product ever needs
+  persistence.
+
 ## DBLR v3 adapter
 
 Dropbear Loader's v3 state is not a `GLSP` product state blob: it predates

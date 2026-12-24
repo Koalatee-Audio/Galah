@@ -53,8 +53,9 @@ rules, stop and ask instead of guessing.
 - **`src/`** - tools: whole applications built on the platform (GalahLab).
 - **`tests/`** - first-party tests for the libraries.
 
-Product-specific code (pedal skins, presets, the Dropbear Loader shell) stays
-in the product repository.
+Product-specific code (pedal skins, product-specific preset data, the
+Dropbear Loader shell) stays in the product repository; the generic product
+chrome and preset browser live in `galahhost`/`galahiplug`.
 
 ## Design rules
 
@@ -121,7 +122,12 @@ in the product repository.
   GalahLab-app`). The first build of an iPlug2 target compiles the framework
   and can take many minutes: start it in the background instead of blocking.
   Targets: `GalahLab-app`, `BinChicken-app`, `BinChicken-vst3`,
-  `ControlGallery-app`, `galah_tests`; executables land in `build/out/`. Presets: `windows-x64`, `release`, `debug`, `asan`, `wasm`.
+  `BinChicken-clap`, `ControlGallery-app`, `galah_tests`; executables land in
+  `build/out/`. Presets: `windows-x64`, `release`, `debug`, `asan`, `wasm`.
+- Never run two MSBuild/`cmake --build` invocations against the same build
+  tree at once: `BinChicken-vst3` and `BinChicken-clap` (and other formats)
+  share the same intermediate `.lib`/`.exp` and one fails with `LNK1104`.
+  Run targets sequentially, or one full `cmake --build --preset release`.
 - Never deploy local builds into the user's plugin library: `IPLUG_DEPLOY_PLUGINS`
   stays OFF so plugins remain in `build/out/`, and the host is pointed at that
   folder for development. Only a deliberate release installs into the common
@@ -132,8 +138,8 @@ in the product repository.
 - `galah_tests` links only `Galah::galah`. To test product-side code, compile
   the specific sources into the test target (see the `if(TARGET galahhost)`
   block in `tests/CMakeLists.txt`): `GraphDocument`, `UiSpec`,
-  `ProductRuntime`, `ProductState` and `StandardRegistry` are headless and
-  need no iPlug2.
+  `ProductRuntime`, `ProductPresets`, `ProductState` and `StandardRegistry`
+  are headless and need no iPlug2.
 - `galahiplug` is an INTERFACE library: iPlug2 sources compile inside each
   consuming plugin target, so a change there is verified by building the app.
 - UI changes are verified by launching the app off-screen and capturing its
@@ -182,11 +188,34 @@ in the product repository.
   parameter with a wider range. Convert with `IParam::ToNormalized` /
   `FromNormalized` before a control writes a parameter value, or every position
   past the first two clips to 1.
+- iPlug2 gotcha: `IControl::OnMouseUp()` receives `mod.L == false` on Windows
+  because the button is already released when the up event arrives. Do not gate
+  a button's click on `mod.L` in `OnMouseUp()`; record the press in
+  `OnMouseDown()` and check `mRECT.Contains(x, y)` on release, like
+  `ActionButtonControl` and `IconButtonControl`. (`PresetDropdownControl` had
+  this bug and was unclickable until fixed.)
 - iPlug2 gotcha: in an off-screen capture with synthesized input, raise the
   window first (topmost) and keep the cursor off child controls when sending
   wheel events - controls swallow the wheel. `PrintWindow` includes the 8 px
   border and 31 px caption, so the capture image is offset from the client
-  area by those; compute click points from `ClientToScreen`, not `GetWindowRect`.
+  area by those; compute click points from `ClientToScreen`, not
+  `GetWindowRect`. The black band around a printed capture is that unpainted
+  frame, not app chrome: the client area is the
+  `(8, 31, width - 16, height - 39)` sub-rect (420x620 for Bin Chicken).
+- iPlug2 gotcha: every image/font a product document references must be listed
+  in the product's `galah_add_product() RESOURCES`. A missing image fails
+  silently in the product (invalid bitmap, nothing drawn) while GalahLab still
+  shows it because it loads from the document's `resources/` folder on disk -
+  when the product looks different from the lab, check `RESOURCES` first.
+- Product presets and host state: when a preset is applied from the editor,
+  call `DirtyParametersFromUI()` after writing parameter values so a VST3 host
+  updates its parameter view in a group edit; host-initiated restores keep
+  using `OnParamReset`/`OnRestoreState` without it. Never leave test presets
+  in `%APPDATA%\Koalatee Audio` after UI checks.
+- Layout clipping: only `UiElementType::Image` may be dragged/resized/nudged
+  outside the canvas in `UiLayoutControl`; `UiBinding::clipBounds` clips image
+  drawing to the canvas (the lab preview uses its fitted frame, `galahhost`
+  the editor bounds), and `UiLayoutControl::Draw` clips element boxes too.
 - iPlug2 gotcha: Windows headers define `small` (and `near`/`far`) as macros,
   so never use those identifiers as struct field or variable names in headers
   compiled with iPlug2 on Windows.
@@ -231,6 +260,13 @@ ctest --preset release
   update it as items land so a fresh session can pick up.
 - Keep one task per change set, update checkboxes and record deviations in the
   plan.
+- Mark a plan item `[x]` only when it is built, tested and (for UI) captured.
+  If an interaction still needs real input (Den cannot drive the UI), leave
+  `[ ]` and record exactly what was verified and what remains for a Roam/manual
+  check.
+- Every versioned format and its migration path is listed in
+  `docs/design/state-versions.md`; update that file whenever a version
+  constant, chunk layout or preset format changes.
 
 ## Definition of done
 
