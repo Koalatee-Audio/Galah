@@ -28,6 +28,7 @@
 #include "galahiplug/GraphCanvasControl.h"
 #include "galahiplug/InfoModal.h"
 #include "galahiplug/MenuFieldControl.h"
+#include "galahiplug/ProductChrome.h"
 #include "galahiplug/ThemeModal.h"
 #include "galahiplug/UiElementFactory.h"
 #include "galahiplug/WindowChrome.h"
@@ -2320,6 +2321,26 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
     },
     DEFAULT_ANIMATION_DURATION, false, false, kNoParameter, true));
 
+  // The product wrapper draws fixed chrome over the document UI: a header with
+  // the preset dropdown and, for a standalone app product, a footer with the
+  // status readout and settings button. The placeholders use the same geometry
+  // so the designer reserves the right space; they ignore the mouse.
+  const bool showFooter = [this]()
+  {
+    const std::vector<std::string>& formats = mDocument.Product().product.formats;
+
+    if (formats.empty())
+      return true;
+
+    for (const std::string& format : formats)
+    {
+      if (Lowercase(format) == "app")
+        return true;
+    }
+
+    return false;
+  }();
+
   if (mPreviewLayout)
   {
     auto* layout = new galah::iplug::UiLayoutControl(frame, spec, theme);
@@ -2337,6 +2358,8 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
         mUiElementList->SetSelected(id);
     };
     pGraphics->AttachControl(layout);
+    pGraphics->AttachControl(
+      new galah::iplug::ProductChromePlaceholderControl(frame, mPreviewTheme, scale, showFooter));
     return;
   }
 
@@ -2416,6 +2439,9 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
   binding.labels = [elementLabels](const galah::iplug::UiElement& element)
   { return elementLabels(element.parameter); };
   binding.bypassParameter = kPreviewBypass;
+  // The preview's canvas frame is the clip: an image may hang outside it in
+  // the design, but its outside part must not draw over the lab chrome.
+  binding.clipBounds = frame;
   binding.bitmap = [this, pGraphics](const std::string& asset)
   {
     if (asset.empty() || mDocumentPath.empty())
@@ -2463,6 +2489,9 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
     if (meter.control != nullptr && meter.left >= 0)
       mPreviewMeters.push_back(meter);
   }
+
+  pGraphics->AttachControl(
+    new galah::iplug::ProductChromePlaceholderControl(frame, mPreviewTheme, scale, showFooter));
 }
 
 void GalahLab::UpdatePreviewMeters()

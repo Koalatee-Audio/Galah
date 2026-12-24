@@ -51,6 +51,9 @@ std::vector<ProductMeter> AttachProductUi(::iplug::igraphics::IGraphics& graphic
   { return ElementLabels(document, element); };
   uiBinding.bitmap = binding.bitmap;
   uiBinding.bypassParameter = binding.bypassParameter;
+  // The product editor is the designed canvas: anything hanging past it is
+  // clipped.
+  uiBinding.clipBounds = graphics.GetBounds();
 
   // The product's spec coordinates are the editor's pixels.
   const std::vector<iplug::AttachedUiElement> attached = iplug::AttachUiElements(

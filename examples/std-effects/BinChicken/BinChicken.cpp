@@ -5,8 +5,6 @@
 #include "IPlug_include_in_plug_src.h"
 #include "IControls.h"
 
-#include "galahiplug/IconButtonControl.h"
-#include "galahiplug/Icons.h"
 #include "galahhost/ProductParameters.h"
 
 #include "config.h"
@@ -66,25 +64,20 @@ void BinChicken::AttachEditor(IGraphics& graphics)
 {
   graphics.AttachPanelBackground(mTheme.background);
 
-  // Fonts, images and the document's controls come from the wrapper.
+  // Fonts, images and the document's controls come from the wrapper; the
+  // header (preset browser) and the standalone footer (status + settings) are
+  // attached after this by ProductPlugin.
   AttachDocumentUi(graphics);
-
-  // Audio device settings belong to the app, not the product document.
-  const IRECT bounds = graphics.GetBounds();
-  const IRECT settingsRect(bounds.R - 40.f, bounds.T + 10.f, bounds.R - 10.f,
-                           bounds.T + 40.f);
-  const IText iconText =
-    IText(mTheme.textNormal, EAlign::Center, mTheme.dimText)
-      .WithFont(galah::iplug::kRemixIconFont);
-  graphics.AttachControl(new galah::iplug::IconButtonControl(
-    settingsRect,
-    [](IControl* pControl)
-    {
-#ifdef OS_WIN
-      if (HWND window = GetAncestor(static_cast<HWND>(pControl->GetUI()->GetWindow()), GA_ROOT))
-        SendMessage(window, WM_COMMAND, MAKEWPARAM(ID_PREFERENCES, 0), 0);
-#endif
-    },
-    galah::iplug::kIconRiSettings3Line, iconText, mTheme.text));
 }
+
+#if defined(APP_API)
+void BinChicken::OpenSettings()
+{
+  // Audio device settings belong to the app, not the product document.
+#ifdef OS_WIN
+  if (HWND window = GetAncestor(static_cast<HWND>(GetUI()->GetWindow()), GA_ROOT))
+    SendMessage(window, WM_COMMAND, MAKEWPARAM(ID_PREFERENCES, 0), 0);
+#endif
+}
+#endif
 #endif

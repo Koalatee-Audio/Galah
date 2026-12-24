@@ -194,6 +194,15 @@ in the product repository.
   "Record ...", "Fix ..."), with no type prefixes.
 - G11's details live in `docs/plans/product-from-graph.md`; the platform plan
   links to it.
+- Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
+  holds the shared geometry (header with the centred preset dropdown in every
+  format; standalone-only footer with the status readout and settings button)
+  and GalahLab's LAYOUT EDITOR draws placeholders with the same functions. Its
+  measurements come from `galahiplug::Theme::chrome` (derived from the type
+  scale and padding by `Theme::ResetChrome()`); don't hard-code chrome sizes.
+  User presets are `.galahpreset` JSON files under `<user config>/<manufacturer>/
+  <product>/presets`; every state format and its migration path is listed in
+  `docs/design/state-versions.md`.
 
 ## Verification
 

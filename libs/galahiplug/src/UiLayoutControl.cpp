@@ -23,6 +23,14 @@ float GridSnap(float value)
 {
   return std::round(value / kGridStep) * kGridStep;
 }
+
+/** Images may hang over the canvas edge (a background or logo that bleeds
+ *  past it); every other element stays inside the canvas. The parts outside
+ *  are clipped when drawn. */
+bool CanLeaveCanvas(const UiElement& element)
+{
+  return element.type == UiElementType::Image;
+}
 } // namespace
 
 UiLayoutControl::UiLayoutControl(const ::iplug::igraphics::IRECT& bounds, const UiSpec& spec,
@@ -232,6 +240,9 @@ void UiLayoutControl::Draw(::iplug::igraphics::IGraphics& g)
 {
   const IRECT frame = Frame();
   g.DrawRect(mTheme.panelBorder, frame, nullptr, 1.f);
+  // Elements (an image in particular) may extend past the canvas: clip their
+  // boxes to it so the outside part is not drawn.
+  g.PathClipRegion(frame);
 
   const IText text = IText(mTheme.textSmall, EAlign::Near, mTheme.text).WithFont(mTheme.fontBody);
 
@@ -327,6 +338,8 @@ void UiLayoutControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
   float width = element.width;
   float height = element.height;
 
+  const bool canLeaveCanvas = CanLeaveCanvas(element);
+
   if (mMode == DragMode::Move)
   {
     left = element.x + deltaX;
@@ -342,8 +355,11 @@ void UiLayoutControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
       top = std::round(top);
     }
 
-    left = std::clamp(left, 0.f, std::max(0.f, specWidth - width));
-    top = std::clamp(top, 0.f, std::max(0.f, specHeight - height));
+    if (!canLeaveCanvas)
+    {
+      left = std::clamp(left, 0.f, std::max(0.f, specWidth - width));
+      top = std::clamp(top, 0.f, std::max(0.f, specHeight - height));
+    }
   }
   else
   {
@@ -370,8 +386,16 @@ void UiLayoutControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
       height = std::round(height);
     }
 
-    width = std::clamp(width, kMinSpecSize, std::max(kMinSpecSize, specWidth - left));
-    height = std::clamp(height, kMinSpecSize, std::max(kMinSpecSize, specHeight - top));
+    if (canLeaveCanvas)
+    {
+      width = std::max(kMinSpecSize, width);
+      height = std::max(kMinSpecSize, height);
+    }
+    else
+    {
+      width = std::clamp(width, kMinSpecSize, std::max(kMinSpecSize, specWidth - left));
+      height = std::clamp(height, kMinSpecSize, std::max(kMinSpecSize, specHeight - top));
+    }
   }
 
   mDragged = IRECT(frame.L + left * scale, frame.T + top * scale,
@@ -439,8 +463,11 @@ bool UiLayoutControl::OnKeyDown(float /*x*/, float /*y*/, const ::iplug::IKeyPre
     default: return false;
   }
 
-  left = std::clamp(left, 0.f, std::max(0.f, static_cast<float>(mSpec.width) - element->width));
-  top = std::clamp(top, 0.f, std::max(0.f, static_cast<float>(mSpec.height) - element->height));
+  if (!CanLeaveCanvas(*element))
+  {
+    left = std::clamp(left, 0.f, std::max(0.f, static_cast<float>(mSpec.width) - element->width));
+    top = std::clamp(top, 0.f, std::max(0.f, static_cast<float>(mSpec.height) - element->height));
+  }
   OnChange(element->id,
            IRECT(left, top, left + element->width, top + element->height));
   SetDirty(false);

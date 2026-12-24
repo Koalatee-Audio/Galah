@@ -50,6 +50,51 @@ struct Theme
   /** Standard inner padding between a control's border and its content. */
   float padding = 8.f;
 
+  /**
+   * Product chrome measurements: the header band with the centred preset
+   * dropdown, the standalone footer band with the status readout and settings
+   * button, and the preset browser panel. ResetChrome() derives them from the
+   * type scale and padding so a theme change scales the chrome with it; a
+   * theme may set any field explicitly afterwards.
+   */
+  struct Chrome
+  {
+    /** Top band that carries the preset dropdown. */
+    float headerHeight = 36.f;
+    /** Bottom band that carries the status readout and settings button. */
+    float footerHeight = 28.f;
+    /** Height of the header's preset field. */
+    float dropdownHeight = 24.f;
+    /** Widest the preset field gets before the margins take over. */
+    float dropdownMaxWidth = 240.f;
+    /** Horizontal margin between the chrome and the editor edge. */
+    float sideMargin = 12.f;
+    /** Square size of the footer's settings button. */
+    float settingsButtonSize = 24.f;
+    /** Gap between the settings button and the footer's right edge. */
+    float settingsButtonInset = 4.f;
+    /** Size of the preset browser panel under the dropdown. */
+    float menuMaxWidth = 304.f;
+    float menuMaxHeight = 320.f;
+  };
+  Chrome chrome;
+
+  /** Recomputes the chrome metrics from the type scale and padding: one text
+   *  line plus field padding for the controls, and one control plus a thin
+   *  margin for the bands. */
+  void ResetChrome()
+  {
+    chrome.dropdownHeight = textSmall + 10.f;
+    chrome.headerHeight = chrome.dropdownHeight + 12.f;
+    chrome.dropdownMaxWidth = textNormal * 15.f;
+    chrome.settingsButtonSize = textNormal + padding;
+    chrome.footerHeight = chrome.settingsButtonSize + 4.f;
+    chrome.settingsButtonInset = padding * 0.5f;
+    chrome.sideMargin = padding + 4.f;
+    chrome.menuMaxWidth = textNormal * 19.f;
+    chrome.menuMaxHeight = textNormal * 20.f;
+  }
+
   /** Font family for general UI text, loaded by the consumer with
    *  IGraphics::LoadFont(). Unset falls back to iPlug's default font. */
   const char* fontBody = nullptr;

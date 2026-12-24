@@ -18,6 +18,7 @@ set(GALAH_TEST_SOURCES
   test_parameters.cpp
   test_processor.cpp
   test_product.cpp
+  test_product_presets.cpp
   test_product_runtime.cpp
   test_product_state.cpp
   test_switch.cpp
@@ -51,6 +52,7 @@ if(TARGET galahhost)
   target_sources(galah_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/GraphDocument.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/UiSpec.cpp
+    ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductPresets.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductRuntime.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductState.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/StandardRegistry.cpp)

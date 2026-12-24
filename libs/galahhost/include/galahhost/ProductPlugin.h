@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -12,10 +13,18 @@
 #include "galah/ProcessorRegistry.h"
 #include "galah/Smoothing.h"
 
+#include "galahiplug/Modal.h"
 #include "galahiplug/Theme.h"
 
 #include "galahhost/ProductEditor.h"
 #include "galahhost/ProductRuntime.h"
+#include "galahhost/ProductState.h"
+
+namespace galah::iplug
+{
+class PresetDropdownControl;
+class PresetMenuModal;
+} // namespace galah::iplug
 
 namespace galah::host
 {
@@ -58,6 +67,12 @@ protected:
    *  galahnam registers its NAM/IR nodes on top. */
   virtual ProcessorRegistry MakeRegistry() const;
 
+#if defined(APP_API)
+  /** Opens the standalone app's audio/MIDI preferences; a product implements
+   *  this with its own ID_PREFERENCES resource id. */
+  virtual void OpenSettings() {}
+#endif
+
   /** Owned theme value: controls keep a reference to it for their lifetime.
    *  A product customizes it in its constructor and uses it in AttachEditor. */
   galah::iplug::Theme mTheme = iplug::DefaultDarkTheme();
@@ -76,6 +91,38 @@ private:
   /** Builds mTheme from the document's skin choices (mode and fonts). */
   void ApplyDocumentTheme();
 
+  /** Attaches the fixed product chrome over the document UI: the header with
+   *  the preset dropdown and, in the standalone app, the footer with the
+   *  status readout and the settings button. */
+  void AttachChrome(::iplug::igraphics::IGraphics& graphics);
+
+  /** Captures the document graph plus every host parameter value: the shape
+   *  both the host state and a saved preset use. */
+  ProductState CaptureState() const;
+
+  /** Restores a product state into the runtime and host parameters. The
+   *  caller re-prepares the graph afterwards (OnRestoreState()). */
+  bool ApplyProductState(const ProductState& state);
+
+  /** Rebuilds the browser's list from the user preset folder. */
+  void RefreshPresetMenu();
+
+  /** Opens the searchable preset browser under the header dropdown. */
+  void OpenPresetMenu();
+
+  /** Loads Default or a user preset and refreshes the dropdown. */
+  void LoadPreset(const std::string& name);
+
+  /** Saves the current state as a user preset; false on an invalid name or an
+   *  I/O failure. */
+  bool SavePreset(const std::string& name);
+
+  /** Deletes a user preset; the loaded preset falls back to Default. */
+  void DeletePreset(const std::string& name);
+
+  /** Updates the header dropdown's text from mCurrentPresetName. */
+  void RefreshPresetDisplay();
+
 #if defined(APP_API)
   /** Accumulates the block's processing time into the published DSP load. */
   void RecordCpuBlock(std::chrono::steady_clock::time_point blockStart);
@@ -85,16 +132,21 @@ private:
   void ResetCpuBlockTiming();
 
 #if IPLUG_EDITOR
-  /** Attaches the footer CPU/latency readout (standalone only: a plugin's host
-   *  reports those). */
-  void AttachStatusReadout(::iplug::igraphics::IGraphics& graphics);
-
   /** Refreshes the footer readout from OnIdle, throttled to a readable rate. */
   void UpdateStatusReadout();
 #endif
 #endif
 
   ProductRuntime mRuntime;
+  // The preset browser: the Default preset is the document's defaults; user
+  // presets are files in mPresetDirectory. The graph state and preset share
+  // the ProductState shape.
+  std::filesystem::path mPresetDirectory;
+  std::string mCurrentPresetName = "Default";
+  ProductState mDefaultState;
+  galah::iplug::PresetDropdownControl* mPresetDropdown = nullptr;
+  galah::iplug::PresetMenuModal* mPresetModal = nullptr;
+  galah::iplug::ModalStack mPresetModalStack;
   // Embedded UI assets: bitmaps by asset name, and the meters fed from the
   // graph store in OnIdle. mAssetsGraphics remembers which editor loaded them.
   std::map<std::string, ::iplug::igraphics::IBitmap> mBitmaps;

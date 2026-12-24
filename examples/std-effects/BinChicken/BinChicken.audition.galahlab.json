@@ -1,153 +1,165 @@
 {
-    "version":  2,
-    "nextId":  18,
+    "calculations":  [
+                         {
+                             "arguments":  {
+                                               "division":  "1/32"
+                                           },
+                             "kind":  "tempo_sync",
+                             "target":  "n12/time"
+                         }
+                     ],
     "graph":  {
-                  "version":  2,
+                  "inputs":  [
+                                 {
+                                     "node":  0,
+                                     "port":  0
+                                 }
+                             ],
                   "nodes":  [
                                 {
                                     "id":  3,
-                                    "type":  "gain_db",
                                     "parameters":  {
                                                        "gain":  18.0
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "gain_db"
                                 },
                                 {
                                     "id":  4,
-                                    "type":  "waveshaper",
                                     "parameters":  {
-                                                       "mode":  1,
-                                                       "oversample":  1
+                                                       "mode":  1.0,
+                                                       "oversample":  1.0
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "waveshaper"
                                 },
                                 {
                                     "id":  5,
-                                    "type":  "bias",
                                     "parameters":  {
                                                        "bias":  0.2
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "bias"
                                 },
                                 {
                                     "id":  6,
-                                    "type":  "gain_db",
                                     "parameters":  {
                                                        "gain":  12.0
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "gain_db"
                                 },
                                 {
                                     "id":  7,
-                                    "type":  "waveshaper",
                                     "parameters":  {
-                                                       "mode":  0,
-                                                       "oversample":  2
+                                                       "mode":  0.0,
+                                                       "oversample":  2.0
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "waveshaper"
                                 },
                                 {
                                     "id":  8,
-                                    "type":  "waveshaper",
                                     "parameters":  {
-                                                       "mode":  1,
-                                                       "oversample":  2
+                                                       "mode":  1.0,
+                                                       "oversample":  2.0
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "waveshaper"
                                 },
                                 {
                                     "id":  9,
-                                    "type":  "mixer2",
                                     "parameters":  {
                                                        "gain0":  0.5,
                                                        "gain1":  0.5
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "mixer2"
                                 },
                                 {
                                     "id":  10,
-                                    "type":  "dc_block",
                                     "parameters":  {
                                                        "frequency":  10.0
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "dc_block"
                                 },
                                 {
                                     "id":  11,
-                                    "type":  "svf",
                                     "parameters":  {
-                                                       "mode":  1,
                                                        "frequency":  120.0,
-                                                       "q":  0.707,
-                                                       "gain":  0.0
+                                                       "gain":  0.0,
+                                                       "mode":  1.0,
+                                                       "q":  0.707
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "svf"
                                 },
                                 {
                                     "id":  12,
-                                    "type":  "svf",
                                     "parameters":  {
-                                                       "mode":  0,
                                                        "frequency":  6000.0,
-                                                       "q":  0.707,
-                                                       "gain":  0.0
+                                                       "gain":  0.0,
+                                                       "mode":  0.0,
+                                                       "q":  0.707
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "svf"
                                 },
                                 {
                                     "id":  13,
-                                    "type":  "svf",
                                     "parameters":  {
-                                                       "mode":  5,
                                                        "frequency":  1800.0,
-                                                       "q":  1.2,
-                                                       "gain":  4.0
+                                                       "gain":  4.0,
+                                                       "mode":  5.0,
+                                                       "q":  1.2
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "svf"
                                 },
                                 {
                                     "id":  14,
-                                    "type":  "gain_db",
                                     "parameters":  {
                                                        "gain":  -20.0
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "gain_db"
                                 },
                                 {
                                     "id":  15,
-                                    "type":  "echo",
                                     "parameters":  {
-                                                       "time":  60.0,
                                                        "feedback":  0.15,
-                                                       "mix":  0.25
+                                                       "mix":  0.25,
+                                                       "time":  60.0
                                                    },
                                     "state":  {
 
-                                              }
+                                              },
+                                    "type":  "echo"
                                 },
                                 {
                                     "id":  16,
@@ -170,6 +182,13 @@
                                               }
                                 }
                             ],
+                  "outputs":  [
+                                  {
+                                      "node":  14,
+                                      "port":  0
+                                  }
+                              ],
+                  "version":  3,
                   "wires":  [
                                 {
                                     "fromNode":  0,
@@ -261,423 +280,439 @@
                                     "toNode":  14,
                                     "toPort":  0
                                 }
-                            ],
-                  "inputs":  [
-                                 {
-                                     "node":  0,
-                                     "port":  0
-                                 }
-                             ],
-                  "outputs":  [
-                                  {
-                                      "node":  14,
-                                      "port":  0
-                                  }
-                              ]
+                            ]
               },
+    "macros":  [
+                   {
+                       "default":  0.5,
+                       "id":  "mix",
+                       "max":  1.0,
+                       "min":  0.0,
+                       "name":  "Mix",
+                       "targets":  [
+                                       {
+                                           "offset":  0.0,
+                                           "path":  "n6/gain0",
+                                           "scale":  1.0
+                                       },
+                                       {
+                                           "offset":  1.0,
+                                           "path":  "n6/gain1",
+                                           "scale":  -1.0
+                                       }
+                                   ]
+                   }
+               ],
+    "nextId":  18,
+    "parameters":  [
+                       {
+                           "default":  18.0,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Gain",
+                           "id":  "drive",
+                           "max":  48.0,
+                           "min":  -24.0,
+                           "name":  "Drive",
+                           "path":  "n0/gain",
+                           "skew":  1.0,
+                           "unit":  "dB",
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "default":  0.2,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Gain",
+                           "id":  "bias",
+                           "max":  0.5,
+                           "min":  -0.5,
+                           "name":  "Bias",
+                           "path":  "n2/bias",
+                           "skew":  1.0,
+                           "unit":  "",
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "default":  120.0,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Tone",
+                           "id":  "low",
+                           "max":  2000.0,
+                           "min":  20.0,
+                           "name":  "Low",
+                           "path":  "n8/frequency",
+                           "skew":  0.5,
+                           "unit":  "Hz",
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "default":  6000.0,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Tone",
+                           "id":  "high",
+                           "max":  12000.0,
+                           "min":  1000.0,
+                           "name":  "High",
+                           "path":  "n9/frequency",
+                           "skew":  0.5,
+                           "unit":  "Hz",
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "default":  4.0,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Tone",
+                           "id":  "presence",
+                           "max":  12.0,
+                           "min":  -12.0,
+                           "name":  "Presence",
+                           "path":  "n10/gain",
+                           "skew":  1.0,
+                           "unit":  "dB",
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "default":  -20.0,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Output",
+                           "id":  "level",
+                           "max":  0.0,
+                           "min":  -48.0,
+                           "name":  "Level",
+                           "path":  "n11/gain",
+                           "skew":  1.0,
+                           "unit":  "dB",
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "default":  0.25,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Output",
+                           "id":  "fat",
+                           "max":  1.0,
+                           "min":  0.0,
+                           "name":  "Fat",
+                           "path":  "n12/mix",
+                           "skew":  1.0,
+                           "unit":  "",
+                           "valueLabels":  [
+
+                                           ]
+                       }
+                   ],
     "positions":  {
                       "16":  {
                                  "y":  780,
                                  "x":  584
                              },
                       "3":  {
-                                "x":  304,
-                                "y":  120
+                                "x":  304.0,
+                                "y":  120.0
                             },
                       "5":  {
-                                "x":  864,
-                                "y":  120
+                                "x":  864.0,
+                                "y":  120.0
                             },
                       "12":  {
-                                 "x":  584,
-                                 "y":  560
+                                 "x":  584.0,
+                                 "y":  560.0
                              },
                       "10":  {
-                                 "x":  24,
-                                 "y":  560
+                                 "x":  24.0,
+                                 "y":  560.0
                              },
                       "2":  {
                                 "y":  780,
                                 "x":  1144
                             },
                       "8":  {
-                                "x":  584,
-                                "y":  340
+                                "x":  584.0,
+                                "y":  340.0
                             },
                       "17":  {
                                  "y":  780,
                                  "x":  864
                              },
-                      "11":  {
-                                 "x":  304,
-                                 "y":  560
+                      "15":  {
+                                 "x":  304.0,
+                                 "y":  780.0
                              },
                       "1":  {
-                                "x":  24,
-                                "y":  120
+                                "x":  24.0,
+                                "y":  120.0
                             },
                       "9":  {
-                                "x":  864,
-                                "y":  340
+                                "x":  864.0,
+                                "y":  340.0
                             },
                       "14":  {
-                                 "x":  24,
-                                 "y":  780
+                                 "x":  24.0,
+                                 "y":  780.0
                              },
                       "7":  {
-                                "x":  304,
-                                "y":  340
+                                "x":  304.0,
+                                "y":  340.0
                             },
-                      "15":  {
-                                 "x":  304,
-                                 "y":  780
+                      "11":  {
+                                 "x":  304.0,
+                                 "y":  560.0
                              },
                       "6":  {
-                                "x":  24,
-                                "y":  340
+                                "x":  24.0,
+                                "y":  340.0
                             },
                       "4":  {
-                                "x":  584,
-                                "y":  120
+                                "x":  584.0,
+                                "y":  120.0
                             },
                       "13":  {
-                                 "x":  864,
-                                 "y":  560
+                                 "x":  864.0,
+                                 "y":  560.0
                              }
                   },
-    "parameters":  [
-                       {
-                           "id":  "drive",
-                           "path":  "n0/gain",
-                           "name":  "Drive",
-                           "group":  "Gain",
-                           "min":  -24.0,
-                           "max":  48.0,
-                           "default":  18.0,
-                           "skew":  1.0,
-                           "unit":  "dB",
-                           "flags":  [
-
-                                     ],
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "id":  "bias",
-                           "path":  "n2/bias",
-                           "name":  "Bias",
-                           "group":  "Gain",
-                           "min":  -0.5,
-                           "max":  0.5,
-                           "default":  0.2,
-                           "skew":  1.0,
-                           "unit":  "",
-                           "flags":  [
-
-                                     ],
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "id":  "low",
-                           "path":  "n8/frequency",
-                           "name":  "Low",
-                           "group":  "Tone",
-                           "min":  20.0,
-                           "max":  2000.0,
-                           "default":  120.0,
-                           "skew":  0.5,
-                           "unit":  "Hz",
-                           "flags":  [
-
-                                     ],
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "id":  "high",
-                           "path":  "n9/frequency",
-                           "name":  "High",
-                           "group":  "Tone",
-                           "min":  1000.0,
-                           "max":  12000.0,
-                           "default":  6000.0,
-                           "skew":  0.5,
-                           "unit":  "Hz",
-                           "flags":  [
-
-                                     ],
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "id":  "presence",
-                           "path":  "n10/gain",
-                           "name":  "Presence",
-                           "group":  "Tone",
-                           "min":  -12.0,
-                           "max":  12.0,
-                           "default":  4.0,
-                           "skew":  1.0,
-                           "unit":  "dB",
-                           "flags":  [
-
-                                     ],
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "id":  "level",
-                           "path":  "n11/gain",
-                           "name":  "Level",
-                           "group":  "Output",
-                           "min":  -48.0,
-                           "max":  0.0,
-                           "default":  -20.0,
-                           "skew":  1.0,
-                           "unit":  "dB",
-                           "flags":  [
-
-                                     ],
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "id":  "fat",
-                           "path":  "n12/mix",
-                           "name":  "Fat",
-                           "group":  "Output",
-                           "min":  0.0,
-                           "max":  1.0,
-                           "default":  0.25,
-                           "skew":  1.0,
-                           "unit":  "",
-                           "flags":  [
-
-                                     ],
-                           "valueLabels":  [
-
-                                           ]
-                       }
-                   ],
-    "macros":  [
-                   {
-                       "id":  "mix",
-                       "name":  "Mix",
-                       "min":  0.0,
-                       "max":  1.0,
-                       "default":  0.5,
-                       "targets":  [
-                                       {
-                                           "path":  "n6/gain0",
-                                           "scale":  1.0,
-                                           "offset":  0.0
-                                       },
-                                       {
-                                           "path":  "n6/gain1",
-                                           "scale":  -1.0,
-                                           "offset":  1.0
-                                       }
-                                   ]
-                   }
-               ],
-    "calculations":  [
-                         {
-                             "target":  "n12/time",
-                             "kind":  "tempo_sync",
-                             "arguments":  {
-                                               "division":  "1/32"
-                                           }
-                         }
-                     ],
     "product":  {
-                    "name":  "Bin Chicken",
-                    "manufacturer":  "Koalatee Audio",
-                    "uniqueId":  "BnCk",
                     "formats":  [
                                     "app",
                                     "vst3"
-                                ]
+                                ],
+                    "manufacturer":  "Koalatee Audio",
+                    "name":  "Bin Chicken",
+                    "uniqueId":  "BnCk"
                 },
     "ui":  {
-               "width":  420,
-               "height":  620,
                "elements":  [
                                 {
+                                    "asset":  "background.png",
+                                    "bounds":  [
+                                                   0.0,
+                                                   392.0,
+                                                   208.0,
+                                                   190.0
+                                               ],
+                                    "id":  "background",
+                                    "parameter":  "",
+                                    "style":  0,
+                                    "text":  "",
+                                    "type":  "image"
+                                },
+                                {
+                                    "bounds":  [
+                                                   20.0,
+                                                   40.0,
+                                                   380.0,
+                                                   28.0
+                                               ],
                                     "id":  "wordmark",
-                                    "type":  "label",
-                                    "bounds":  [
-                                                   20,
-                                                   16,
-                                                   380,
-                                                   36
-                                               ],
                                     "parameter":  "",
+                                    "style":  1,
                                     "text":  "BIN CHICKEN",
-                                    "style":  1
+                                    "type":  "label"
                                 },
                                 {
+                                    "bounds":  [
+                                                   20.0,
+                                                   70.0,
+                                                   380.0,
+                                                   16.0
+                                               ],
                                     "id":  "subtitle",
-                                    "type":  "label",
-                                    "bounds":  [
-                                                   20,
-                                                   52,
-                                                   380,
-                                                   20
-                                               ],
                                     "parameter":  "",
+                                    "style":  2,
                                     "text":  "BLACK METAL DISTORTION",
-                                    "style":  2
+                                    "type":  "label"
                                 },
                                 {
+                                    "bounds":  [
+                                                   30.0,
+                                                   90.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "drive",
-                                    "type":  "knob",
-                                    "bounds":  [
-                                                   30,
-                                                   84,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "drive",
+                                    "style":  0,
                                     "text":  "DRIVE",
-                                    "style":  0
+                                    "type":  "knob"
                                 },
                                 {
+                                    "bounds":  [
+                                                   160.0,
+                                                   90.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "bias",
-                                    "type":  "knob",
-                                    "bounds":  [
-                                                   160,
-                                                   84,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "bias",
+                                    "style":  0,
                                     "text":  "BIAS",
-                                    "style":  0
+                                    "type":  "knob"
                                 },
                                 {
+                                    "bounds":  [
+                                                   290.0,
+                                                   90.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "low",
-                                    "type":  "knob",
-                                    "bounds":  [
-                                                   290,
-                                                   84,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "low",
+                                    "style":  0,
                                     "text":  "LOW",
-                                    "style":  0
+                                    "type":  "knob"
                                 },
                                 {
+                                    "bounds":  [
+                                                   30.0,
+                                                   196.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "high",
-                                    "type":  "knob",
-                                    "bounds":  [
-                                                   30,
-                                                   196,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "high",
+                                    "style":  0,
                                     "text":  "HIGH",
-                                    "style":  0
+                                    "type":  "knob"
                                 },
                                 {
+                                    "bounds":  [
+                                                   160.0,
+                                                   196.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "presence",
-                                    "type":  "knob",
-                                    "bounds":  [
-                                                   160,
-                                                   196,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "presence",
+                                    "style":  0,
                                     "text":  "PRESENCE",
-                                    "style":  0
+                                    "type":  "knob"
                                 },
                                 {
+                                    "bounds":  [
+                                                   290.0,
+                                                   196.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "level",
-                                    "type":  "knob",
-                                    "bounds":  [
-                                                   290,
-                                                   196,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "level",
+                                    "style":  0,
                                     "text":  "LEVEL",
-                                    "style":  0
+                                    "type":  "knob"
                                 },
                                 {
+                                    "bounds":  [
+                                                   90.0,
+                                                   302.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "mix",
-                                    "type":  "knob",
-                                    "bounds":  [
-                                                   90,
-                                                   308,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "mix",
+                                    "style":  0,
                                     "text":  "MIX",
-                                    "style":  0
+                                    "type":  "knob"
                                 },
                                 {
+                                    "bounds":  [
+                                                   230.0,
+                                                   302.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "fat",
-                                    "type":  "knob",
-                                    "bounds":  [
-                                                   230,
-                                                   308,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "fat",
+                                    "style":  0,
                                     "text":  "FAT",
-                                    "style":  0
+                                    "type":  "knob"
                                 },
                                 {
+                                    "bounds":  [
+                                                   190.0,
+                                                   406.0,
+                                                   40.0,
+                                                   40.0
+                                               ],
                                     "id":  "led",
-                                    "type":  "led",
-                                    "bounds":  [
-                                                   190,
-                                                   420,
-                                                   40,
-                                                   40
-                                               ],
                                     "parameter":  "",
+                                    "style":  0,
                                     "text":  "",
-                                    "style":  0
+                                    "type":  "led"
                                 },
                                 {
+                                    "bounds":  [
+                                                   160.0,
+                                                   452.0,
+                                                   100.0,
+                                                   100.0
+                                               ],
                                     "id":  "footswitch",
-                                    "type":  "footswitch",
-                                    "bounds":  [
-                                                   160,
-                                                   466,
-                                                   100,
-                                                   100
-                                               ],
                                     "parameter":  "",
+                                    "style":  0,
                                     "text":  "",
-                                    "style":  0
+                                    "type":  "footswitch"
                                 },
                                 {
-                                    "id":  "manufacturer",
-                                    "type":  "label",
                                     "bounds":  [
-                                                   20,
-                                                   594,
-                                                   380,
-                                                   20
+                                                   20.0,
+                                                   564.0,
+                                                   380.0,
+                                                   16.0
                                                ],
+                                    "id":  "manufacturer",
                                     "parameter":  "",
+                                    "style":  2,
                                     "text":  "KOALATEE AUDIO",
-                                    "style":  2
+                                    "type":  "label"
                                 }
-                            ]
-           }
+                            ],
+               "height":  620,
+               "theme":  {
+                             "colors":  {
+                                            "accent":  "#3460A0",
+                                            "background":  "#121418",
+                                            "danger":  "#BA4242",
+                                            "dimText":  "#B2BAC6",
+                                            "header":  "#1A1D23",
+                                            "panel":  "#262930",
+                                            "panelBorder":  "#3C404A",
+                                            "text":  "#ECEEF2"
+                                        },
+                             "fontBody":  "Roboto-Regular",
+                             "fontDisplay":  "space-grotesk-medium",
+                             "mode":  "light",
+                             "textSizes":  {
+                                               "large":  20.0,
+                                               "normal":  16.0,
+                                               "small":  14.0,
+                                               "title":  26.0
+                                           }
+                         },
+               "width":  420
+           },
+    "version":  4
 }

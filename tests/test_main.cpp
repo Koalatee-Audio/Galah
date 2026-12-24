@@ -22,6 +22,7 @@ void RunProcessorChecks();
 void RunProductChecks();
 
 #ifdef GALAH_TESTS_HAVE_GALAHHOST
+void RunProductPresetsChecks();
 void RunProductRuntimeChecks();
 void RunProductStateChecks();
 void RunUiSpecChecks();
@@ -59,6 +60,7 @@ int main()
   RunProductChecks();
 
 #ifdef GALAH_TESTS_HAVE_GALAHHOST
+  RunProductPresetsChecks();
   RunProductRuntimeChecks();
   RunProductStateChecks();
   RunUiSpecChecks();

@@ -16,4 +16,7 @@ protected:
 #if IPLUG_EDITOR
   void AttachEditor(::iplug::igraphics::IGraphics& graphics) override;
 #endif
+#if defined(APP_API)
+  void OpenSettings() override;
+#endif
 };

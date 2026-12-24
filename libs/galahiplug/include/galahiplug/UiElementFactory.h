@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,10 @@ struct UiBinding
   std::function<::iplug::igraphics::IBitmap(const std::string&)> bitmap;
   /** Parameter a footswitch toggles and an LED shows, or -1. */
   int bypassParameter = -1;
+  /** Region element drawing is clipped to (the designed canvas). Unset keeps
+   *  only the control's own bounds. An image may be placed partly outside the
+   *  canvas, and its outside part must not draw over the surrounding UI. */
+  std::optional<::iplug::igraphics::IRECT> clipBounds;
 };
 
 /** One control the factory attached, with the element that described it. */

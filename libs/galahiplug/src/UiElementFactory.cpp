@@ -17,14 +17,17 @@ namespace
 {
 using namespace ::iplug::igraphics;
 
-/** Draws one bitmap with the element's fit style. */
+/** Draws one bitmap with the element's fit style. An optional canvas clip
+ *  keeps an image that hangs over the canvas edge from drawing outside it. */
 class UiImageControl final : public IControl
 {
 public:
-  UiImageControl(const IRECT& bounds, const IBitmap& bitmap, int style)
+  UiImageControl(const IRECT& bounds, const IBitmap& bitmap, int style,
+                  std::optional<IRECT> clipBounds)
   : IControl(bounds)
   , mBitmap(bitmap)
   , mStyle(style)
+  , mClipBounds(clipBounds)
   {
     mIgnoreMouse = true;
   }
@@ -33,6 +36,17 @@ public:
   {
     if (!mBitmap.IsValid() || mRECT.W() <= 0.f || mRECT.H() <= 0.f)
       return;
+
+    const auto clipToCanvas = [this, &g]()
+    {
+      if (mClipBounds)
+        g.PathClipRegion(*mClipBounds);
+    };
+
+    // Styles 0/1 draw straight into the control; PushLayer resets the clip, so
+    // the layer styles re-apply the canvas clip inside the layer and before
+    // the cached layer is composited back.
+    clipToCanvas();
 
     const float bitmapWidth = static_cast<float>(std::max(1, mBitmap.W()));
     const float bitmapHeight = static_cast<float>(std::max(1, mBitmap.H()));
@@ -59,21 +73,26 @@ public:
                            mRECT.MH() - bitmapHeight * scale * 0.5f,
                            mRECT.MW() + bitmapWidth * scale * 0.5f,
                            mRECT.MH() + bitmapHeight * scale * 0.5f);
+        InvalidateLayerIfClipChanged();
         if (!g.CheckLayer(mLayer))
         {
           g.StartLayer(this, mRECT);
+          clipToCanvas();
           g.DrawFittedBitmap(mBitmap, target);
           mLayer = g.EndLayer();
         }
+        clipToCanvas();
         g.DrawLayer(mLayer);
         break;
       }
       // 3 = Tile at the bitmap's own size.
       case 3:
       {
+        InvalidateLayerIfClipChanged();
         if (!g.CheckLayer(mLayer))
         {
           g.StartLayer(this, mRECT);
+          clipToCanvas();
           for (float y = mRECT.T; y < mRECT.B; y += bitmapHeight)
           {
             for (float x = mRECT.L; x < mRECT.R; x += bitmapWidth)
@@ -81,6 +100,7 @@ public:
           }
           mLayer = g.EndLayer();
         }
+        clipToCanvas();
         g.DrawLayer(mLayer);
         break;
       }
@@ -89,8 +109,19 @@ public:
   }
 
 private:
+  void InvalidateLayerIfClipChanged()
+  {
+    if (mClipBounds && (!mLayer || mLayerClip != *mClipBounds))
+      mLayer = nullptr;
+
+    if (mClipBounds)
+      mLayerClip = *mClipBounds;
+  }
+
   IBitmap mBitmap;
   int mStyle = 0;
+  std::optional<IRECT> mClipBounds;
+  IRECT mLayerClip;
   ILayerPtr mLayer;
 };
 
@@ -231,7 +262,7 @@ std::vector<AttachedUiElement> AttachUiElements(
         const IBitmap bitmap = binding.bitmap ? binding.bitmap(element.asset) : IBitmap();
 
         if (bitmap.IsValid())
-          attach(element, new UiImageControl(bounds, bitmap, element.style));
+          attach(element, new UiImageControl(bounds, bitmap, element.style, binding.clipBounds));
         break;
       }
       default:

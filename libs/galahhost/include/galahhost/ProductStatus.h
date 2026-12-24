@@ -29,5 +29,11 @@ private:
   ::iplug::igraphics::IText mValueText;
   WDL_String mCpuText;
   WDL_String mLatencyText;
+  // Derived from the theme's small text size so the readout scales with it.
+  float mIconWidth = 16.f;
+  float mGap = 5.f;
+  float mGroupGap = 10.f;
+  float mCpuValueWidth = 40.f;
+  float mLatencyValueWidth = 64.f;
 };
 } // namespace galah::host

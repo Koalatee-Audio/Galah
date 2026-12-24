@@ -18,6 +18,7 @@ const Theme& DefaultDarkTheme()
     // Dark fill here so light text reads on it; light mode uses the reverse.
     value.accent = ::iplug::igraphics::IColor(255, 52, 96, 160);
     value.danger = ::iplug::igraphics::IColor(255, 186, 66, 66);
+    value.ResetChrome();
     return value;
   }();
 
@@ -38,6 +39,7 @@ const Theme& DefaultLightTheme()
     // Light fill here so dark text reads on it (the mirror of dark mode).
     value.accent = ::iplug::igraphics::IColor(255, 112, 152, 208);
     value.danger = ::iplug::igraphics::IColor(255, 180, 60, 60);
+    value.ResetChrome();
     return value;
   }();
 
@@ -64,7 +66,10 @@ void ApplyUiTheme(Theme& theme, const UiTheme& uiTheme)
                                                            : Theme::Mode::Dark);
 
   if (uiTheme.mode != UiTheme::Mode::Custom)
+  {
+    theme.ResetChrome();
     return;
+  }
 
   const auto toColor = [](const UiColor& color)
   { return ::iplug::igraphics::IColor(color.a, color.r, color.g, color.b); };
@@ -90,6 +95,9 @@ void ApplyUiTheme(Theme& theme, const UiTheme& uiTheme)
     theme.textLarge = sizes.textLarge;
     theme.textTitle = sizes.textTitle;
   }
+
+  // The chrome follows the (possibly custom) type scale.
+  theme.ResetChrome();
 }
 
 void ThemePopupMenu(::iplug::igraphics::IPopupMenuControl& menu, const Theme& theme)

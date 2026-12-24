@@ -11,6 +11,7 @@ galah_add_product(BinChicken
     resources/fonts/Roboto-Regular.ttf
     resources/fonts/remixicon.ttf
     resources/fonts/space-grotesk-medium.ttf
+    resources/background.png
   LINK
     Galah::galah
     Galah::galahiplug

@@ -1,6 +1,6 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** in progress (P0-P6 done; P8 partial; P7 open).
+**Status:** in progress (P0-P7 done; P8 partial).
 Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
@@ -668,9 +668,88 @@ product proves it needs the CPU or the topology difference.
       and the meter Right row appear immediately.
     - `examples/GalahLab` was confirmed removable: the user removed the echo
       example and the build still passes.
-- [ ] **P7 - Presets and migration.** Default preset, preset browser, and a
+  - **2026-12-24 (layout clipping):** image elements may now be moved or
+    resized past the canvas edge in the LAYOUT EDITOR (drag, resize and arrow
+    nudge skip the canvas clamp only for `UiElementType::Image`; every other
+    type still clamps to the canvas). Drawing is clipped to the canvas:
+    `UiBinding::clipBounds` is passed to the shared factory (the lab preview
+    uses its fitted frame, `galahhost` uses the editor bounds) and
+    `UiImageControl` clips its bitmap/layer drawing with it;
+    `UiLayoutControl::Draw` clips the element boxes to the frame too. Verified
+    in the running lab: dragging the background image left gave X = -104 with
+    the visible part clipped at the canvas edge in live and box modes, while
+    dragging the Drive knob still clamped at X = 0.
+    While checking the app capture it turned out `background.png` was never
+    listed in Bin Chicken's `galah_add_product() RESOURCES`, so the embedded
+    app had no image to draw; it is now embedded and the app shows the ibis.
+- [x] **P7 - Presets and migration.** Default preset, preset browser, and a
   documented state version/migration path (including a DBLR v3 adapter when
   the product adopts this).
+  - **2026-12-24 (implementation):**
+    - **Preset model and storage** (`galahhost/ProductPresets.h/.cpp`): a
+      preset is a name plus the `ProductState` shape (graph chunk + host
+      parameter values in host order), stored as versioned JSON
+      (`version`, `name`, `graph` from `galah/GraphJson.h`, `parameters`) in
+      `<user config>/<manufacturer>/<product>/presets` (Windows
+      `%APPDATA%\Koalatee Audio\Bin Chicken\presets`). `tests/test_product_presets.cpp`
+      covers the JSON round-trip (including node ids, state and the disabled
+      flag), version rejection, name sanitization, directory layout, listing,
+      overwrite and delete.
+    - **Default preset** is the document's defaults, captured when the product
+      starts (`ProductPlugin::CaptureState()`), so it also resets structural
+      graph state.
+    - **Product chrome** (`galahhost/ProductPlugin.cpp`,
+      `galahiplug/ProductChrome.h`, `galahiplug/PresetControls.h`): a full-width
+      header with a centred preset dropdown in every format, and (standalone
+      `APP_API` only) a footer with the CPU/latency readout on the left and the
+      settings button on the right (moved from BinChicken's own editor code).
+      Clicking the dropdown opens a searchable preset browser (filter field,
+      list, "new preset name" + SAVE, two-step DELETE for the loaded user
+      preset, CLOSE). The dropdown's mouse-up handler was fixed to not require
+      `mod.L` (iPlug reports the left button already released on mouse-up, as
+      the kit's other buttons assume), so the header field now opens the
+      browser in the standalone app (verified with a real click + capture).
+      Picking a row applies the state through the same restore
+      path as host state, calls `DirtyParametersFromUI()` so a VST3 host's
+      parameter view follows the preset (the hook iPlug documents for a custom
+      preset mechanism), and updates the dropdown. A pure VST3 plugin has the
+      same header/preset browser and shares the user preset folder with the
+      app; only the standalone footer is absent.
+    - **Theme-driven chrome sizing:** all chrome measurements live in
+      `galahiplug::Theme::Chrome` (`Theme::chrome`), derived from the theme's
+      type scale and padding by `Theme::ResetChrome()` (called by the default
+      themes and `ApplyUiTheme`), so a theme change scales the chrome and no
+      sizes are hard-coded in the chrome code.
+    - **Lab placeholders:** the LAYOUT EDITOR preview (both live controls and
+      box-drag mode) draws `galah::iplug::ProductChromePlaceholderControl`
+      with the same geometry: a header placeholder with the centred PRESET
+      field and, for products that list the `app` format, a footer placeholder
+      with `CPU --%  -- ms` and the settings glyph. It ignores the mouse so
+      box-drag editing still reaches the layout control underneath.
+    - **Bin Chicken document:** the UI elements moved so nothing sits under
+      the 36 px header or 28 px footer; `BinChicken.audition.galahlab.json` was
+      regenerated from it with `make-audition.ps1` (it had been left at
+      document version 2).
+    - **State version/migration path:** recorded in
+      `docs/design/state-versions.md` (product document v4, product descriptor
+      v1, graph state v3, product state v1, preset file v1) together with the
+      DBLR v3 adapter path. `LoadProductState` now distinguishes newer versions
+      from unsupported ones and carries the migration switch.
+    - **Verified:** `galah_tests` Release and ASan pass (1646 checks); Bin
+      Chicken APP, VST3 and CLAP build; VST3 validator passes 47/47; CLAP
+      state round-trip passes; window captures of the Bin Chicken app (header
+      dropdown + footer readout/settings) and of GalahLab's LAYOUT EDITOR live
+      preview and box mode (header/footer placeholders) were checked. With
+      temporary startup hooks (removed afterwards) the preset modal was
+      captured listing Default plus user preset files, and loading "Cold Black
+      Metal" updated the dropdown and the Drive control to 42 dB. In Roam,
+      the real UI flow was then driven in the standalone app: clicking the
+      header dropdown opens the preset browser, typing a query filters the list
+      (a non-matching query hid Default), SAVE wrote `My Pres.galahpreset` into
+      the user folder and updated the dropdown, clicking the row reloaded it
+      (Drive went back from 48 dB to 18 dB), and two-step DELETE showed
+      `CONFIRM?`, removed the file and fell back to Default. The VST3/CLAP
+      builds include the same fix but the editor was not opened in a DAW.
 - [ ] **P8 - Logic blocks.** Macros, parameter switches and bypass first;
   structural switches and the rest after the scope is settled.
   - **2026-12-21 (partial):** Macros are implemented for the first product:

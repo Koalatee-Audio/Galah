@@ -1,14 +1,22 @@
 #include "galahhost/ProductPlugin.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <utility>
 
 #include "galah/GraphState.h"
 
+#include "galahiplug/ChromeControls.h"
+#include "galahiplug/IconButtonControl.h"
+#include "galahiplug/Icons.h"
+#include "galahiplug/PresetControls.h"
+#include "galahiplug/ProductChrome.h"
+
 #include "galahhost/ProductAssets.h"
 #include "galahhost/ProductParameters.h"
+#include "galahhost/ProductPresets.h"
 #include "galahhost/ProductState.h"
 #include "galahhost/ProductStatus.h"
 #include "galahhost/StandardRegistry.h"
@@ -18,6 +26,28 @@ namespace galah::host
 namespace
 {
 constexpr int kMaxBlockSize = 1024;
+
+std::string Lowercase(std::string text)
+{
+  for (char& character : text)
+    character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+
+  return text;
+}
+
+std::string Trimmed(const std::string& text)
+{
+  std::size_t start = 0;
+  std::size_t end = text.size();
+
+  while (start < end && std::isspace(static_cast<unsigned char>(text[start])) != 0)
+    ++start;
+
+  while (end > start && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0)
+    --end;
+
+  return text.substr(start, end - start);
+}
 } // namespace
 
 ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
@@ -32,13 +62,16 @@ ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::C
   ApplyDocumentTheme();
   RegisterProductParameters(*this, mRuntime.Document());
 
+  const galah::ProductMetadata& metadata = mRuntime.Document().Product().product;
+  mPresetDirectory = UserPresetDirectory(metadata.manufacturer, metadata.name);
+  // The document's defaults are the Default preset.
+  mDefaultState = CaptureState();
+
 #if IPLUG_EDITOR
   mLayoutFunc = [this](::iplug::igraphics::IGraphics* graphics)
   {
     AttachEditor(*graphics);
-#if defined(APP_API)
-    AttachStatusReadout(*graphics);
-#endif
+    AttachChrome(*graphics);
   };
 #endif
 }
@@ -99,6 +132,56 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
   mMeters = AttachProductUi(graphics, Document(), mTheme, binding);
 }
 
+void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
+{
+  using namespace ::iplug::igraphics;
+
+  const IRECT bounds = graphics.GetBounds();
+  // A new IGraphics rebuilds the chrome: forget the previous editor's controls.
+  mPresetModalStack.Clear();
+  mPresetDropdown = nullptr;
+  mPresetModal = nullptr;
+
+  // Header: full-width strip with the centred preset dropdown.
+  graphics.AttachControl(
+    new iplug::HeaderBackgroundControl(ProductHeaderBounds(bounds, mTheme), mTheme));
+
+  auto* dropdown =
+    new iplug::PresetDropdownControl(ProductPresetDropdownBounds(bounds, mTheme), mTheme);
+  dropdown->SetName(mCurrentPresetName);
+  dropdown->OnOpen = [this]() { OpenPresetMenu(); };
+  graphics.AttachControl(dropdown);
+  mPresetDropdown = dropdown;
+
+#if defined(APP_API)
+  // Footer (standalone only): status readout on the left, settings on the right.
+  graphics.AttachControl(
+    new iplug::FooterBackgroundControl(ProductFooterBounds(bounds, mTheme), mTheme));
+
+  auto* status = new ProductStatusControl(ProductStatusBounds(bounds, mTheme), mTheme);
+  status->SetTooltip("The processor icon is this product's share of audio-callback time; the "
+                      "timer is graph latency plus the device buffer round trip.");
+  graphics.AttachControl(status, kStatusReadoutTag);
+
+  const IText iconText =
+    IText(mTheme.textNormal, EAlign::Center, mTheme.dimText).WithFont(iplug::kRemixIconFont);
+  graphics.AttachControl(new iplug::IconButtonControl(
+    ProductSettingsButtonBounds(bounds, mTheme), [this](IControl*) { OpenSettings(); },
+    iplug::kIconRiSettings3Line, iconText, mTheme.text));
+#endif
+
+  // The searchable preset browser sits above the whole editor and stays hidden
+  // until the header dropdown asks for it.
+  mPresetModal =
+    new iplug::PresetMenuModal(bounds, ProductPresetMenuBounds(bounds, mTheme), mTheme);
+  mPresetModal->OnLoad = [this](const std::string& name) { LoadPreset(name); };
+  mPresetModal->OnSave = [this](const std::string& name) { return SavePreset(name); };
+  mPresetModal->OnDelete = [this](const std::string& name) { DeletePreset(name); };
+  mPresetModal->SetModalStack(&mPresetModalStack);
+  graphics.AttachControl(mPresetModal);
+  mPresetModal->Hide(true);
+}
+
 void ProductPlugin::UpdateMeters()
 {
   galah::RuntimeGraph* graph = mRuntime.Graph();
@@ -152,6 +235,145 @@ int ProductPlugin::HostIndex(const std::string& exposedId) const
   }
 
   return -1;
+}
+
+ProductState ProductPlugin::CaptureState() const
+{
+  ProductState state;
+  state.graph = galah::SaveGraphState(mRuntime.Document().Description());
+  state.parameters.reserve(static_cast<std::size_t>(NParams()));
+
+  for (int index = 0; index < NParams(); ++index)
+    state.parameters.push_back(GetParam(index)->Value());
+
+  return state;
+}
+
+bool ProductPlugin::ApplyProductState(const ProductState& state)
+{
+  galah::GraphDesc graph;
+  galah::GraphStateError graphError;
+
+  if (!galah::LoadGraphState(state.graph, graph, graphError))
+  {
+    DBGMSG("Product state: %s\n", graphError.message.c_str());
+    return false;
+  }
+
+  mRuntime.RestoreGraph(std::move(graph));
+
+  // Same sequence as iPlug's own UnserializeParams: set every value under the
+  // params mutex, then one reset so the UI and the graph follow.
+  ENTER_PARAMS_MUTEX
+
+  for (int index = 0;
+       index < NParams() && index < static_cast<int>(state.parameters.size()); ++index)
+    GetParam(index)->Set(state.parameters[static_cast<std::size_t>(index)]);
+
+  OnParamReset(::iplug::kPresetRecall);
+  LEAVE_PARAMS_MUTEX
+
+  return true;
+}
+
+void ProductPlugin::RefreshPresetDisplay()
+{
+  if (mPresetDropdown != nullptr)
+    mPresetDropdown->SetName(mCurrentPresetName);
+}
+
+void ProductPlugin::RefreshPresetMenu()
+{
+  if (mPresetModal == nullptr)
+    return;
+
+  std::vector<iplug::PresetMenuEntry> entries;
+  entries.push_back({kDefaultPresetName, false});
+
+  for (const PresetEntry& entry : ListUserPresets(mPresetDirectory))
+    entries.push_back({entry.name, true});
+
+  mPresetModal->SetPresets(entries, mCurrentPresetName);
+}
+
+void ProductPlugin::OpenPresetMenu()
+{
+  if (mPresetModal == nullptr)
+    return;
+
+  RefreshPresetMenu();
+  mPresetModalStack.Open(mPresetModal);
+}
+
+void ProductPlugin::LoadPreset(const std::string& name)
+{
+  ProductState state;
+  std::string presetName = name;
+
+  if (name == kDefaultPresetName)
+  {
+    state = mDefaultState;
+  }
+  else
+  {
+    std::string error;
+
+    if (!LoadPresetFile(mPresetDirectory / PresetFileName(name), presetName, state, error))
+    {
+      DBGMSG("Product preset: %s\n", error.c_str());
+      return;
+    }
+  }
+
+  if (!ApplyProductState(state))
+    return;
+
+  // The preset was loaded from the editor, not by the host: tell the host
+  // about the new parameter values. In VST3 this is the group edit that
+  // updates the DAW's parameter view (and the same hook iPlug documents for a
+  // custom preset mechanism); APP and the other formats ignore it.
+  DirtyParametersFromUI();
+
+  mCurrentPresetName = presetName;
+  RefreshPresetDisplay();
+  OnRestoreState();
+}
+
+bool ProductPlugin::SavePreset(const std::string& name)
+{
+  const std::string trimmed = Trimmed(name);
+
+  if (trimmed.empty() || Lowercase(trimmed) == Lowercase(kDefaultPresetName))
+    return false;
+
+  std::string error;
+
+  if (!SaveUserPreset(mPresetDirectory, trimmed, CaptureState(), error))
+  {
+    DBGMSG("Product preset save: %s\n", error.c_str());
+    return false;
+  }
+
+  mCurrentPresetName = trimmed;
+  RefreshPresetDisplay();
+  RefreshPresetMenu();
+  return true;
+}
+
+void ProductPlugin::DeletePreset(const std::string& name)
+{
+  if (name == kDefaultPresetName)
+    return;
+
+  std::string error;
+
+  if (!DeleteUserPreset(mPresetDirectory, name, error))
+    DBGMSG("Product preset delete: %s\n", error.c_str());
+
+  if (mCurrentPresetName == name)
+    LoadPreset(kDefaultPresetName);
+
+  RefreshPresetMenu();
 }
 
 #if IPLUG_DSP
@@ -331,13 +553,7 @@ bool ProductPlugin::SerializeState(::iplug::IByteChunk& chunk) const
 {
   // The edited graph chunk, then every host parameter value; the blob carries
   // its own version so an old chunk is rejected as a whole.
-  ProductState state;
-  state.graph = galah::SaveGraphState(mRuntime.Document().Description());
-  state.parameters.reserve(static_cast<std::size_t>(NParams()));
-
-  for (int index = 0; index < NParams(); ++index)
-    state.parameters.push_back(GetParam(index)->Value());
-
+  const ProductState state = CaptureState();
   const std::vector<unsigned char> blob = SaveProductState(state);
   const int size = static_cast<int>(blob.size());
   return chunk.Put(&size) > 0 && chunk.PutBytes(blob.data(), size) > 0;
@@ -366,27 +582,8 @@ int ProductPlugin::UnserializeState(const ::iplug::IByteChunk& chunk, int startP
     return -1;
   }
 
-  galah::GraphDesc graph;
-  galah::GraphStateError graphError;
-
-  if (!galah::LoadGraphState(state.graph, graph, graphError))
-  {
-    DBGMSG("Product state: %s\n", graphError.message.c_str());
+  if (!ApplyProductState(state))
     return -1;
-  }
-
-  mRuntime.RestoreGraph(std::move(graph));
-
-  // Same sequence as iPlug's own UnserializeParams: set every value under the
-  // params mutex, then one reset so the UI and the graph follow.
-  ENTER_PARAMS_MUTEX
-
-  for (int index = 0;
-       index < NParams() && index < static_cast<int>(state.parameters.size()); ++index)
-    GetParam(index)->Set(state.parameters[static_cast<std::size_t>(index)]);
-
-  OnParamReset(::iplug::kPresetRecall);
-  LEAVE_PARAMS_MUTEX
 
   return position;
 }
@@ -444,17 +641,6 @@ void ProductPlugin::ResetCpuBlockTiming()
 }
 
 #if IPLUG_EDITOR
-void ProductPlugin::AttachStatusReadout(::iplug::igraphics::IGraphics& graphics)
-{
-  const ::iplug::igraphics::IRECT bounds = graphics.GetBounds();
-  const ::iplug::igraphics::IRECT statusRect(bounds.L + 10.f, bounds.B - 28.f, bounds.R - 10.f,
-                                             bounds.B - 6.f);
-  auto* status = new ProductStatusControl(statusRect, mTheme);
-  status->SetTooltip("The processor icon is this product's share of audio-callback time; the "
-                     "timer is graph latency plus the device buffer round trip.");
-  graphics.AttachControl(status, kStatusReadoutTag);
-}
-
 void ProductPlugin::UpdateStatusReadout()
 {
   ::iplug::igraphics::IGraphics* ui = GetUI();

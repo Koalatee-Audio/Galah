@@ -151,12 +151,23 @@ bool LoadProductState(const std::vector<unsigned char>& blob, ProductState& stat
     return false;
   }
 
-  if (version != static_cast<std::uint32_t>(kProductStateVersion))
+  if (version > static_cast<std::uint32_t>(kProductStateVersion))
   {
     error = MakeError(ProductStateErrorCode::UnknownVersion,
-                      "state version " + std::to_string(version) + " is not " +
+                      "state version " + std::to_string(version) + " is newer than " +
                         std::to_string(kProductStateVersion));
     return false;
+  }
+
+  // Migration hook: version 1 is current. An older version would be upgraded
+  // here, in order, before its fields are read - never reinterpreted.
+  switch (version)
+  {
+    case 1: break;
+    default:
+      error = MakeError(ProductStateErrorCode::UnknownVersion,
+                        "state version " + std::to_string(version) + " is not supported");
+      return false;
   }
 
   ProductState loaded;
