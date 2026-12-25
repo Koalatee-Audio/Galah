@@ -11,6 +11,13 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_UK
 #pragma code_page(1252)
 
 /////////////////////////////////////////////////////////////////////////////
+// Icon
+
+// Icon with lowest ID value placed first to ensure application icon
+// remains consistent on all systems.
+IDI_ICON1               ICON                    "galah-badge.ico"
+
+/////////////////////////////////////////////////////////////////////////////
 // Dialog
 
 IDD_DIALOG_PREF DIALOG 0, 0, 223, 309
@@ -124,5 +131,7 @@ END
 #include "..\config.h"
 ROBOTO_FN TTF ROBOTO_FN
 REMIXICON_FN TTF REMIXICON_FN
+GALAH_BADGE_FN PNG GALAH_BADGE_FN
+GALAH_BADGE_2X_FN PNG GALAH_BADGE_2X_FN
 /////////////////////////////////////////////////////////////////////////////
 #endif    // not APSTUDIO_INVOKED

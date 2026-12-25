@@ -192,6 +192,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->EnableMouseOver(true);
     pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
     pGraphics->LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
+    const IBitmap badge = pGraphics->LoadBitmap(GALAH_BADGE_FN);
 
     // In-app pop-up menus, styled to the theme instead of iPlug's white default.
     pGraphics->AttachPopupMenuControl();
@@ -234,7 +235,9 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(sidebar, theme));
     pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(canvas, theme));
 
-    pGraphics->AttachControl(new ITextControl(header.GetPadded(-12.f, 0.f, -12.f, 0.f), "GalahLab",
+    const IRECT titleArea = header.GetPadded(-12.f, 0.f, -12.f, 0.f);
+    pGraphics->AttachControl(new IBitmapControl(titleArea.GetFromLeft(24.f), badge));
+    pGraphics->AttachControl(new ITextControl(titleArea.GetReducedFromLeft(32.f), "GalahLab",
                                              IText(theme.textTitle, EAlign::Near, theme.text)
                                                .WithFont(theme.fontDisplay)));
 
