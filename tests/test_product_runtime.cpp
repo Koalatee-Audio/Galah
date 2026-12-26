@@ -209,4 +209,149 @@ void RunProductRuntimeChecks()
     CHECK(!error.empty());
     CHECK_EQ(runtime.Document().SaveDocumentJson(), before);
   }
+
+  // The standard registry knows the logic and core-path nodes.
+  {
+    const galah::ProcessorRegistry standard = galah::host::MakeStandardRegistry();
+    CHECK(standard.Contains("switch_structural"));
+    CHECK(standard.Contains("noise_gate"));
+    CHECK(standard.Contains("compressor"));
+    CHECK(standard.Contains("reverb"));
+    CHECK(standard.Contains("band_splitter"));
+    CHECK(standard.Contains("svf"));
+    CHECK(standard.Contains("mixer3"));
+#ifdef GALAH_HAVE_NAM
+    CHECK(standard.Contains("nam_model"));
+    CHECK(standard.Contains("ir"));
+    CHECK(standard.Contains("ir_stereo"));
+#endif
+  }
+
+  // A structural switch rebuilds through ProductRuntime: its select parameter
+  // is RequiresPrepare, inactive branch parameters report inactive and the
+  // host-to-store mapping never shifts.
+  {
+    GraphDocument document;
+    const std::uint64_t sw = document.AddNode("switch_structural", {40.f, 40.f});
+    document.SetParameter(sw, "outputs", 2.0);
+    document.SetParameter(sw, "select", 0.0);
+    const std::uint64_t gainA = document.AddNode("gain", {240.f, 40.f});
+    document.SetParameter(gainA, "gain", 2.0);
+    const std::uint64_t gainB = document.AddNode("gain", {240.f, 180.f});
+    document.SetParameter(gainB, "gain", 3.0);
+    const std::uint64_t mix = document.AddNode("mixer2", {440.f, 40.f});
+    document.SetParameter(mix, "gain0", 1.0);
+    document.SetParameter(mix, "gain1", 1.0);
+    document.SetGraphInput(sw, 0);
+    document.Connect(sw, 0, gainA, 0);
+    document.Connect(sw, 1, gainB, 0);
+    document.Connect(gainA, 0, mix, 0);
+    document.Connect(gainB, 0, mix, 1);
+    document.SetGraphOutput(mix, 0);
+
+    galah::ExposedParameter select;
+    select.id = "select";
+    select.path = "n0/select";
+    select.name = "Select";
+    select.minValue = 0.0;
+    select.maxValue = 1.0;
+    select.defaultValue = 0.0;
+    select.flags = galah::ParameterFlags::Stepped;
+
+    galah::ExposedParameter branchA;
+    branchA.id = "branchA";
+    branchA.path = "n1/gain";
+    branchA.name = "Branch A";
+    branchA.minValue = 0.0;
+    branchA.maxValue = 4.0;
+    branchA.defaultValue = 2.0;
+
+    galah::ExposedParameter branchB;
+    branchB.id = "branchB";
+    branchB.path = "n2/gain";
+    branchB.name = "Branch B";
+    branchB.minValue = 0.0;
+    branchB.maxValue = 4.0;
+    branchB.defaultValue = 3.0;
+
+    document.Product().parameters = {select, branchA, branchB};
+    document.Product().product.name = "Structural Product";
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.Load(document.SaveDocumentJson(), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+    CHECK(runtime.IsActive("select"));
+    CHECK(runtime.IsActive("branchA"));
+    CHECK(!runtime.IsActive("branchB"));
+    const int storeA = runtime.StoreIndex("branchA");
+    const int storeB = runtime.StoreIndex("branchB");
+    CHECK(storeA >= 0 && storeB >= 0 && storeA != storeB);
+
+    // Host index 0 is select.
+    runtime.SetParameter(0, 1.0);
+    CHECK(runtime.RebuildRequested());
+    CHECK(runtime.Rebuild(registry, setup, error));
+    CHECK(!runtime.RebuildRequested());
+    CHECK(runtime.IsActive("branchA") == false);
+    CHECK(runtime.IsActive("branchB"));
+    CHECK_EQ(runtime.StoreIndex("branchA"), storeA);
+    CHECK_EQ(runtime.StoreIndex("branchB"), storeB);
+
+    runtime.Collect();
+  }
+
+  // A macro logic node drives a target parameter through its exposed value;
+  // the graph's control pass applies the wire each block.
+  {
+    GraphDocument document;
+    const std::uint64_t mixer = document.AddNode("mixer2", {40.f, 40.f});
+    document.SetParameter(mixer, "gain0", 1.0);
+    document.SetParameter(mixer, "gain1", 0.0);
+    const std::uint64_t macro = document.AddNode("value", {240.f, 40.f});
+    document.SetParameter(macro, "value", 0.5);
+    document.SetGraphInput(mixer, 0);
+    document.SetGraphOutput(mixer, 0);
+    CHECK(document.ConnectControl(macro, "value", mixer, "gain0"));
+
+    galah::ExposedParameter mix;
+    mix.id = "mix";
+    mix.path = "n1/value";
+    mix.name = "Mix";
+    mix.minValue = 0.0;
+    mix.maxValue = 1.0;
+    mix.defaultValue = 0.5;
+    document.Product().parameters = {mix};
+    document.Product().product.name = "Macro Product";
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.Load(document.SaveDocumentJson(), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.IsActive("mix"));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+    {
+      const int target = runtime.StoreIndex("mix");
+      CHECK(target >= 0);
+      double input = 1.0;
+      double output = 0.0;
+      double* inChannels[1] = {&input};
+      double* outChannels[1] = {&output};
+      galah::AudioBlock inBlock{inChannels, 1, 1};
+      galah::AudioBlock outBlock{outChannels, 1, 1};
+      galah::AudioBlock* inPointers[1] = {&inBlock};
+      galah::AudioBlock* outPointers[1] = {&outBlock};
+      runtime.Graph()->Process(galah::ProcessContext{1}, inPointers, outPointers);
+      CHECK_NEAR(output, 0.5, 1e-12);
+      runtime.SetParameter(0, 0.25);
+      runtime.Graph()->Process(galah::ProcessContext{1}, inPointers, outPointers);
+      CHECK_NEAR(output, 0.25, 1e-12);
+      CHECK(target >= 0);
+    }
+
+    runtime.Collect();
+  }
 }

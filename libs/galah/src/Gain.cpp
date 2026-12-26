@@ -5,6 +5,8 @@
 #include <limits>
 #include <vector>
 
+#include "galah/Channels.h"
+
 namespace galah
 {
 namespace

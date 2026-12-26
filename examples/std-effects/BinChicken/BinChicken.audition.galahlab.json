@@ -1,17 +1,8 @@
 {
-    "calculations":  [
-                         {
-                             "arguments":  {
-                                               "division":  "1/32"
-                                           },
-                             "kind":  "tempo_sync",
-                             "target":  "n12/time"
-                         }
-                     ],
     "graph":  {
                   "inputs":  [
                                  {
-                                     "node":  0,
+                                     "node":  13,
                                      "port":  0
                                  }
                              ],
@@ -163,6 +154,151 @@
                                 },
                                 {
                                     "id":  16,
+                                    "parameters":  {
+                                                       "gain":  1.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "gain"
+                                },
+                                {
+                                    "id":  17,
+                                    "parameters":  {
+                                                       "gain0":  0.0,
+                                                       "gain1":  1.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "mixer2"
+                                },
+                                {
+                                    "id":  18,
+                                    "parameters":  {
+                                                       "value":  0.5
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  19,
+                                    "parameters":  {
+                                                       "value":  0.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  20,
+                                    "parameters":  {
+                                                       "division":  5.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "tempo_sync"
+                                },
+                                {
+                                    "id":  21,
+                                    "parameters":  {
+                                                       "input":  0.0,
+                                                       "offset":  1.0,
+                                                       "scale":  -1.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "scale_offset"
+                                },
+                                {
+                                    "id":  22,
+                                    "parameters":  {
+                                                       "input":  0.0,
+                                                       "offset":  1.0,
+                                                       "scale":  -1.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "scale_offset"
+                                },
+                                {
+                                    "id":  23,
+                                    "parameters":  {
+                                                       "value":  18.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  24,
+                                    "parameters":  {
+                                                       "value":  0.2
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  25,
+                                    "parameters":  {
+                                                       "value":  120.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  26,
+                                    "parameters":  {
+                                                       "value":  6000.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  27,
+                                    "parameters":  {
+                                                       "value":  4.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  28,
+                                    "parameters":  {
+                                                       "value":  -20.0
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  29,
+                                    "parameters":  {
+                                                       "value":  0.25
+                                                   },
+                                    "state":  {
+
+                                              },
+                                    "type":  "value"
+                                },
+                                {
+                                    "id":  30,
                                     "type":  "nam_model",
                                     "parameters":  {
 
@@ -172,7 +308,7 @@
                                               }
                                 },
                                 {
-                                    "id":  17,
+                                    "id":  31,
                                     "type":  "ir",
                                     "parameters":  {
 
@@ -184,11 +320,11 @@
                             ],
                   "outputs":  [
                                   {
-                                      "node":  14,
+                                      "node":  28,
                                       "port":  0
                                   }
                               ],
-                  "version":  3,
+                  "version":  5,
                   "wires":  [
                                 {
                                     "fromNode":  0,
@@ -269,9 +405,9 @@
                                     "toPort":  0
                                 },
                                 {
-                                    "fromNode":  12,
+                                    "fromNode":  13,
                                     "fromPort":  0,
-                                    "toNode":  13,
+                                    "toNode":  0,
                                     "toPort":  0
                                 },
                                 {
@@ -279,31 +415,114 @@
                                     "fromPort":  0,
                                     "toNode":  14,
                                     "toPort":  0
+                                },
+                                {
+                                    "fromNode":  12,
+                                    "fromPort":  0,
+                                    "toNode":  14,
+                                    "toPort":  1
+                                },
+                                {
+                                    "fromNode":  14,
+                                    "fromPort":  0,
+                                    "toNode":  27,
+                                    "toPort":  0
+                                },
+                                {
+                                    "fromNode":  27,
+                                    "fromPort":  0,
+                                    "toNode":  28,
+                                    "toPort":  0
                                 }
-                            ]
-              },
-    "macros":  [
-                   {
-                       "default":  0.5,
-                       "id":  "mix",
-                       "max":  1.0,
-                       "min":  0.0,
-                       "name":  "Mix",
-                       "targets":  [
+                            ],
+                  "controlWires":  [
                                        {
-                                           "offset":  0.0,
-                                           "path":  "n6/gain0",
-                                           "scale":  1.0
+                                           "fromNode":  20,
+                                           "fromParameter":  "value",
+                                           "toNode":  0,
+                                           "toParameter":  "gain"
                                        },
                                        {
-                                           "offset":  1.0,
-                                           "path":  "n6/gain1",
-                                           "scale":  -1.0
+                                           "fromNode":  21,
+                                           "fromParameter":  "value",
+                                           "toNode":  2,
+                                           "toParameter":  "bias"
+                                       },
+                                       {
+                                           "fromNode":  22,
+                                           "fromParameter":  "value",
+                                           "toNode":  8,
+                                           "toParameter":  "frequency"
+                                       },
+                                       {
+                                           "fromNode":  23,
+                                           "fromParameter":  "value",
+                                           "toNode":  9,
+                                           "toParameter":  "frequency"
+                                       },
+                                       {
+                                           "fromNode":  24,
+                                           "fromParameter":  "value",
+                                           "toNode":  10,
+                                           "toParameter":  "gain"
+                                       },
+                                       {
+                                           "fromNode":  25,
+                                           "fromParameter":  "value",
+                                           "toNode":  11,
+                                           "toParameter":  "gain"
+                                       },
+                                       {
+                                           "fromNode":  26,
+                                           "fromParameter":  "value",
+                                           "toNode":  12,
+                                           "toParameter":  "mix"
+                                       },
+                                       {
+                                           "fromNode":  15,
+                                           "fromParameter":  "value",
+                                           "toNode":  6,
+                                           "toParameter":  "gain0"
+                                       },
+                                       {
+                                           "fromNode":  15,
+                                           "fromParameter":  "value",
+                                           "toNode":  18,
+                                           "toParameter":  "input"
+                                       },
+                                       {
+                                           "fromNode":  18,
+                                           "fromParameter":  "out",
+                                           "toNode":  6,
+                                           "toParameter":  "gain1"
+                                       },
+                                       {
+                                           "fromNode":  16,
+                                           "fromParameter":  "value",
+                                           "toNode":  14,
+                                           "toParameter":  "gain0"
+                                       },
+                                       {
+                                           "fromNode":  16,
+                                           "fromParameter":  "value",
+                                           "toNode":  19,
+                                           "toParameter":  "input"
+                                       },
+                                       {
+                                           "fromNode":  19,
+                                           "fromParameter":  "out",
+                                           "toNode":  14,
+                                           "toParameter":  "gain1"
+                                       },
+                                       {
+                                           "fromNode":  17,
+                                           "fromParameter":  "out",
+                                           "toNode":  12,
+                                           "toParameter":  "time"
                                        }
                                    ]
-                   }
-               ],
-    "nextId":  18,
+              },
+    "nextId":  32,
     "parameters":  [
                        {
                            "default":  18.0,
@@ -315,7 +534,7 @@
                            "max":  48.0,
                            "min":  -24.0,
                            "name":  "Drive",
-                           "path":  "n0/gain",
+                           "path":  "n20/value",
                            "skew":  1.0,
                            "unit":  "dB",
                            "valueLabels":  [
@@ -332,7 +551,7 @@
                            "max":  0.5,
                            "min":  -0.5,
                            "name":  "Bias",
-                           "path":  "n2/bias",
+                           "path":  "n21/value",
                            "skew":  1.0,
                            "unit":  "",
                            "valueLabels":  [
@@ -349,7 +568,7 @@
                            "max":  2000.0,
                            "min":  20.0,
                            "name":  "Low",
-                           "path":  "n8/frequency",
+                           "path":  "n22/value",
                            "skew":  0.5,
                            "unit":  "Hz",
                            "valueLabels":  [
@@ -366,7 +585,7 @@
                            "max":  12000.0,
                            "min":  1000.0,
                            "name":  "High",
-                           "path":  "n9/frequency",
+                           "path":  "n23/value",
                            "skew":  0.5,
                            "unit":  "Hz",
                            "valueLabels":  [
@@ -383,7 +602,7 @@
                            "max":  12.0,
                            "min":  -12.0,
                            "name":  "Presence",
-                           "path":  "n10/gain",
+                           "path":  "n24/value",
                            "skew":  1.0,
                            "unit":  "dB",
                            "valueLabels":  [
@@ -400,7 +619,7 @@
                            "max":  0.0,
                            "min":  -48.0,
                            "name":  "Level",
-                           "path":  "n11/gain",
+                           "path":  "n25/value",
                            "skew":  1.0,
                            "unit":  "dB",
                            "valueLabels":  [
@@ -417,7 +636,41 @@
                            "max":  1.0,
                            "min":  0.0,
                            "name":  "Fat",
-                           "path":  "n12/mix",
+                           "path":  "n26/value",
+                           "skew":  1.0,
+                           "unit":  "",
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "default":  0.5,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Output",
+                           "id":  "mix",
+                           "max":  1.0,
+                           "min":  0.0,
+                           "name":  "Mix",
+                           "path":  "n15/value",
+                           "skew":  1.0,
+                           "unit":  "",
+                           "valueLabels":  [
+
+                                           ]
+                       },
+                       {
+                           "default":  0.0,
+                           "flags":  [
+
+                                     ],
+                           "group":  "Output",
+                           "id":  "bypass",
+                           "max":  1.0,
+                           "min":  0.0,
+                           "name":  "Bypass",
+                           "path":  "n16/value",
                            "skew":  1.0,
                            "unit":  "",
                            "valueLabels":  [
@@ -426,18 +679,18 @@
                        }
                    ],
     "positions":  {
-                      "16":  {
-                                 "y":  780,
-                                 "x":  584
+                      "11":  {
+                                 "x":  304.0,
+                                 "y":  560.0
                              },
                       "3":  {
                                 "x":  304.0,
                                 "y":  120.0
                             },
-                      "5":  {
-                                "x":  864.0,
-                                "y":  120.0
-                            },
+                      "20":  {
+                                 "x":  584.0,
+                                 "y":  980.0
+                             },
                       "12":  {
                                  "x":  584.0,
                                  "y":  560.0
@@ -446,53 +699,109 @@
                                  "x":  24.0,
                                  "y":  560.0
                              },
-                      "2":  {
-                                "y":  780,
-                                "x":  1144
-                            },
-                      "8":  {
-                                "x":  584.0,
-                                "y":  340.0
-                            },
                       "17":  {
-                                 "y":  780,
-                                 "x":  864
-                             },
-                      "15":  {
-                                 "x":  304.0,
+                                 "x":  864.0,
                                  "y":  780.0
+                             },
+                      "13":  {
+                                 "x":  864.0,
+                                 "y":  560.0
+                             },
+                      "27":  {
+                                 "x":  984.0,
+                                 "y":  0.0
+                             },
+                      "30":  {
+                                 "y":  1180,
+                                 "x":  584
+                             },
+                      "18":  {
+                                 "x":  1704.0,
+                                 "y":  0.0
+                             },
+                      "29":  {
+                                 "x":  1464.0,
+                                 "y":  0.0
+                             },
+                      "23":  {
+                                 "x":  24.0,
+                                 "y":  0.0
+                             },
+                      "19":  {
+                                 "x":  1944.0,
+                                 "y":  0.0
                              },
                       "1":  {
                                 "x":  24.0,
                                 "y":  120.0
                             },
+                      "5":  {
+                                "x":  864.0,
+                                "y":  120.0
+                            },
+                      "4":  {
+                                "x":  584.0,
+                                "y":  120.0
+                            },
+                      "8":  {
+                                "x":  584.0,
+                                "y":  340.0
+                            },
+                      "26":  {
+                                 "x":  744.0,
+                                 "y":  0.0
+                             },
+                      "14":  {
+                                 "x":  24.0,
+                                 "y":  780.0
+                             },
+                      "22":  {
+                                 "x":  304.0,
+                                 "y":  980.0
+                             },
+                      "28":  {
+                                 "x":  1224.0,
+                                 "y":  0.0
+                             },
+                      "25":  {
+                                 "x":  504.0,
+                                 "y":  0.0
+                             },
                       "9":  {
                                 "x":  864.0,
                                 "y":  340.0
                             },
-                      "14":  {
+                      "15":  {
+                                 "x":  304.0,
+                                 "y":  780.0
+                             },
+                      "21":  {
                                  "x":  24.0,
+                                 "y":  980.0
+                             },
+                      "24":  {
+                                 "x":  264.0,
+                                 "y":  0.0
+                             },
+                      "16":  {
+                                 "x":  584.0,
                                  "y":  780.0
                              },
                       "7":  {
                                 "x":  304.0,
                                 "y":  340.0
                             },
-                      "11":  {
-                                 "x":  304.0,
-                                 "y":  560.0
-                             },
+                      "2":  {
+                                "y":  1180,
+                                "x":  1144
+                            },
                       "6":  {
                                 "x":  24.0,
                                 "y":  340.0
                             },
-                      "4":  {
-                                "x":  584.0,
-                                "y":  120.0
-                            },
-                      "13":  {
-                                 "x":  864.0,
-                                 "y":  560.0
+                      "31":  {
+                                 "y":  1180,
+                                 "x":  864
                              }
                   },
     "product":  {
@@ -658,8 +967,8 @@
                                                    40.0
                                                ],
                                     "id":  "led",
-                                    "parameter":  "",
-                                    "style":  0,
+                                    "parameter":  "bypass",
+                                    "style":  1,
                                     "text":  "",
                                     "type":  "led"
                                 },
@@ -671,7 +980,7 @@
                                                    100.0
                                                ],
                                     "id":  "footswitch",
-                                    "parameter":  "",
+                                    "parameter":  "bypass",
                                     "style":  0,
                                     "text":  "",
                                     "type":  "footswitch"
@@ -714,5 +1023,5 @@
                          },
                "width":  420
            },
-    "version":  4
+    "version":  6
 }

@@ -122,6 +122,15 @@ void RunNamChecks()
 {
   const galah::ProcessSetup setup{48000.0, 512};
 
+  // The model node declares its lite/full parameter.
+  {
+    galah::NamModelProcessor processor;
+    const std::vector<galah::ParameterDesc> descs = processor.GetParameterDescs();
+    CHECK_EQ(descs.size(), std::size_t{1});
+    CHECK_EQ(descs[0].id, std::string("lite"));
+    CHECK(galah::HasFlag(descs[0].flags, galah::ParameterFlags::RequiresPrepare));
+  }
+
   // Without a model the node is a pass-through.
   {
     galah::NamModelProcessor processor;

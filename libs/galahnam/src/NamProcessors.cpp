@@ -390,9 +390,28 @@ ChannelLayout NamModelProcessor::OutputLayout(int /*port*/) const
   return ChannelLayout::Mono;
 }
 
+std::vector<ParameterDesc> NamModelProcessor::GetParameterDescs() const
+{
+  ParameterDesc lite;
+  lite.id = "lite";
+  lite.name = "Lite";
+  lite.description =
+    "Uses the model's smaller LITE variant when it has one: less CPU, slightly lower accuracy.";
+  lite.minValue = 0.0;
+  lite.maxValue = 1.0;
+  lite.defaultValue = 0.0;
+  lite.flags = ParameterFlags::Stepped | ParameterFlags::Boolean | ParameterFlags::RequiresPrepare;
+  lite.valueLabels = {"Off", "On"};
+  return {lite};
+}
+
 void NamModelProcessor::Prepare(const ProcessSetup& setup)
 {
   mImpl->dsp.Configure(setup);
+
+  const bool lite =
+    mParameters != nullptr && mParameters[0].load(std::memory_order_relaxed) >= 0.5;
+  mImpl->dsp.SetSlimmableSize(lite ? 0.0 : 1.0);
 }
 
 void NamModelProcessor::Reset()

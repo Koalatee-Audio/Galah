@@ -21,8 +21,12 @@ struct UiBinding
   std::function<std::vector<std::string>(const UiElement&)> labels;
   /** Bitmap for an image element's asset name; may be empty. */
   std::function<::iplug::igraphics::IBitmap(const std::string&)> bitmap;
-  /** Parameter a footswitch toggles and an LED shows, or -1. */
-  int bypassParameter = -1;
+  /** Whether a bound parameter/macro is active in the running graph. Bound
+   *  controls whose parameters are all inactive are disabled. Null means
+   *  everything is active. */
+  std::function<bool(const std::string&)> parameterActive;
+  /** Runs a button's named action; may be empty. */
+  std::function<void(const std::string&)> action;
   /** Region element drawing is clipped to (the designed canvas). Unset keeps
    *  only the control's own bounds. An image may be placed partly outside the
    *  canvas, and its outside part must not draw over the surrounding UI. */
@@ -36,20 +40,29 @@ struct AttachedUiElement
   ::iplug::igraphics::IControl* control = nullptr;
 };
 
+/** True when at least one parameter an element binds to is active (unbound
+ *  elements and a missing predicate are always active). */
+bool UiElementActive(const UiElement& element, const UiBinding& binding);
+
 /**
  * Attaches the controls a UI spec describes - the one mapping shared by the
  * lab preview and the product editor, so the two cannot drift.
  *
  * mapBounds places an element: the identity in a product editor, fitted into
  * the preview panel in the lab. scale shrinks text sizes with the preview.
- * Element types with no control yet (buttons until the logic blocks land) are
- * skipped so a document written ahead of the kit still opens.
+ * Controls bound only to inactive parameters are attached disabled; call
+ * UpdateUiElementDisabled() after a graph rebuild to refresh them.
  *
  * The returned list lets the caller drive value displays (meters) that are not
- * host parameters.
+ * host parameters and refresh disabled states.
  */
 std::vector<AttachedUiElement> AttachUiElements(
   ::iplug::igraphics::IGraphics& graphics, const UiSpec& spec, const Theme& theme,
   const UiBinding& binding,
   const std::function<::iplug::igraphics::IRECT(const UiElement&)>& mapBounds, float scale = 1.f);
+
+/** Applies the binding's active state to every attached control: controls
+ *  whose bound parameters are all inactive are disabled, the rest enabled. */
+void UpdateUiElementDisabled(const std::vector<AttachedUiElement>& attached,
+                               const UiBinding& binding);
 } // namespace galah::iplug

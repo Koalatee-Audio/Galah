@@ -18,8 +18,8 @@ namespace galah::iplug
  *
  * The header spans the full width at the top and carries the centred preset
  * dropdown. The footer spans the full width at the bottom and carries the
- * standalone app's status readout on the left and its settings button on the
- * right.
+ * standalone app's status readout on the left, then the input Mono/Stereo toggle
+ * and the settings button on the right.
  */
 
 inline ::iplug::igraphics::IRECT ProductHeaderBounds(const ::iplug::igraphics::IRECT& editor,
@@ -58,14 +58,24 @@ inline ::iplug::igraphics::IRECT ProductSettingsButtonBounds(
                                     footer.R - inset, footer.MH() + size * 0.5f);
 }
 
+inline ::iplug::igraphics::IRECT ProductInputButtonBounds(
+  const ::iplug::igraphics::IRECT& editor, const Theme& theme, float scale = 1.f)
+{
+  const ::iplug::igraphics::IRECT settings = ProductSettingsButtonBounds(editor, theme, scale);
+  const float size = settings.W();
+  const float gap = theme.chrome.settingsButtonInset * scale * 2.f;
+  return ::iplug::igraphics::IRECT(settings.L - gap - size, settings.T,
+                                    settings.L - gap, settings.B);
+}
+
 inline ::iplug::igraphics::IRECT ProductStatusBounds(const ::iplug::igraphics::IRECT& editor,
                                                     const Theme& theme, float scale = 1.f)
 {
   const ::iplug::igraphics::IRECT footer = ProductFooterBounds(editor, theme, scale);
-  const ::iplug::igraphics::IRECT settings = ProductSettingsButtonBounds(editor, theme, scale);
+  const ::iplug::igraphics::IRECT input = ProductInputButtonBounds(editor, theme, scale);
   const float left = footer.L + theme.chrome.sideMargin * scale;
   return ::iplug::igraphics::IRECT(left, footer.T,
-                                    std::max(left, settings.L - theme.padding * scale),
+                                    std::max(left, input.L - theme.padding * scale),
                                     footer.B);
 }
 
@@ -134,6 +144,7 @@ public:
 
     const IRECT status = ProductStatusBounds(mRECT, mTheme, scale);
     g.DrawText(text, "CPU --%   -- ms", status);
+    g.DrawText(icon, kIconRiMic2Line, ProductInputButtonBounds(mRECT, mTheme, scale));
     g.DrawText(icon, kIconRiSettings3Line, ProductSettingsButtonBounds(mRECT, mTheme, scale));
   }
 

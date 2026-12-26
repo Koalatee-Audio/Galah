@@ -1,7 +1,8 @@
 # Galah platform plan
 
-**Status:** in progress (G0-G7, G9-G10 and G11's P0-P7 done; G8 has the
-pedal-board view deferred to G12; G11 is the first product and P8 is partial).
+**Status:** in progress (G0-G7, G9-G10 and G11's P0-P8 done; G8 has the
+pedal-board view deferred to G12; G11 is the first product, its final listening
+acceptance is still a manual check).
 **Created:** 2026-12-16.
 **Updated:** 2026-12-21.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
@@ -487,6 +488,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     plumbing. `BinChicken` now derives from it and keeps only its document,
     theme and editor extras. The VST3 validator (47 tests, including state
     transitions) runs from the new `scripts/vst3-validator.ps1`.
+  - **2026-12-24 (P8):** P8 is done: `switch_structural` drives structural branch disabling; document-driven bypass/on-off via graph branches and bound footswitch/LED elements; inactive UI controls disable themselves; new `noise_gate`, `compressor`, `reverb` and `band_splitter` composite nodes plus `ir_stereo`/NAM `lite` registration; canvas structural state. See `docs/plans/product-from-graph.md` for details and verification.
+  - **2026-12-25 (P8 usability rework):** channel layouts are now derived from the graph (external input layout on the lab "in" node; flexible processors inherit along wires; no per-node `channels` toggle). Logic blocks are graph nodes connected by `GraphDesc::controlWires` through parameter input/output sockets (`macro`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select`); the product-level macros/calculations lists were removed (document v6 migrates them). See `docs/plans/product-from-graph.md`.
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and

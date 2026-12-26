@@ -5,6 +5,7 @@
 
 #include "IControls.h"
 
+#include "galahiplug/Buttons.h"
 #include "galahiplug/ChoiceControls.h"
 #include "galahiplug/DialKnobControl.h"
 #include "galahiplug/GainMeterControl.h"
@@ -153,17 +154,58 @@ private:
 };
 } // namespace
 
+bool UiElementActive(const UiElement& element, const UiBinding& binding)
+{
+  if (!binding.parameterActive)
+    return true;
+
+  bool hasBound = false;
+
+  if (!element.parameter.empty())
+  {
+    hasBound = true;
+
+    if (binding.parameterActive(element.parameter))
+      return true;
+  }
+
+  if (!element.parameterRight.empty())
+  {
+    hasBound = true;
+
+    if (binding.parameterActive(element.parameterRight))
+      return true;
+  }
+
+  // Unbound elements (labels, panels, action buttons) never disable.
+  return !hasBound;
+}
+
+void UpdateUiElementDisabled(const std::vector<AttachedUiElement>& attached,
+                               const UiBinding& binding)
+{
+  for (const AttachedUiElement& entry : attached)
+  {
+    if (entry.control == nullptr || entry.element == nullptr)
+      continue;
+
+    entry.control->SetDisabled(!UiElementActive(*entry.element, binding));
+    entry.control->SetDirty(false);
+  }
+}
+
 std::vector<AttachedUiElement> AttachUiElements(
   IGraphics& graphics, const UiSpec& spec, const Theme& theme, const UiBinding& binding,
   const std::function<IRECT(const UiElement&)>& mapBounds, float scale)
 {
   std::vector<AttachedUiElement> attached;
-  const auto attach = [&graphics, &attached](const UiElement& element, IControl* control)
+  const auto attach = [&graphics, &attached, &binding](const UiElement& element, IControl* control)
   {
     if (control == nullptr)
       return;
 
     graphics.AttachControl(control);
+    control->SetDisabled(!UiElementActive(element, binding));
     attached.push_back({&element, control});
   };
 
@@ -248,15 +290,51 @@ std::vector<AttachedUiElement> AttachUiElements(
       case UiElementType::Panel:
         attach(element, new UiPanelControl(bounds, theme, element.style == 1));
         break;
-      case UiElementType::Footswitch:
-        if (binding.bypassParameter >= 0)
-          attach(element, new FootswitchControl(bounds, binding.bypassParameter, theme));
-        break;
-      case UiElementType::Led:
-        if (binding.bypassParameter >= 0)
+      case UiElementType::Button:
+      {
+        const IText text = IText(size(theme.textSmall), EAlign::Center, theme.text)
+                              .WithFont(theme.fontBody);
+
+        if (!element.action.empty())
+        {
+          const std::string action = element.action;
+          std::function<void(const std::string&)> callback = binding.action;
           attach(element,
-                 new LedControl(bounds, binding.bypassParameter, theme, /*invert*/ true));
+                 new ActionButtonControl(
+                   bounds,
+                   [action, callback](IControl*)
+                   {
+                     if (callback)
+                       callback(action);
+                   },
+                   element.text.c_str(), theme, theme.header, text));
+        }
+        else
+        {
+          const int index = parameter(element.parameter);
+
+          if (index >= 0)
+            attach(element, new FlagButtonControl(bounds, index, element.text.c_str(), theme,
+                                                  theme.accent, theme.header, text));
+        }
         break;
+      }
+      case UiElementType::Footswitch:
+      {
+        const int index = parameter(element.parameter);
+
+        if (index >= 0)
+          attach(element, new FootswitchControl(bounds, index, theme));
+        break;
+      }
+      case UiElementType::Led:
+      {
+        const int index = parameter(element.parameter);
+
+        if (index >= 0)
+          attach(element, new LedControl(bounds, index, theme, /*invert*/ element.style == 1));
+        break;
+      }
       case UiElementType::Image:
       {
         const IBitmap bitmap = binding.bitmap ? binding.bitmap(element.asset) : IBitmap();
@@ -266,7 +344,6 @@ std::vector<AttachedUiElement> AttachUiElements(
         break;
       }
       default:
-        // No control yet: the element stays in the document for later.
         break;
     }
   }

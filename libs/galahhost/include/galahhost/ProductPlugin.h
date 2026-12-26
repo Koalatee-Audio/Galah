@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -9,12 +10,13 @@
 
 #include "IPlug_include_in_plug_hdr.h"
 
+#include "galah/AudioBlock.h"
 #include "galah/Product.h"
 #include "galah/ProcessorRegistry.h"
-#include "galah/Smoothing.h"
 
 #include "galahiplug/Modal.h"
 #include "galahiplug/Theme.h"
+#include "galahiplug/UiElementFactory.h"
 
 #include "galahhost/ProductEditor.h"
 #include "galahhost/ProductRuntime.h"
@@ -22,6 +24,7 @@
 
 namespace galah::iplug
 {
+class IconButtonControl;
 class PresetDropdownControl;
 class PresetMenuModal;
 } // namespace galah::iplug
@@ -29,10 +32,14 @@ class PresetMenuModal;
 namespace galah::host
 {
 /**
- * The generic product plugin: its host parameters, graph, calculations,
- * bypass, state and rebuild loop all come from the product document. A
- * product derives from it, passes the document and its iPlug config, and
- * supplies its editor skin - nothing else.
+ * The generic product plugin: its host parameters, graph, calculations, state
+ * and rebuild loop all come from the product document. A product derives from
+ * it, passes the document and its iPlug config, and supplies its editor skin -
+ * nothing else.
+ *
+ * The product graph is the whole audio path, including any on/off (bypass)
+ * branch: there is no implicit footswitch or bypass parameter. A UI footswitch
+ * element binds to an exposed parameter or macro like every other element.
  */
 class ProductPlugin : public ::iplug::Plugin
 {
@@ -52,25 +59,32 @@ public:
   int UnserializeState(const ::iplug::IByteChunk& chunk, int startPos) override;
   void OnRestoreState() override;
 
-  /** Host parameter index of an exposed parameter or macro id (document
-   *  order: parameters first, then macros), or -1. */
+  /** Host parameter index of an exposed parameter id (document order), or -1. */
   int HostIndex(const std::string& exposedId) const;
 
   /** The product document the runtime runs. */
   const iplug::GraphDocument& Document() const { return mRuntime.Document(); }
 
-  /** Host parameter index of the footswitch (always the last parameter). */
-  int FootswitchParameter() const { return NParams() - 1; }
+  /** Highest channel count the host wrapper feeds and writes. */
+  static constexpr int kMaxHostChannels = 2;
 
 protected:
   /** The processors the product's graph can use; a product that links
    *  galahnam registers its NAM/IR nodes on top. */
   virtual ProcessorRegistry MakeRegistry() const;
 
+  /** Runs a named UI action (a `button` element's action); a product
+   *  overrides this to handle its own actions. */
+  virtual void OnUiAction(const std::string& /*action*/) {}
+
 #if defined(APP_API)
   /** Opens the standalone app's audio/MIDI preferences; a product implements
    *  this with its own ID_PREFERENCES resource id. */
   virtual void OpenSettings() {}
+
+  /** Flips the standalone input between both host channels and channel 1 only,
+   *  saves the preference and updates the footer button. */
+  void ToggleInputStereo();
 #endif
 
   /** Owned theme value: controls keep a reference to it for their lifetime.
@@ -83,7 +97,8 @@ protected:
   virtual void AttachEditor(::iplug::igraphics::IGraphics& graphics) = 0;
 
   /** Loads the embedded fonts and images and attaches the document's UI,
-   *  keeping the meters for OnIdle. A product calls it from AttachEditor. */
+   *  keeping the meters and bound controls for OnIdle. A product calls it from
+   *  AttachEditor. */
   void AttachDocumentUi(::iplug::igraphics::IGraphics& graphics);
 #endif
 
@@ -123,6 +138,23 @@ private:
   /** Updates the header dropdown's text from mCurrentPresetName. */
   void RefreshPresetDisplay();
 
+#if IPLUG_DSP
+  /** (Re)builds the per-port AudioBlock views over the host scratch buffers
+   *  for the current graph. Off the audio thread. */
+  void PrepareHostBuffers(const galah::RuntimeGraph* graph);
+
+  /** Runs one graph chunk through the host scratch buffers (mono or stereo). */
+  void ProcessGraphChunk(galah::RuntimeGraph* graph, int frames);
+
+  static constexpr int kMaxBlockFrames = 1024;
+  double mInputScratch[kMaxHostChannels][kMaxBlockFrames] = {};
+  double mOutputScratch[kMaxHostChannels][kMaxBlockFrames] = {};
+  std::vector<std::array<galah::Sample*, kMaxHostChannels>> mInputBlockChannels;
+  std::vector<std::array<galah::Sample*, kMaxHostChannels>> mOutputBlockChannels;
+  std::vector<galah::AudioBlock> mInputBlocks;
+  std::vector<galah::AudioBlock> mOutputBlocks;
+#endif
+
 #if defined(APP_API)
   /** Accumulates the block's processing time into the published DSP load. */
   void RecordCpuBlock(std::chrono::steady_clock::time_point blockStart);
@@ -135,6 +167,12 @@ private:
   /** Refreshes the footer readout from OnIdle, throttled to a readable rate. */
   void UpdateStatusReadout();
 #endif
+#endif
+
+#if IPLUG_EDITOR
+  /** Refreshes the disabled state of controls bound to now-inactive
+   *  parameters. */
+  void ApplyUiActiveStates();
 #endif
 
   ProductRuntime mRuntime;
@@ -153,20 +191,20 @@ private:
   ::iplug::igraphics::IGraphics* mAssetsGraphics = nullptr;
   std::vector<ProductMeter> mMeters;
   void UpdateMeters();
+#if IPLUG_EDITOR
+  // Every control the document UI attached, so bound controls can be
+  // disabled while their parameter is inactive.
+  std::vector<galah::iplug::AttachedUiElement> mAttachedUi;
+  bool mRefreshUiActive = true;
+  void RefreshInputButton();
+  galah::iplug::IconButtonControl* mInputButton = nullptr;
+#endif
+  // Standalone input mode: true feeds both host input channels, false feeds
+  // channel 1 only (duplicated for a stereo graph). Persisted per product.
+  std::atomic<bool> mInputStereo{true};
   // Owned font names: Theme keeps pointers and the document supplies strings.
   std::string mBodyFont;
   std::string mDisplayFont;
-  // Tempo-synced targets, resolved in OnReset and written per block.
-  CalculationRuntime mCalculations;
-  // iPlug's sample type depends on the format, while galah::Sample is double.
-  std::vector<double> mInputScratch;
-  std::vector<double> mOutputScratch;
-  // Bypass: the dry path is delayed by the graph's latency so switching does
-  // not comb against the wet path; the mix is smoothed. The ring is sized for
-  // the latency at reset (plus headroom): a rebuild only moves the read offset.
-  std::vector<double> mDryRing;
-  int mDryWrite = 0;
-  LinearSmoother mBypassSmoother;
 #if defined(APP_API)
   // Standalone DSP load: processing seconds over callback seconds, published
   // about four times a second for the footer.

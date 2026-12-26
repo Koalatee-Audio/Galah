@@ -12,8 +12,10 @@ set(GALAH_TEST_SOURCES
   test_graph_json.cpp
   test_graph_runner.cpp
   test_graph_state.cpp
+  test_logic.cpp
   test_meter.cpp
   test_mixer.cpp
+  test_processors.cpp
   test_node_enabled.cpp
   test_parameters.cpp
   test_processor.cpp
@@ -21,6 +23,8 @@ set(GALAH_TEST_SOURCES
   test_product_presets.cpp
   test_product_runtime.cpp
   test_product_state.cpp
+  test_stereo.cpp
+  test_structural_switch.cpp
   test_switch.cpp
   test_waveshaper.cpp)
 
@@ -54,6 +58,7 @@ if(TARGET galahhost)
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/UiSpec.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductPresets.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductRuntime.cpp
+    ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductSettings.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductState.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/StandardRegistry.cpp)
   target_include_directories(galah_tests PRIVATE
@@ -61,7 +66,7 @@ if(TARGET galahhost)
     ${CMAKE_SOURCE_DIR}/libs/galahhost/include
     ${CMAKE_SOURCE_DIR}/external/json)
   target_compile_definitions(galah_tests PRIVATE GALAH_TESTS_HAVE_GALAHHOST=1)
-  target_sources(galah_tests PRIVATE test_ui_spec.cpp)
+  target_sources(galah_tests PRIVATE test_product_settings.cpp test_ui_spec.cpp)
 endif()
 target_compile_definitions(galah_tests PRIVATE
   GALAH_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")

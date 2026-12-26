@@ -31,6 +31,10 @@ public:
   ChannelLayout InputLayout(int port) const override;
   ChannelLayout OutputLayout(int port) const override;
 
+  /** One parameter: `lite` (0 = full, 1 = lite; RequiresPrepare). */
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
+
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
   int LatencySamples() const override;
@@ -50,6 +54,7 @@ public:
 private:
   class Impl;
   std::unique_ptr<Impl> mImpl;
+  const std::atomic<double>* mParameters = nullptr;
 };
 
 /**

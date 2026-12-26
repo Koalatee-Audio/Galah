@@ -583,7 +583,7 @@ void RunGraphRunnerChecks()
   {
     galah::GraphDesc desc;
     desc.nodes = {Node("test.stereo.gain", {{"gain", 0.5}})};
-    desc.inputs = {{0, 0}};
+    desc.inputs = {{0, 0, ChannelLayout::Stereo}};
     desc.outputs = {{0, 0}};
 
     auto compiled = CompileChecked(desc, registry);
@@ -608,7 +608,7 @@ void RunGraphRunnerChecks()
   {
     galah::GraphDesc desc;
     desc.nodes = {Node("test.downmix")};
-    desc.inputs = {{0, 0}};
+    desc.inputs = {{0, 0, ChannelLayout::Stereo}};
     desc.outputs = {{0, 0}};
 
     auto compiled = CompileChecked(desc, registry);

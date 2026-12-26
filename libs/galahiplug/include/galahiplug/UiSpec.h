@@ -80,7 +80,8 @@ struct UiElement
   float y = 0.f;
   float width = 0.f;
   float height = 0.f;
-  /** Exposed parameter id this element binds to; empty for labels and panels. */
+  /** Exposed parameter or macro id this element binds to; empty for labels,
+   *  panels and action buttons. */
   std::string parameter;
   /** Second parameter binding for elements that display two values (a meter's
    *  right channel). Empty when unused. */
@@ -88,6 +89,9 @@ struct UiElement
   /** Asset file name for elements that draw one (an image), from the
    *  product's resources folder. Empty when unused. */
   std::string asset;
+  /** Named host action a button triggers (e.g. "normalize-output"); empty
+   *  when the button is parameter-bound instead. */
+  std::string action;
   std::string text;
   int style = 0;
 };

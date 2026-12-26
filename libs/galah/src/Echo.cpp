@@ -12,7 +12,11 @@ constexpr double kCrossfadeSeconds = 0.03;
 constexpr double kMaxFeedback = 0.95;
 } // namespace
 
-EchoProcessor::EchoProcessor(int maxDelayMs) : mMaxDelayMs(std::max(maxDelayMs, 1)) {}
+EchoProcessor::EchoProcessor(int maxDelayMs, ChannelLayout layout)
+: mLayout(layout)
+, mMaxDelayMs(std::max(maxDelayMs, 1))
+{
+}
 
 std::vector<ParameterDesc> EchoProcessor::GetParameterDescs() const
 {
@@ -51,8 +55,8 @@ std::vector<ParameterDesc> EchoProcessor::GetParameterDescs() const
 
 double EchoProcessor::TargetDelay() const
 {
-  const double time = mParameters != nullptr ? mParameters[0].load(std::memory_order_relaxed)
-                                             : 0.0;
+  const double time =
+    mParameters != nullptr ? mParameters[0].load(std::memory_order_relaxed) : 0.0;
   const double samples = time * 0.001 * mSampleRate;
   return std::clamp(samples, 1.0, static_cast<double>(mCapacity) - 2.0);
 }
@@ -62,7 +66,10 @@ void EchoProcessor::Prepare(const ProcessSetup& setup)
   assert(setup.sampleRate > 0.0 && "EchoProcessor needs a sample rate from the project");
   mSampleRate = setup.sampleRate;
   mCapacity = static_cast<int>(mMaxDelayMs * 0.001 * setup.sampleRate) + 2;
-  mRing.assign(static_cast<std::size_t>(mCapacity), 0.0);
+
+  for (int channel = 0; channel < kMaxChannels; ++channel)
+    mRings[channel].assign(static_cast<std::size_t>(mCapacity), 0.0);
+
   mFadeLength = std::max(1, static_cast<int>(kCrossfadeSeconds * setup.sampleRate));
   mWrite = 0;
   mFadeRemaining = 0;
@@ -73,14 +80,17 @@ void EchoProcessor::Prepare(const ProcessSetup& setup)
 
 void EchoProcessor::Reset()
 {
-  std::fill(mRing.begin(), mRing.end(), 0.0);
+  for (std::vector<Sample>& ring : mRings)
+    std::fill(ring.begin(), ring.end(), 0.0);
+
   mWrite = 0;
   mFadeRemaining = 0;
 }
 
-double EchoProcessor::Read(double delaySamples) const
+double EchoProcessor::Read(int channel, int write, double delaySamples) const
 {
-  double position = static_cast<double>(mWrite) - delaySamples;
+  const std::vector<Sample>& ring = mRings[channel];
+  double position = static_cast<double>(write) - delaySamples;
 
   while (position < 0.0)
     position += mCapacity;
@@ -88,8 +98,8 @@ double EchoProcessor::Read(double delaySamples) const
   const int base = static_cast<int>(position);
   const double fraction = position - static_cast<double>(base);
   const int next = (base + 1) % mCapacity;
-  return mRing[static_cast<std::size_t>(base)] * (1.0 - fraction) +
-         mRing[static_cast<std::size_t>(next)] * fraction;
+  return ring[static_cast<std::size_t>(base)] * (1.0 - fraction) +
+         ring[static_cast<std::size_t>(next)] * fraction;
 }
 
 void EchoProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
@@ -116,25 +126,38 @@ void EchoProcessor::Process(const ProcessContext& context, AudioBlock* const* in
                                      kMaxFeedback);
   const double mix = std::clamp(mParameters[2].load(std::memory_order_relaxed), 0.0, 1.0);
 
-  const Sample* input = inputs[0]->Channel(0);
-  Sample* output = outputs[0]->Channel(0);
+  const int channels = ChannelCount(mLayout);
+  const int startWrite = mWrite;
+  const int startFade = mFadeRemaining;
 
-  for (int frame = 0; frame < context.numFrames; ++frame)
+  for (int channel = 0; channel < channels; ++channel)
   {
-    double delayed = Read(mCurrentDelay);
+    const Sample* input = inputs[0]->Channel(channel);
+    Sample* output = outputs[0]->Channel(channel);
+    std::vector<Sample>& ring = mRings[channel];
+    int write = startWrite;
+    int fadeRemaining = startFade;
 
-    if (mFadeRemaining > 0)
+    for (int frame = 0; frame < context.numFrames; ++frame)
     {
-      const double t = 1.0 - static_cast<double>(mFadeRemaining) / mFadeLength;
-      const double previous = Read(mPreviousDelay);
-      delayed = previous * (1.0 - t) + delayed * t;
-      --mFadeRemaining;
+      double delayed = Read(channel, write, mCurrentDelay);
+
+      if (fadeRemaining > 0)
+      {
+        const double t = 1.0 - static_cast<double>(fadeRemaining) / mFadeLength;
+        const double previous = Read(channel, write, mPreviousDelay);
+        delayed = previous * (1.0 - t) + delayed * t;
+        --fadeRemaining;
+      }
+
+      const double sample = input[frame];
+      ring[static_cast<std::size_t>(write)] = sample + feedback * delayed;
+      write = (write + 1) % mCapacity;
+      output[frame] = sample * (1.0 - mix) + delayed * mix;
     }
 
-    const double sample = input[frame];
-    mRing[static_cast<std::size_t>(mWrite)] = sample + feedback * delayed;
-    mWrite = (mWrite + 1) % mCapacity;
-    output[frame] = sample * (1.0 - mix) + delayed * mix;
+    mWrite = write;
+    mFadeRemaining = fadeRemaining;
   }
 }
 } // namespace galah

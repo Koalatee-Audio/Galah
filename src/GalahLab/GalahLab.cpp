@@ -103,7 +103,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
   for (int index = kPreviewParameter; index < kPreviewParameterEnd; ++index)
     GetParam(index)->InitDouble("Preview", 0.0, 0.0, 1.0, 0.001, "");
 
-  GetParam(kPreviewBypass)->InitBool("Bypass", false);
+
 
   mCatalog = std::make_unique<galah::iplug::NodeCatalog>(galah::lab::MakeLabRegistry(),
                                                         galah::lab::LabTypes());
@@ -132,7 +132,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
   // Startup hooks for captures and scripts: GALAH_LAB_DOCUMENT opens a file,
   // GALAH_LAB_PRODUCT starts in the product editor, GALAH_LAB_TAB picks
-  // parameters/ui/layout, GALAH_LAB_LAYOUT starts in box-drag mode and
+  // parameters/logic/ui/layout, GALAH_LAB_LAYOUT starts in box-drag mode and
   // GALAH_LAB_THEME opens the theme editor.
   if (std::getenv("GALAH_LAB_PRODUCT") != nullptr)
     mProductMode = true;
@@ -178,6 +178,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     mCanvas = nullptr;
     mUiElementList = nullptr;
     mPreviewMeters.clear();
+    mPreviewAttached.clear();
 
     const galah::iplug::Theme& theme = mTheme;
 
@@ -410,7 +411,28 @@ GalahLab::GalahLab(const InstanceInfo& info)
       [this](std::uint64_t nodeId, const std::string& parameterId, double value)
     {
       ApplyParameterToGraph(nodeId, parameterId, value);
+      ApplyPreviewCalculations();
       mDirty = true;
+    };
+    canvasControl->ReadLiveParameter =
+      [this](std::uint64_t nodeId, const std::string& parameterId, double& value)
+    {
+      if (mActiveGraph == nullptr)
+        return false;
+
+      const int position = mDocument.IndexOf(nodeId);
+
+      if (position < 0)
+        return false;
+
+      const int store = galah::FindParameterIndex(
+        *mActiveGraph, "n" + std::to_string(position) + "/" + parameterId);
+
+      if (store < 0)
+        return false;
+
+      value = mActiveGraph->GetParameter(store);
+      return true;
     };
     canvasControl->OnRequestFile =
       [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
@@ -458,6 +480,11 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
     attachConfirm();
     attachInfo();
+    // Apply the current structural active mask to the freshly created canvas.
+    RefreshCanvas();
+    // A layout rebuild creates new parameter-bound controls: give them the
+    // current parameter values instead of the controls' default zero.
+    SendCurrentParamValuesFromDelegate();
   };
 #endif
 }
@@ -472,15 +499,18 @@ void GalahLab::OnReset()
 
 void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
 {
+  const int numIn = NInChansConnected();
   const int numOut = NOutChansConnected();
-  const bool hasInput = NInChansConnected() > 0;
   const double masterGain = mOutputGain.load(std::memory_order_relaxed);
 
-  if (static_cast<int>(mInputScratch.size()) < kMaxBlockSize)
+  if (static_cast<int>(mInputScratch[0].size()) < kMaxBlockSize)
   {
-    mInputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
-    mOutputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
-    mFadeScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+    for (int channel = 0; channel < 2; ++channel)
+    {
+      mInputScratch[channel].assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+      mOutputScratch[channel].assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+      mFadeScratch[channel].assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+    }
   }
 
   galah::RuntimeGraph* graph = mHandoff.BeginBlock();
@@ -491,58 +521,161 @@ void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
   int fadePosition = mFadeLength - fadeRemaining;
   int offset = 0;
 
+  constexpr int kMaxGraphPorts = 16;
+  const double tempo = mPreviewTempo.load(std::memory_order_relaxed);
+
+  // Builds per-port AudioBlock views over the host scratch buffers for a
+  // graph. Returns the total number of graph channels mapped.
+  const auto buildBlocks = [](galah::RuntimeGraph* active,
+                               std::vector<double>* inputScratch,
+                               std::vector<double>* outputScratch,
+                               galah::AudioBlock* inputBlocks, galah::AudioBlock** inputPointers,
+                               galah::AudioBlock* outputBlocks,
+                               galah::AudioBlock** outputPointers,
+                               galah::Sample* inputChannels[][2],
+                               galah::Sample* outputChannels[][2], int frames, int& outputChannelsTotal)
+  {
+    outputChannelsTotal = 0;
+    const int inputPorts = active != nullptr ? active->NumInputPorts() : 0;
+    const int outputPorts = active != nullptr ? active->NumOutputPorts() : 0;
+    int flat = 0;
+
+    for (int port = 0; port < inputPorts && port < kMaxGraphPorts; ++port)
+    {
+      const int channels = galah::ChannelCount(active->InputLayout(port));
+      inputBlocks[port].numChannels = channels;
+      inputBlocks[port].numFrames = frames;
+
+      for (int channel = 0; channel < channels; ++channel)
+      {
+        const int target = std::min(flat, 1);
+        inputChannels[port][channel] = inputScratch[target].data();
+        ++flat;
+      }
+
+      inputBlocks[port].channels = inputChannels[port];
+      inputPointers[port] = &inputBlocks[port];
+    }
+
+    flat = 0;
+
+    for (int port = 0; port < outputPorts && port < kMaxGraphPorts; ++port)
+    {
+      const int channels = galah::ChannelCount(active->OutputLayout(port));
+      outputBlocks[port].numChannels = channels;
+      outputBlocks[port].numFrames = frames;
+
+      for (int channel = 0; channel < channels; ++channel)
+      {
+        const int target = std::min(flat, 1);
+        outputChannels[port][channel] = outputScratch[target].data();
+        ++flat;
+      }
+
+      outputBlocks[port].channels = outputChannels[port];
+      outputPointers[port] = &outputBlocks[port];
+      outputChannelsTotal += channels;
+    }
+  };
+
   while (offset < nFrames)
   {
     const int chunk = std::min(nFrames - offset, kMaxBlockSize);
 
     for (int frame = 0; frame < chunk; ++frame)
-      mInputScratch[static_cast<std::size_t>(frame)] =
-        hasInput ? static_cast<double>(inputs[0][offset + frame]) : 0.0;
+    {
+      const double left = numIn > 0 ? static_cast<double>(inputs[0][offset + frame]) : 0.0;
+      const double right =
+        numIn > 1 ? static_cast<double>(inputs[1][offset + frame]) : left;
+      mInputScratch[0][static_cast<std::size_t>(frame)] = left;
+      mInputScratch[1][static_cast<std::size_t>(frame)] = right;
+    }
 
-    double* inputChannels[1] = {mInputScratch.data()};
-    galah::AudioBlock inputBlock{inputChannels, 1, chunk};
-    galah::AudioBlock* inputBlocks[1] = {&inputBlock};
+    int newOutputChannelsTotal = 0;
+    galah::AudioBlock newInputBlocks[kMaxGraphPorts];
+    galah::AudioBlock newOutputBlocks[kMaxGraphPorts];
+    galah::AudioBlock* newInputPointers[kMaxGraphPorts] = {};
+    galah::AudioBlock* newOutputPointers[kMaxGraphPorts] = {};
+    galah::Sample* newInputChannels[kMaxGraphPorts][2] = {};
+    galah::Sample* newOutputChannels[kMaxGraphPorts][2] = {};
 
     if (graph != nullptr)
     {
-      double* outputChannels[1] = {mOutputScratch.data()};
-      galah::AudioBlock outputBlock{outputChannels, 1, chunk};
-      galah::AudioBlock* outputBlocks[1] = {&outputBlock};
-      graph->Process(galah::ProcessContext{chunk}, inputBlocks, outputBlocks);
+      buildBlocks(graph, mInputScratch, mOutputScratch, newInputBlocks, newInputPointers,
+                   newOutputBlocks, newOutputPointers, newInputChannels, newOutputChannels, chunk,
+                   newOutputChannelsTotal);
+      graph->Process(galah::ProcessContext{chunk, tempo}, newInputPointers, newOutputPointers);
+
+      if (graph->RequiresPrepareChanged())
+        mGraphDirty.store(true, std::memory_order_release);
     }
     else
     {
-      std::copy(mInputScratch.begin(), mInputScratch.begin() + chunk, mOutputScratch.begin());
+      std::copy(mInputScratch[0].begin(), mInputScratch[0].begin() + chunk,
+                mOutputScratch[0].begin());
+      std::copy(mInputScratch[1].begin(), mInputScratch[1].begin() + chunk,
+                mOutputScratch[1].begin());
     }
 
     // Equal-power crossfade from the graph this one replaced. Latency
     // differences between the two graphs are not compensated during the fade.
     if (fading != nullptr && mFadeLength > 0 && fadePosition < mFadeLength)
     {
-      double* fadeChannels[1] = {mFadeScratch.data()};
-      galah::AudioBlock fadeBlock{fadeChannels, 1, chunk};
-      galah::AudioBlock* fadeBlocks[1] = {&fadeBlock};
-      fading->Process(galah::ProcessContext{chunk}, inputBlocks, fadeBlocks);
+      int fadeChannels = 0;
+      galah::AudioBlock fadeInputBlocks[kMaxGraphPorts];
+      galah::AudioBlock fadeOutputBlocks[kMaxGraphPorts];
+      galah::AudioBlock* fadeInputPointers[kMaxGraphPorts] = {};
+      galah::AudioBlock* fadeOutputPointers[kMaxGraphPorts] = {};
+      galah::Sample* fadeInputChannels[kMaxGraphPorts][2] = {};
+      galah::Sample* fadeOutputChannels[kMaxGraphPorts][2] = {};
+      buildBlocks(fading, mInputScratch, mFadeScratch, fadeInputBlocks, fadeInputPointers,
+                   fadeOutputBlocks, fadeOutputPointers, fadeInputChannels, fadeOutputChannels,
+                   chunk, fadeChannels);
+      fading->Process(galah::ProcessContext{chunk, tempo}, fadeInputPointers, fadeOutputPointers);
 
       constexpr double kHalfPi = 1.5707963267948966;
 
-      for (int frame = 0; frame < chunk; ++frame)
+      for (int channel = 0; channel < 2; ++channel)
       {
-        const double t = std::min(1.0, static_cast<double>(fadePosition) / mFadeLength);
-        const double oldGain = std::cos(t * kHalfPi);
-        const double newGain = std::sin(t * kHalfPi);
-        mOutputScratch[static_cast<std::size_t>(frame)] =
-          mOutputScratch[static_cast<std::size_t>(frame)] * newGain +
-          mFadeScratch[static_cast<std::size_t>(frame)] * oldGain;
-        ++fadePosition;
+        const int fadeChannel = std::min(channel, std::max(0, fadeChannels - 1));
+
+        for (int frame = 0; frame < chunk; ++frame)
+        {
+          const double t = std::min(1.0, static_cast<double>(fadePosition) / mFadeLength);
+          const double oldGain = std::cos(t * kHalfPi);
+          const double newGain = std::sin(t * kHalfPi);
+          mOutputScratch[channel][static_cast<std::size_t>(frame)] =
+            mOutputScratch[channel][static_cast<std::size_t>(frame)] * newGain +
+            mFadeScratch[fadeChannel][static_cast<std::size_t>(frame)] * oldGain;
+        }
+
+        if (channel == 1)
+          ++fadePosition; // advance once per frame across both channels
       }
     }
 
     for (int channel = 0; channel < numOut; ++channel)
     {
       for (int frame = 0; frame < chunk; ++frame)
-        outputs[channel][offset + frame] = static_cast<sample>(
-          mOutputScratch[static_cast<std::size_t>(frame)] * masterGain);
+      {
+        double value = mOutputScratch[0][static_cast<std::size_t>(frame)];
+
+        if (graph != nullptr && newOutputChannelsTotal >= 2)
+        {
+          if (numOut <= 1)
+            value = 0.5 *
+                    (mOutputScratch[0][static_cast<std::size_t>(frame)] +
+                     mOutputScratch[1][static_cast<std::size_t>(frame)]);
+          else
+            value = mOutputScratch[channel == 0 ? 0 : 1][static_cast<std::size_t>(frame)];
+        }
+        else if (graph == nullptr && channel > 0)
+        {
+          value = mOutputScratch[1][static_cast<std::size_t>(frame)];
+        }
+
+        outputs[channel][offset + frame] = static_cast<sample>(value * masterGain);
+      }
     }
 
     offset += chunk;
@@ -584,7 +717,15 @@ void GalahLab::OnIdle()
   {
 #if IPLUG_DSP
     // Standalone: the editor and the audio graph share one instance.
+    SyncRequiresPrepareToDocument();
     RebuildGraph(true);
+    RefreshCanvas();
+    UpdatePreviewUiState();
+
+    // The parameters tab lists the compiled graph parameters, so a graph
+    // structure change (including exposing one) refreshes that list too.
+    if (mProductMode && mProductTab == 0)
+      RequestProductLayout();
 #else
     // Split Wasm build: the audio graph lives in the DSP module.
     SendGraphToDSP();
@@ -675,8 +816,7 @@ void GalahLab::OnParamChange(int paramIdx)
     return;
   }
 
-  // Preview controls write through the exposed parameter (or macro) into the
-  // graph.
+  // Preview controls write through the exposed parameter into the graph.
   if (paramIdx >= kPreviewParameter && paramIdx < kPreviewParameterEnd)
   {
     if (mActiveGraph == nullptr)
@@ -685,39 +825,30 @@ void GalahLab::OnParamChange(int paramIdx)
     const int index = paramIdx - kPreviewParameter;
     const std::vector<galah::ExposedParameter>& parameters =
       mDocument.Product().parameters;
-    const std::vector<galah::Macro>& macros = mDocument.Product().macros;
 
-    if (index < static_cast<int>(parameters.size()))
+    if (index >= static_cast<int>(parameters.size()))
+      return;
+
+    const galah::ExposedParameter& parameter = parameters[static_cast<std::size_t>(index)];
+    const int store = galah::FindParameterIndex(*mActiveGraph, parameter.path);
+
+    if (store < 0)
+      return;
+
+    // A parameter the processor reads in Prepare() cannot take effect
+    // through the store: keep it in the document and rebuild instead.
+    const galah::ParameterInfo& info = mParameters[static_cast<std::size_t>(store)];
+
+    if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
     {
-      const galah::ExposedParameter& parameter = parameters[static_cast<std::size_t>(index)];
-      const int store = galah::FindParameterIndex(*mActiveGraph, parameter.path);
-
-      if (store < 0)
-        return;
-
-      // A parameter the processor reads in Prepare() cannot take effect
-      // through the store: keep it in the document and rebuild instead.
-      const galah::ParameterInfo& info = mParameters[static_cast<std::size_t>(store)];
-
-      if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
-      {
-        mDocument.SetParameter(mDocument.NodeIdAt(info.node), info.desc.id,
-                               GetParam(paramIdx)->Value());
-        mGraphDirty = true;
-        return;
-      }
-
-      mActiveGraph->SetParameter(store, GetParam(paramIdx)->Value());
+      mDocument.SetParameter(mDocument.NodeIdAt(info.node), info.desc.id,
+                             GetParam(paramIdx)->Value());
+      mGraphDirty = true;
+      return;
     }
-    else if (index < static_cast<int>(parameters.size() + macros.size()))
-    {
-      if (galah::ApplyMacro(macros[static_cast<std::size_t>(index) - parameters.size()],
-                            GetParam(paramIdx)->Value(), *mActiveGraph))
-      {
-        SyncRequiresPrepareToDocument();
-        mGraphDirty = true;
-      }
-    }
+
+    mActiveGraph->SetParameter(store, GetParam(paramIdx)->Value());
+    ApplyPreviewCalculations();
   }
 }
 
@@ -730,16 +861,24 @@ void GalahLab::ApplyOutputGain()
 void GalahLab::AddNode(const std::string& typeId)
 {
   PushUndo();
-  const int count = static_cast<int>(mDocument.Description().nodes.size());
-  const float offset = 18.f * static_cast<float>(count % 8);
-  galah::iplug::GraphDocument::Position position{24.f + offset, 24.f + offset};
+  galah::iplug::GraphDocument::Position position{24.f, 24.f};
 
-  // Spawn where the user is looking, not at the document origin.
+  // Spawn where the user is looking, in the nearest free spot so a new node
+  // never hides under an existing one.
   if (mCanvas != nullptr)
   {
-    position = mCanvas->CenterPosition(galah::iplug::GraphCanvasControl::kNodeWidth, 110.f);
-    position.x += offset;
-    position.y += offset;
+    const galah::iplug::NodeTypeInfo* info =
+      mCatalog != nullptr ? mCatalog->Find(typeId) : nullptr;
+    position = info != nullptr
+                 ? mCanvas->SpawnPosition(*info)
+                 : mCanvas->CenterPosition(galah::iplug::GraphCanvasControl::kNodeWidth,
+                                           110.f);
+  }
+  else
+  {
+    const int count = static_cast<int>(mDocument.Description().nodes.size());
+    const float offset = 18.f * static_cast<float>(count % 8);
+    position = {24.f + offset, 24.f + offset};
   }
 
   mDocument.Select(mDocument.AddNode(typeId, position));
@@ -755,6 +894,8 @@ void GalahLab::NewDocument()
   mDocumentPath.clear();
   mLoadedFonts.clear();
   mBitmaps.clear();
+  mSelectedExposed.clear();
+  mSelectedParameter.clear();
   mUiElementListScroll = 0.f;
 
   while (!mDocument.Description().nodes.empty())
@@ -877,6 +1018,8 @@ void GalahLab::LoadDocument()
         mDocumentPath = file;
         mLoadedFonts.clear();
         mBitmaps.clear();
+        mSelectedExposed.clear();
+        mSelectedParameter.clear();
         mUiElementListScroll = 0.f;
         mGraphDirty = true;
         RequestProductLayout();
@@ -961,7 +1104,9 @@ void GalahLab::RebuildGraph(bool fade)
   mActiveGraph = compiled.graph.get();
   mHandoff.Publish(std::move(compiled.graph));
 
-  if (!crossfade)
+  // The previous graph may still be referenced as the fading side of an
+  // in-progress crossfade; leave collection to OnIdle until that fade ends.
+  if (!crossfade && mFadeRemaining.load(std::memory_order_acquire) == 0)
     mHandoff.Collect();
 
   SetLatency(mActiveGraph->LatencySamples());
@@ -1022,6 +1167,25 @@ void GalahLab::RefreshCanvas()
   if (pGraphics == nullptr)
     return;
 
+  if (mCanvas != nullptr)
+  {
+    mCanvas->RefreshFields();
+
+    if (mActiveGraph != nullptr)
+    {
+      std::vector<std::uint64_t> activeNodes;
+      const galah::GraphDesc& graph = mActiveGraph->GetDescription();
+
+      for (int index = 0; index < static_cast<int>(graph.nodes.size()); ++index)
+      {
+        if (mActiveGraph->IsNodeEnabled(index))
+          activeNodes.push_back(graph.nodes[static_cast<std::size_t>(index)].id);
+      }
+
+      mCanvas->SetActiveNodes(std::move(activeNodes));
+    }
+  }
+
   if (IControl* canvas = pGraphics->GetControlWithTag(kCanvasTag))
     canvas->SetDirty(false);
 #endif
@@ -1060,19 +1224,10 @@ void GalahLab::ApplyPreviewCalculations()
   if (mActiveGraph == nullptr)
     return;
 
-  galah::CalculationRuntime calculations;
-  std::string error;
-
-  if (!calculations.Prepare(mDocument.Product(), *mActiveGraph, GetSampleRate(), error))
-  {
-    mStatus = "calculation: " + error;
-    RefreshStatus();
-    return;
-  }
-
-  // A derived value that lands on a RequiresPrepare parameter needs a rebuild,
-  // not just a store write.
-  if (calculations.Process(*mActiveGraph, mPreviewTempo))
+  // Run the graph's control layer once on the UI thread so a tempo or
+  // parameter change is reflected immediately, even before the audio callback.
+  if (mActiveGraph->ProcessControl(
+        galah::ProcessContext{0, mPreviewTempo.load(std::memory_order_relaxed)}))
   {
     SyncRequiresPrepareToDocument();
     mGraphDirty = true;
@@ -1242,6 +1397,124 @@ bool ParseNumber(const char* text, double& value)
   return true;
 }
 
+/** Trims leading/trailing whitespace from a field text. */
+std::string TrimText(const std::string& text)
+{
+  std::size_t begin = 0;
+  std::size_t end = text.size();
+
+  while (begin < end && std::isspace(static_cast<unsigned char>(text[begin])))
+    ++begin;
+
+  while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])))
+    --end;
+
+  return text.substr(begin, end - begin);
+}
+
+/** Comma-separated labels for an exposed parameter's editable field. */
+std::string JoinLabels(const std::vector<std::string>& labels)
+{
+  std::string joined;
+
+  for (const std::string& label : labels)
+  {
+    if (!joined.empty())
+      joined += ", ";
+
+    joined += label;
+  }
+
+  return joined;
+}
+
+std::vector<std::string> SplitLabels(const char* text)
+{
+  std::vector<std::string> labels;
+
+  if (text == nullptr)
+    return labels;
+
+  std::string item;
+  const std::string all = text;
+
+  for (std::size_t index = 0; index <= all.size(); ++index)
+  {
+    if (index < all.size() && all[index] != ',')
+    {
+      item.push_back(all[index]);
+      continue;
+    }
+
+    item = TrimText(item);
+
+    if (!item.empty())
+      labels.push_back(std::move(item));
+
+    item.clear();
+  }
+
+  return labels;
+}
+
+const char* ExposedKindName(const galah::ExposedParameter& parameter)
+{
+  if (galah::HasFlag(parameter.flags, galah::ParameterFlags::Boolean))
+    return "Toggle";
+
+  if (galah::HasFlag(parameter.flags, galah::ParameterFlags::Stepped) &&
+      parameter.valueLabels.size() >= 2)
+    return "Choice";
+
+  return "Number";
+}
+
+/** Human summary such as "Toggle: Off, On" or "Choice: A, B". */
+std::string ExposedKindSummary(const galah::ExposedParameter& parameter)
+{
+  const char* kind = ExposedKindName(parameter);
+
+  if (galah::HasFlag(parameter.flags, galah::ParameterFlags::Boolean))
+  {
+    const std::vector<std::string>& labels = parameter.valueLabels;
+    return std::string(kind) + ": " +
+           (labels.size() >= 2 ? JoinLabels(labels) : std::string("Off, On"));
+  }
+
+  if (galah::HasFlag(parameter.flags, galah::ParameterFlags::Stepped) &&
+      parameter.valueLabels.size() >= 2)
+    return std::string(kind) + ": " + JoinLabels(parameter.valueLabels);
+
+  return kind;
+}
+
+double SnapExposedParameter(const galah::ExposedParameter& parameter, double value)
+{
+  galah::ParameterDesc desc;
+  desc.minValue = parameter.minValue;
+  desc.maxValue = parameter.maxValue;
+  desc.defaultValue = parameter.defaultValue;
+  desc.flags = parameter.flags;
+  return galah::SnapToDomain(desc, value);
+}
+
+/** Host-style readout for a scaled continuous exposed parameter: the raw
+ *  stored value first, then the scaled value and unit ("0.5 (50%)"). */
+IParam::DisplayFunc ExposedDisplayFunc(const galah::ExposedParameter& parameter)
+{
+  if (!std::isfinite(parameter.displayScale) || parameter.displayScale <= 0.0 ||
+      parameter.displayScale == 1.0)
+    return nullptr;
+
+  const double scale = parameter.displayScale;
+  const std::string unit = parameter.unit;
+  return [scale, unit](double value, WDL_String& display)
+  {
+    const std::string formatted = galah::FormatParameterValue(value, unit, scale);
+    display.Set(formatted.c_str());
+  };
+}
+
 /** Glyph shown next to a UI element in the element lists. */
 const char* UiElementIcon(galah::iplug::UiElementType type)
 {
@@ -1311,9 +1584,9 @@ void GalahLab::AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar,
 
   ReportProductStatus();
 
-  // Tabs: parameters, UI spec or the preview.
+  // Tabs: parameters, logic, UI spec or the preview.
   IRECT content = canvas.GetPadded(-10.f);
-  const IRECT tabArea = content.GetFromTop(24.f).GetFromLeft(410.f);
+  const IRECT tabArea = content.GetFromTop(24.f).GetFromLeft(540.f);
   content = content.GetReducedFromTop(32.f);
 
   const IText tabText =
@@ -1347,28 +1620,108 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
                                      const IRECT& content, const galah::iplug::Theme& theme,
                                      const IText& smallText, const IText& iconText)
 {
-  // Sidebar: the exposed parameters in host order, with their actions.
+  // Sidebar: the parameters currently exposed to the host, in host order,
+  // with their actions.
   IRECT column = sidebar.GetPadded(-10.f);
   const IRECT actionsArea = column.GetFromBottom(24.f);
   column = column.GetReducedFromBottom(32.f);
   pGraphics->AttachControl(new ITextControl(column.GetFromTop(16.f), "EXPOSED", smallText));
   const IRECT exposedArea = column.GetReducedFromTop(22.f);
 
+  const auto findParameter =
+    [this](const std::string& path) -> const galah::ParameterInfo*
+  {
+    for (const galah::ParameterInfo& info : mParameters)
+    {
+      if (info.path == path)
+        return &info;
+    }
+
+    return nullptr;
+  };
+
+  // A value node's control targets, for showing what an exposed entry drives.
+  const auto targetText = [this](const galah::ExposedParameter& parameter)
+  {
+    const int nodeIndex = galah::iplug::GraphDocument::NodeIndexFromPath(parameter.path);
+
+    if (nodeIndex < 0 ||
+        nodeIndex >= static_cast<int>(mDocument.Description().nodes.size()))
+      return parameter.path;
+
+    const galah::NodeDesc& node =
+      mDocument.Description().nodes[static_cast<std::size_t>(nodeIndex)];
+
+    if (node.typeId != "value")
+      return parameter.path;
+
+    std::string targets;
+
+    for (const galah::ControlWire& wire : mDocument.Description().controlWires)
+    {
+      if (wire.fromNode != nodeIndex || wire.fromParameter != "value" ||
+          wire.toNode < 0 ||
+          wire.toNode >= static_cast<int>(mDocument.Description().nodes.size()))
+        continue;
+
+      if (!targets.empty())
+        targets += ", ";
+
+      targets += mDocument.Description().nodes[static_cast<std::size_t>(wire.toNode)].typeId +
+                 "." + wire.toParameter;
+    }
+
+    return targets.empty() ? std::string("(unconnected)") : targets;
+  };
+
+  // Ignore selections that an edit or undo removed.
+  if (!mSelectedExposed.empty() && FindExposed(mSelectedExposed) == nullptr)
+    mSelectedExposed.clear();
+
+  if (!mSelectedParameter.empty())
+  {
+    const int nodeIndex = galah::iplug::GraphDocument::NodeIndexFromPath(mSelectedParameter);
+
+    if (nodeIndex < 0 ||
+        nodeIndex >= static_cast<int>(mDocument.Description().nodes.size()))
+      mSelectedParameter.clear();
+  }
+
   std::vector<galah::iplug::ListItem> exposedItems;
 
   for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
-    exposedItems.push_back({parameter.id, parameter.id + "  " + parameter.path, ""});
+  {
+    exposedItems.push_back({parameter.id,
+                            parameter.name.empty() ? parameter.id : parameter.name, ""});
+  }
 
-  // Start on the first entry so the panel shows something and the list
-  // highlights what the fields edit.
-  if (mSelectedExposed.empty() && !exposedItems.empty())
+  // Start on the first entry so the panel shows something.
+  if (mSelectedExposed.empty() && mSelectedParameter.empty() && !exposedItems.empty())
+  {
     mSelectedExposed = exposedItems.front().id;
+
+    if (const galah::ExposedParameter* parameter = FindExposed(mSelectedExposed))
+      mSelectedParameter = parameter->path;
+  }
+  else if (mSelectedExposed.empty() && mSelectedParameter.empty() &&
+           !mParameters.empty())
+  {
+    // With nothing exposed yet, select the first graph parameter so the panel
+    // explains its state and offers to expose it.
+    mSelectedParameter = mParameters.front().path;
+  }
 
   auto* exposedList = new galah::iplug::ListControl(exposedArea, theme, std::move(exposedItems));
   exposedList->SetSelected(mSelectedExposed);
   exposedList->OnSelect = [this](const std::string& id)
   {
     mSelectedExposed = id;
+
+    if (const galah::ExposedParameter* parameter = FindExposed(id))
+      mSelectedParameter = parameter->path;
+    else
+      mSelectedParameter.clear();
+
     RequestProductLayout();
   };
   pGraphics->AttachControl(exposedList);
@@ -1388,31 +1741,57 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
     downArea, [this](IControl*) { MoveSelectedExposed(1); }, galah::iplug::kIconRiArrowDownLine,
     iconText, theme.text));
 
-  // Canvas: graph parameters on the left, the selected exposed one on the right.
+  // Canvas: graph parameters on the left, the selected one on the right.
   const float leftWidth = content.W() * 0.46f;
   const IRECT availableColumn = content.GetFromLeft(leftWidth);
   const IRECT fieldsColumn = content.GetReducedFromLeft(leftWidth + 12.f);
+
+  pGraphics->AttachControl(new ITextControl(availableColumn.GetFromTop(16.f),
+                                            "GRAPH PARAMETERS", smallText));
+  IRECT availableRows = availableColumn.GetReducedFromTop(20.f);
+  const IRECT searchArea = availableRows.GetFromTop(24.f);
+  const IRECT availableArea = availableRows.GetReducedFromTop(30.f);
 
   std::vector<galah::iplug::ListItem> availableItems;
 
   for (const galah::ParameterInfo& info : mParameters)
   {
+    const auto exposure = mDocument.ExposureOf(info.node, info.desc.id);
+    const bool exposed =
+      exposure.kind == galah::iplug::GraphDocument::ParameterExposure::Kind::Direct ||
+      exposure.kind ==
+        galah::iplug::GraphDocument::ParameterExposure::Kind::FromExposedSource;
     std::string label = info.path + "  " + info.desc.name;
-    const auto exposed = std::find_if(
-      mDocument.Product().parameters.begin(), mDocument.Product().parameters.end(),
-      [&info](const galah::ExposedParameter& parameter) { return parameter.path == info.path; });
 
-    if (exposed != mDocument.Product().parameters.end())
-      label += "  [" + exposed->id + "]";
+    if (exposed)
+      label += "  EXPOSED";
 
-    availableItems.push_back({info.path, label, ""});
+    availableItems.push_back(
+      {info.path, label, "", false,
+       exposed ? galah::iplug::kIconRiPushpinLine : galah::iplug::kIconRiEqualizerLine});
   }
 
-  const IRECT searchArea = availableColumn.GetFromTop(24.f);
-  const IRECT availableArea = availableColumn.GetReducedFromTop(30.f);
   auto* availableList =
-    new galah::iplug::ListControl(availableArea, theme, std::move(availableItems));
-  availableList->OnSelect = [this](const std::string& path) { ExposeParameter(path); };
+    new galah::iplug::ListControl(availableArea, theme, std::move(availableItems),
+                                 galah::iplug::kRemixIconFont);
+  availableList->SetSelected(mSelectedParameter);
+  availableList->OnSelect = [this, findParameter](const std::string& path)
+  {
+    mSelectedParameter = path;
+    mSelectedExposed.clear();
+
+    const galah::ParameterInfo* info = findParameter(path);
+
+    if (info != nullptr)
+    {
+      const auto exposure = mDocument.ExposureOf(info->node, info->desc.id);
+
+      if (const galah::ExposedParameter* exposed = FindExposed(exposure.exposedId))
+        mSelectedExposed = exposed->id;
+    }
+
+    RequestProductLayout();
+  };
   pGraphics->AttachControl(availableList);
 
   auto* search =
@@ -1421,12 +1800,91 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
   pGraphics->AttachControl(search);
 
   galah::ExposedParameter* selected = FindExposed(mSelectedExposed);
+  const galah::ParameterInfo* selectedInfo = findParameter(mSelectedParameter);
+  galah::iplug::GraphDocument::ParameterExposure exposure;
+
+  if (!mSelectedParameter.empty())
+    exposure = mDocument.ExposureOfPath(mSelectedParameter);
+
+  IRECT rows = fieldsColumn;
+
+  if (!mSelectedParameter.empty())
+  {
+    const std::string title =
+      selectedInfo != nullptr ? mSelectedParameter + "  " + selectedInfo->desc.name
+                              : mSelectedParameter;
+    pGraphics->AttachControl(new ITextControl(
+      rows.GetFromTop(18.f), title.c_str(),
+      IText(theme.textSmall, EAlign::Near, theme.text).WithFont(theme.fontBody)));
+    rows = rows.GetReducedFromTop(22.f);
+
+    const bool exposed =
+      exposure.kind == galah::iplug::GraphDocument::ParameterExposure::Kind::Direct ||
+      exposure.kind ==
+        galah::iplug::GraphDocument::ParameterExposure::Kind::FromExposedSource;
+    std::string status;
+
+    switch (exposure.kind)
+    {
+      case galah::iplug::GraphDocument::ParameterExposure::Kind::Direct:
+        status = "EXPOSED AS  " + exposure.exposedId;
+        break;
+      case galah::iplug::GraphDocument::ParameterExposure::Kind::FromExposedSource:
+        status = "DRIVEN BY EXPOSED VALUE  " + exposure.exposedId;
+        break;
+      case galah::iplug::GraphDocument::ParameterExposure::Kind::FromLogic:
+        status = "DRIVEN BY LOGIC  " + exposure.sourcePath;
+        break;
+      case galah::iplug::GraphDocument::ParameterExposure::Kind::None:
+        status = "NOT EXPOSED";
+        break;
+    }
+
+    pGraphics->AttachControl(new ITextControl(
+      rows.GetFromTop(18.f), status.c_str(),
+      exposed
+        ? IText(theme.textSmall, EAlign::Near, theme.text).WithFont(theme.fontBody)
+        : smallText));
+    rows = rows.GetReducedFromTop(24.f);
+  }
 
   if (selected == nullptr)
   {
-    pGraphics->AttachControl(new ITextControl(
-      fieldsColumn.GetFromTop(24.f), "Select or expose a parameter",
-      IText(theme.textNormal, EAlign::Near, theme.dimText).WithFont(theme.fontBody)));
+    if (mSelectedParameter.empty())
+    {
+      pGraphics->AttachControl(new ITextControl(
+        rows.GetFromTop(18.f), "Select a graph parameter to inspect or expose it.",
+        smallText));
+    }
+    else if (exposure.kind == galah::iplug::GraphDocument::ParameterExposure::Kind::None)
+    {
+      pGraphics->AttachControl(new ITextControl(
+        rows.GetFromTop(18.f),
+        "Internal to the graph. Expose it to add a host parameter.", smallText));
+      rows = rows.GetReducedFromTop(24.f);
+      const IRECT buttonArea = rows.GetFromTop(26.f).GetFromLeft(std::min(230.f, rows.W()));
+      pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+        buttonArea, [this](IControl*) { ExposeParameter(mSelectedParameter); },
+        "EXPOSE TO HOST", theme, theme.accent,
+        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)));
+    }
+    else if (exposure.kind ==
+             galah::iplug::GraphDocument::ParameterExposure::Kind::FromLogic)
+    {
+      const std::string driven =
+        "A control wire from " + exposure.sourcePath + " drives this value.";
+      pGraphics->AttachControl(new ITextControl(rows.GetFromTop(18.f), driven.c_str(), smallText));
+      rows = rows.GetReducedFromTop(22.f);
+      pGraphics->AttachControl(new ITextControl(
+        rows.GetFromTop(18.f),
+        "Select that source and expose it to add a host parameter.", smallText));
+    }
+    else
+    {
+      pGraphics->AttachControl(new ITextControl(
+        rows.GetFromTop(18.f), "Driven by the exposed value above.", smallText));
+    }
+
     return;
   }
 
@@ -1436,10 +1894,13 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
     Name,
     Group,
     Unit,
+    Kind,
+    Labels,
     Min,
     Max,
     Default,
-    Skew
+    Skew,
+    Scale
   };
 
   // Looks the entry up again: an id edit retargets the following edits.
@@ -1454,6 +1915,8 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
              std::to_string(static_cast<int>(field)));
 
     const std::string value = text != nullptr ? text : "";
+    const double previousDefault = parameter->defaultValue;
+    bool changed = false;
     double number = 0.0;
 
     switch (field)
@@ -1463,49 +1926,244 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
         {
           parameter->id = value;
           mSelectedExposed = value;
+          changed = true;
         }
         break;
-      case Field::Name: parameter->name = value; break;
-      case Field::Group: parameter->group = value; break;
-      case Field::Unit: parameter->unit = value; break;
+      case Field::Name: parameter->name = value; changed = true; break;
+      case Field::Group: parameter->group = value; changed = true; break;
+      case Field::Unit: parameter->unit = value; changed = true; break;
+      case Field::Kind:
+      {
+        const std::string kind = Lowercase(TrimText(value));
+        bool recognized = true;
+
+        if (kind == "toggle" || kind == "boolean" || kind == "bool")
+        {
+          parameter->flags = parameter->flags | galah::ParameterFlags::Stepped |
+                             galah::ParameterFlags::Boolean;
+
+          if (parameter->valueLabels.size() != 2)
+            parameter->valueLabels = {"Off", "On"};
+
+          parameter->minValue = 0.0;
+          parameter->maxValue = 1.0;
+        }
+        else if (kind == "choice" || kind == "stepped" || kind == "enum")
+        {
+          parameter->flags =
+            (parameter->flags & ~galah::ParameterFlags::Boolean) |
+            galah::ParameterFlags::Stepped;
+
+          if (parameter->valueLabels.size() < 2)
+          {
+            parameter->valueLabels = {"A", "B"};
+            parameter->minValue = 0.0;
+            parameter->maxValue = 1.0;
+          }
+          else
+          {
+            parameter->minValue =
+              std::isfinite(parameter->minValue) ? std::round(parameter->minValue) : 0.0;
+            parameter->maxValue =
+              parameter->minValue +
+              static_cast<double>(parameter->valueLabels.size() - 1);
+          }
+        }
+        else if (kind == "number" || kind == "numeric" || kind == "continuous" ||
+                 kind == "double" || kind == "float")
+        {
+          parameter->flags =
+            parameter->flags &
+            ~(galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean);
+          parameter->valueLabels.clear();
+        }
+        else
+        {
+          recognized = false;
+        }
+
+        if (recognized)
+        {
+          parameter->defaultValue = SnapExposedParameter(*parameter, parameter->defaultValue);
+          changed = true;
+        }
+        break;
+      }
+      case Field::Labels:
+      {
+        const std::vector<std::string> labels = SplitLabels(value.c_str());
+
+        if (galah::HasFlag(parameter->flags, galah::ParameterFlags::Boolean))
+        {
+          parameter->valueLabels =
+            labels.size() == 2 ? labels : std::vector<std::string>{"Off", "On"};
+          parameter->minValue = 0.0;
+          parameter->maxValue = 1.0;
+        }
+        else if (labels.size() > 1)
+        {
+          parameter->valueLabels = labels;
+          parameter->flags = parameter->flags | galah::ParameterFlags::Stepped;
+          parameter->minValue =
+            std::isfinite(parameter->minValue) ? std::round(parameter->minValue) : 0.0;
+          parameter->maxValue =
+            parameter->minValue + static_cast<double>(labels.size() - 1);
+        }
+        else
+        {
+          // Labels only mean something for a choice; one stray label would
+          // otherwise be shown in place of a number.
+          parameter->valueLabels.clear();
+          parameter->flags = parameter->flags & ~galah::ParameterFlags::Stepped;
+        }
+
+        parameter->defaultValue = SnapExposedParameter(*parameter, parameter->defaultValue);
+        changed = true;
+        break;
+      }
       case Field::Min:
-        if (ParseNumber(value.c_str(), number))
-          parameter->minValue = number;
+        if (ParseNumber(value.c_str(), number) &&
+            !galah::HasFlag(parameter->flags, galah::ParameterFlags::Boolean))
+        {
+          const bool choice =
+            galah::HasFlag(parameter->flags, galah::ParameterFlags::Stepped) &&
+            parameter->valueLabels.size() > 1;
+
+          parameter->minValue = choice ? std::round(number) : number;
+
+          if (choice)
+            parameter->maxValue =
+              parameter->minValue +
+              static_cast<double>(parameter->valueLabels.size() - 1);
+
+          parameter->defaultValue =
+            SnapExposedParameter(*parameter, parameter->defaultValue);
+          changed = true;
+        }
         break;
       case Field::Max:
-        if (ParseNumber(value.c_str(), number))
+      {
+        const bool choice =
+          galah::HasFlag(parameter->flags, galah::ParameterFlags::Stepped) &&
+          parameter->valueLabels.size() > 1;
+
+        if (!galah::HasFlag(parameter->flags, galah::ParameterFlags::Boolean) &&
+            !choice && ParseNumber(value.c_str(), number))
+        {
           parameter->maxValue = number;
+          parameter->defaultValue =
+            SnapExposedParameter(*parameter, parameter->defaultValue);
+          changed = true;
+        }
         break;
+      }
       case Field::Default:
         if (ParseNumber(value.c_str(), number))
-          parameter->defaultValue = number;
+        {
+          parameter->defaultValue = SnapExposedParameter(*parameter, number);
+          changed = true;
+        }
         break;
       case Field::Skew:
-        if (ParseNumber(value.c_str(), number))
+        if (ParseNumber(value.c_str(), number) && number > 0.0)
+        {
           parameter->skew = number;
+          changed = true;
+        }
         break;
+      case Field::Scale:
+        if (ParseNumber(value.c_str(), number) && number > 0.0)
+        {
+          parameter->displayScale = number;
+          changed = true;
+        }
+        break;
+    }
+
+    const bool domainField =
+      field == Field::Kind || field == Field::Labels || field == Field::Min ||
+      field == Field::Max || field == Field::Default || field == Field::Scale;
+
+    // A directly exposed entry stores its value in a value node: keep the
+    // node's document value in step when the snapped default moves.
+    if (changed && domainField &&
+        (field == Field::Default || parameter->defaultValue != previousDefault))
+    {
+      const int nodeIndex =
+        galah::iplug::GraphDocument::NodeIndexFromPath(parameter->path);
+
+      if (nodeIndex >= 0 &&
+          nodeIndex < static_cast<int>(mDocument.Description().nodes.size()))
+      {
+        const galah::NodeDesc& node =
+          mDocument.Description().nodes[static_cast<std::size_t>(nodeIndex)];
+
+        if (node.typeId == "value")
+        {
+          mDocument.SetParameter(node.id, "value", parameter->defaultValue);
+          mGraphDirty = true;
+        }
+      }
     }
 
     mDirty = true;
     ReportProductStatus();
+
+    if (domainField)
+    {
+      if (mCanvas != nullptr)
+        mCanvas->RefreshFields();
+
+      RequestProductLayout();
+    }
   };
 
-  IRECT rows = fieldsColumn;
   const IRECT pathRow = rows.GetFromTop(20.f);
   rows = rows.GetReducedFromTop(26.f);
-  pGraphics->AttachControl(new ITextControl(pathRow, selected->path.c_str(), smallText));
+  const std::string targetLabel = "target: " + targetText(*selected);
+  pGraphics->AttachControl(new ITextControl(pathRow, targetLabel.c_str(), smallText));
+
+  const IRECT kindRow = rows.GetFromTop(18.f);
+  rows = rows.GetReducedFromTop(24.f);
+  const std::string kindLabel = "kind: " + ExposedKindSummary(*selected);
+  pGraphics->AttachControl(new ITextControl(kindRow, kindLabel.c_str(), smallText));
 
   const auto addRow = [&rows, pGraphics, &theme, &smallText](
                         const char* label, const std::string& value,
-                        std::function<void(const char*)> onChange)
+                        std::function<void(const char*)> onChange,
+                        const char* placeholder = "", bool editable = true)
   {
     const IRECT row = rows.GetFromTop(22.f);
     rows = rows.GetReducedFromTop(26.f);
     pGraphics->AttachControl(new ITextControl(row.GetFromLeft(60.f), label, smallText));
-    auto* entry =
-      new galah::iplug::TextEntryControl(row.GetReducedFromLeft(64.f), value.c_str(), theme);
-    entry->OnChange = std::move(onChange);
+    auto* entry = new galah::iplug::TextEntryControl(row.GetReducedFromLeft(64.f), value.c_str(),
+                                                     theme, placeholder);
+
+    if (editable)
+      entry->OnChange = std::move(onChange);
+
     pGraphics->AttachControl(entry);
+
+    if (!editable)
+      entry->SetDisabled(true);
+  };
+
+  const auto addMenuRow = [&rows, pGraphics, &theme, &smallText](
+                            const char* label, std::vector<std::string> items,
+                            const std::string& value,
+                            std::function<void(const char*)> onChange)
+  {
+    const IRECT row = rows.GetFromTop(22.f);
+    rows = rows.GetReducedFromTop(26.f);
+    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(60.f), label, smallText));
+    auto* menu = new galah::iplug::MenuFieldControl(
+      row.GetReducedFromLeft(64.f),
+      IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody), theme);
+    menu->SetItems(std::move(items));
+    menu->SetValue(value);
+    menu->OnChange = [onChange = std::move(onChange)](const std::string& selected)
+    { onChange(selected.c_str()); };
+    pGraphics->AttachControl(menu);
   };
 
   char formatted[64];
@@ -1515,14 +2173,32 @@ void GalahLab::AttachParameterEditor(IGraphics* pGraphics, const IRECT& sidebar,
     return std::string(formatted);
   };
 
+  const bool toggle =
+    galah::HasFlag(selected->flags, galah::ParameterFlags::Boolean);
+  const bool choice =
+    !toggle &&
+    galah::HasFlag(selected->flags, galah::ParameterFlags::Stepped) &&
+    selected->valueLabels.size() > 1;
+  const char* labelsPlaceholder =
+    toggle ? "off label, on label"
+           : (choice ? "comma-separated: Dry, Warm, Lead"
+                     : "two or more comma-separated labels make a choice");
+
   addRow("Id", selected->id, [update](const char* text) { update(Field::Id, text); });
   addRow("Name", selected->name, [update](const char* text) { update(Field::Name, text); });
   addRow("Group", selected->group, [update](const char* text) { update(Field::Group, text); });
   addRow("Unit", selected->unit, [update](const char* text) { update(Field::Unit, text); });
+  addRow("Scale", format(selected->displayScale),
+         [update](const char* text) { update(Field::Scale, text); },
+         "display multiplier: 100 for %");
+  addMenuRow("Kind", {"Number", "Choice", "Toggle"}, ExposedKindName(*selected),
+             [update](const char* text) { update(Field::Kind, text); });
+  addRow("Labels", JoinLabels(selected->valueLabels),
+         [update](const char* text) { update(Field::Labels, text); }, labelsPlaceholder);
   addRow("Min", format(selected->minValue),
-         [update](const char* text) { update(Field::Min, text); });
+         [update](const char* text) { update(Field::Min, text); }, "", !toggle);
   addRow("Max", format(selected->maxValue),
-         [update](const char* text) { update(Field::Max, text); });
+         [update](const char* text) { update(Field::Max, text); }, "", !toggle && !choice);
   addRow("Default", format(selected->defaultValue),
          [update](const char* text) { update(Field::Default, text); });
   addRow("Skew", format(selected->skew),
@@ -1836,8 +2512,6 @@ void GalahLab::AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const 
   parameterIds.push_back("");
   for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
     parameterIds.push_back(parameter.id);
-  for (const galah::Macro& macro : mDocument.Product().macros)
-    parameterIds.push_back(macro.id);
 
   addMenuRow("Parameter", selected->parameter, parameterIds,
              [update](const std::string& value) { update(UiField::Parameter, value.c_str()); });
@@ -1939,7 +2613,7 @@ void GalahLab::MoveSelectedUiElement(int delta)
 
 GalahLab::DocumentSnapshot GalahLab::Capture() const
 {
-  return {mDocument, mSelectedExposed, mSelectedUiElement};
+  return {mDocument, mSelectedExposed, mSelectedParameter, mSelectedUiElement};
 }
 
 void GalahLab::PushUndo(const std::string& key)
@@ -1975,6 +2649,7 @@ void GalahLab::Restore(const DocumentSnapshot& snapshot)
 
   mDocument = snapshot.document;
   mSelectedExposed = snapshot.selectedExposed;
+  mSelectedParameter = snapshot.selectedParameter;
   mSelectedUiElement = snapshot.selectedUiElement;
   mDirty = true;
   RequestProductLayout();
@@ -2021,59 +2696,82 @@ void GalahLab::ClearHistories()
 void GalahLab::ConfigurePreviewParameters()
 {
   const std::vector<galah::ExposedParameter>& exposed = mDocument.Product().parameters;
-  const std::vector<galah::Macro>& macros = mDocument.Product().macros;
-  const int macroBase = static_cast<int>(exposed.size());
+
+  // A preview slot mirrors how the product's host parameter is exposed: a
+  // toggle, a labelled choice, or a continuous number. IParam::Init replaces
+  // the whole definition (including stale display texts from earlier labels).
+  const auto resetSlot = [](IParam& param, const IParam& definition, double value)
+  {
+    param.Init(definition);
+    param.Set(value);
+  };
 
   for (int index = 0; index < kPreviewParameterCount; ++index)
   {
     IParam* param = GetParam(kPreviewParameter + index);
 
-    if (index < macroBase)
+    if (index >= static_cast<int>(exposed.size()))
     {
-      const galah::ExposedParameter& parameter = exposed[static_cast<std::size_t>(index)];
-      const double step = std::max((parameter.maxValue - parameter.minValue) / 1000.0, 1e-6);
-      param->InitDouble(parameter.name.c_str(), parameter.defaultValue, parameter.minValue,
-                        parameter.maxValue, step, parameter.unit.c_str());
-
-      // Start from the live graph value, not the document default.
-      double value = parameter.defaultValue;
-
-      if (mActiveGraph != nullptr)
-      {
-        const int store = galah::FindParameterIndex(*mActiveGraph, parameter.path);
-
-        if (store >= 0)
-          value = mActiveGraph->GetParameter(store);
-      }
-
-      param->Set(value);
+      IParam definition;
+      definition.InitDouble("Preview", 0.0, 0.0, 1.0, 0.001, "");
+      resetSlot(*param, definition, 0.0);
+      continue;
     }
-    else if (index < macroBase + static_cast<int>(macros.size()))
+
+    const galah::ExposedParameter& parameter = exposed[static_cast<std::size_t>(index)];
+    const galah::HostParameterDomain domain =
+      galah::HostParameterDomainOf(parameter);
+    IParam definition;
+
+    if (domain.kind == galah::HostParameterDomain::Kind::Toggle)
     {
-      const galah::Macro& macro = macros[static_cast<std::size_t>(index) - macroBase];
-      const double step = std::max((macro.maxValue - macro.minValue) / 1000.0, 1e-6);
-      param->InitDouble(macro.name.c_str(), macro.defaultValue, macro.minValue, macro.maxValue,
-                        step, "");
+      definition.InitBool(parameter.name.c_str(), domain.defaultValue >= 0.5,
+                          parameter.unit.c_str(), 0, parameter.group.c_str(),
+                          domain.valueLabels[0].c_str(), domain.valueLabels[1].c_str());
+    }
+    else if (domain.kind == galah::HostParameterDomain::Kind::Choice)
+    {
+      const int minValue = static_cast<int>(std::lround(domain.minValue));
+      const int maxValue = static_cast<int>(std::lround(domain.maxValue));
+      const int defaultValue = static_cast<int>(std::lround(domain.defaultValue));
+      const int count = static_cast<int>(domain.valueLabels.size());
 
-      // Invert the first target to start from the live graph.
-      double value = macro.defaultValue;
+      if (minValue == 0)
+        definition.InitEnum(parameter.name.c_str(), defaultValue, count,
+                            parameter.unit.c_str(), 0, parameter.group.c_str());
+      else
+        definition.InitInt(parameter.name.c_str(), defaultValue, minValue, maxValue,
+                           parameter.unit.c_str(), 0, parameter.group.c_str());
 
-      if (mActiveGraph != nullptr && !macro.targets.empty() && macro.targets[0].scale != 0.0)
-      {
-        const int store = galah::FindParameterIndex(*mActiveGraph, macro.targets[0].path);
-
-        if (store >= 0)
-          value = (mActiveGraph->GetParameter(store) - macro.targets[0].offset) /
-                  macro.targets[0].scale;
-      }
-
-      param->Set(value);
+      for (int item = 0; item < count; ++item)
+        definition.SetDisplayText(
+          minValue + item, domain.valueLabels[static_cast<std::size_t>(item)].c_str());
     }
     else
     {
-      param->InitDouble("Preview", 0.0, 0.0, 1.0, 0.001, "");
-      param->Set(0.0);
+      const double skew =
+        std::isfinite(parameter.skew) && parameter.skew > 0.0 ? parameter.skew : 1.0;
+      const IParam::DisplayFunc display = ExposedDisplayFunc(parameter);
+      const double step =
+        std::max((domain.maxValue - domain.minValue) / 1000.0, 1e-6);
+      definition.InitDouble(parameter.name.c_str(), domain.defaultValue, domain.minValue,
+                            domain.maxValue, step, display ? "" : parameter.unit.c_str(), 0,
+                            parameter.group.c_str(), IParam::ShapePowCurve(skew),
+                            IParam::kUnitCustom, display);
     }
+
+    // Start from the live graph value, not the document default.
+    double value = domain.defaultValue;
+
+    if (mActiveGraph != nullptr)
+    {
+      const int store = galah::FindParameterIndex(*mActiveGraph, parameter.path);
+
+      if (store >= 0)
+        value = mActiveGraph->GetParameter(store);
+    }
+
+    resetSlot(*param, definition, value);
   }
 }
 
@@ -2263,7 +2961,8 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
   column = column.GetReducedFromTop(20.f);
 
   char tempoText[32];
-  std::snprintf(tempoText, sizeof(tempoText), "%.1f", mPreviewTempo);
+  std::snprintf(tempoText, sizeof(tempoText), "%.1f",
+                 mPreviewTempo.load(std::memory_order_relaxed));
   auto* tempoEntry =
     new galah::iplug::TextEntryControl(column.GetFromTop(24.f), tempoText, theme);
   tempoEntry->OnChange = [this](const char* text)
@@ -2272,7 +2971,7 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
 
     if (ParseNumber(text, value) && value > 0.0)
     {
-      mPreviewTempo = value;
+      mPreviewTempo.store(value, std::memory_order_relaxed);
       ApplyPreviewCalculations();
     }
   };
@@ -2377,7 +3076,6 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
   {
     const std::vector<galah::ExposedParameter>& parameters =
       mDocument.Product().parameters;
-    const std::vector<galah::Macro>& macros = mDocument.Product().macros;
 
     for (int index = 0;
          index < static_cast<int>(parameters.size()) && index < kPreviewParameterCount;
@@ -2385,15 +3083,6 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
     {
       if (parameters[static_cast<std::size_t>(index)].id == id)
         return kPreviewParameter + index;
-    }
-
-    for (int index = 0;
-         index < static_cast<int>(macros.size()) &&
-         static_cast<int>(parameters.size()) + index < kPreviewParameterCount;
-         ++index)
-    {
-      if (macros[static_cast<std::size_t>(index)].id == id)
-        return kPreviewParameter + static_cast<int>(parameters.size()) + index;
     }
 
     return -1;
@@ -2439,9 +3128,15 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
 
   galah::iplug::UiBinding binding;
   binding.parameterIndex = previewIndex;
+  binding.parameterActive = [this](const std::string& id)
+  { return PreviewParameterActive(id); };
+  binding.action = [this](const std::string& action)
+  {
+    mStatus = "action: " + action;
+    RefreshStatus();
+  };
   binding.labels = [elementLabels](const galah::iplug::UiElement& element)
   { return elementLabels(element.parameter); };
-  binding.bypassParameter = kPreviewBypass;
   // The preview's canvas frame is the clip: an image may hang outside it in
   // the design, but its outside part must not draw over the lab chrome.
   binding.clipBounds = frame;
@@ -2472,12 +3167,12 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
     return bitmap;
   };
 
-  const std::vector<galah::iplug::AttachedUiElement> attached =
+  mPreviewAttached =
     galah::iplug::AttachUiElements(*pGraphics, spec, mPreviewTheme, binding, mapBounds, scale);
 
   mPreviewMeters.clear();
 
-  for (const galah::iplug::AttachedUiElement& entry : attached)
+  for (const galah::iplug::AttachedUiElement& entry : mPreviewAttached)
   {
     if (entry.element->type != galah::iplug::UiElementType::Meter)
       continue;
@@ -2495,6 +3190,34 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
 
   pGraphics->AttachControl(
     new galah::iplug::ProductChromePlaceholderControl(frame, mPreviewTheme, scale, showFooter));
+
+  // Bind the freshly attached controls to the live preview values.
+  SendCurrentParamValuesFromDelegate();
+}
+
+bool GalahLab::PreviewParameterActive(const std::string& id) const
+{
+  if (mActiveGraph == nullptr)
+    return true;
+
+  for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
+  {
+    if (parameter.id == id)
+      return galah::IsParameterActive(*mActiveGraph, parameter.path);
+  }
+
+  return true;
+}
+
+void GalahLab::UpdatePreviewUiState()
+{
+  if (mPreviewAttached.empty())
+    return;
+
+  galah::iplug::UiBinding binding;
+  binding.parameterActive = [this](const std::string& id)
+  { return PreviewParameterActive(id); };
+  galah::iplug::UpdateUiElementDisabled(mPreviewAttached, binding);
 }
 
 void GalahLab::UpdatePreviewMeters()
@@ -2563,36 +3286,257 @@ void GalahLab::ExposeParameter(const std::string& path)
     if (parameter.path == path)
     {
       mSelectedExposed = parameter.id;
+      mSelectedParameter = path;
       RequestProductLayout();
       return;
     }
   }
+
+  const auto findGraphParameter =
+    [this](int node, const std::string& parameterId) -> const galah::ParameterInfo*
+  {
+    for (const galah::ParameterInfo& candidate : mParameters)
+    {
+      if (candidate.node == node && candidate.desc.id == parameterId)
+        return &candidate;
+    }
+
+    return nullptr;
+  };
+
+  const auto nodeParameterValue = [this](int node, const std::string& parameterId,
+                                         double fallback)
+  {
+    double value = fallback;
+
+    if (node >= 0 && node < static_cast<int>(mDocument.Description().nodes.size()))
+    {
+      for (const galah::ParameterValue& stored :
+           mDocument.Description().nodes[static_cast<std::size_t>(node)].parameters)
+      {
+        if (stored.id == parameterId)
+        {
+          value = stored.value;
+          break;
+        }
+      }
+    }
+
+    if (mActiveGraph != nullptr)
+    {
+      const int store = galah::FindParameterIndex(
+        *mActiveGraph, "n" + std::to_string(node) + "/" + parameterId);
+
+      if (store >= 0)
+        value = mActiveGraph->GetParameter(store);
+    }
+
+    return value;
+  };
+
+  // The graph's honest domain, narrowed by a sibling count parameter (a
+  // switch's select follows its outputs).
+  const auto resolveDomain = [this, &findGraphParameter, &nodeParameterValue](
+                               const galah::ParameterInfo& target)
+  {
+    galah::ParameterDesc desc = target.desc;
+
+    if (!desc.countParameter.empty() && !desc.valueLabels.empty())
+    {
+      double count = 1.0;
+
+      if (const galah::ParameterInfo* sibling =
+            findGraphParameter(target.node, desc.countParameter))
+        count = sibling->desc.defaultValue;
+
+      count = nodeParameterValue(target.node, desc.countParameter, count);
+      desc = galah::NarrowParameterDesc(desc, static_cast<int>(std::lround(count)));
+    }
+
+    return desc;
+  };
 
   for (const galah::ParameterInfo& info : mParameters)
   {
     if (info.path != path)
       continue;
 
+    mSelectedParameter = path;
+
+    // If a value node already drives this parameter, select its exposed entry
+    // instead of stealing the wire.
+    for (const galah::ControlWire& wire : mDocument.Description().controlWires)
+    {
+      if (wire.toNode != info.node || wire.toParameter != info.desc.id)
+        continue;
+
+      const std::string sourcePath =
+        "n" + std::to_string(wire.fromNode) + "/" + wire.fromParameter;
+
+      for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
+      {
+        if (parameter.path == sourcePath)
+        {
+          mSelectedExposed = parameter.id;
+          RequestProductLayout();
+          return;
+        }
+      }
+
+      mStatus = "parameter is already driven by logic";
+      RefreshStatus();
+      return;
+    }
+
+    const int nodeIndex = info.node;
+    const galah::NodeDesc* owner =
+      nodeIndex >= 0 &&
+          nodeIndex < static_cast<int>(mDocument.Description().nodes.size())
+        ? &mDocument.Description().nodes[static_cast<std::size_t>(nodeIndex)]
+        : nullptr;
+
+    // Exposing a value node's own `value` binds that node directly: it is
+    // already the named source a product parameter wants, and wrapping it in
+    // another value node would only add a pointless anonymous chain.
+    const bool isValueSource =
+      owner != nullptr && owner->typeId == "value" && info.desc.id == "value";
+    const std::uint64_t ownerId = owner != nullptr ? owner->id : 0;
+
+    // Start from the node's current value, so the exposed default and its
+    // initial range match what the graph is actually doing.
+    double current = info.desc.defaultValue;
+
+    if (owner != nullptr)
+    {
+      for (const galah::ParameterValue& value : owner->parameters)
+      {
+        if (value.id == info.desc.id)
+        {
+          current = value.value;
+          break;
+        }
+      }
+    }
+
+    if (mActiveGraph != nullptr)
+    {
+      const int store = galah::FindParameterIndex(*mActiveGraph, path);
+
+      if (store >= 0)
+        current = mActiveGraph->GetParameter(store);
+    }
+
+    galah::ParameterDesc domain = resolveDomain(info);
+
+    // A bare value node has no type of its own: infer it from the parameters
+    // it drives when a single typed destination exists or every destination
+    // agrees on type, range and labels. Conflicting destinations stay numeric.
+    // Unit and display scale follow only when every destination agrees on
+    // them too.
+    std::string unit = info.desc.unit;
+    double displayScale =
+      std::isfinite(info.desc.displayScale) && info.desc.displayScale > 0.0
+        ? info.desc.displayScale
+        : 1.0;
+
+    if (isValueSource)
+    {
+      bool haveDestination = false;
+      bool agree = true;
+      bool formatAgree = true;
+      galah::ParameterDesc inferred;
+
+      for (const galah::ControlWire& wire : mDocument.Description().controlWires)
+      {
+        if (wire.fromNode != info.node || wire.fromParameter != info.desc.id)
+          continue;
+
+        const galah::ParameterInfo* destination =
+          findGraphParameter(wire.toNode, wire.toParameter);
+
+        if (destination == nullptr)
+          continue;
+
+        galah::ParameterDesc candidate = resolveDomain(*destination);
+        candidate.flags = candidate.flags &
+                          (galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean);
+
+        if (!haveDestination)
+        {
+          inferred = std::move(candidate);
+          haveDestination = true;
+        }
+        else
+        {
+          if (inferred.flags != candidate.flags ||
+              inferred.minValue != candidate.minValue ||
+              inferred.maxValue != candidate.maxValue ||
+              inferred.valueLabels != candidate.valueLabels)
+            agree = false;
+
+          if (inferred.unit != candidate.unit ||
+              inferred.displayScale != candidate.displayScale)
+            formatAgree = false;
+        }
+      }
+
+      if (haveDestination && agree)
+      {
+        domain.flags =
+          (domain.flags & ~(galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean)) |
+          inferred.flags;
+        domain.minValue = inferred.minValue;
+        domain.maxValue = inferred.maxValue;
+        domain.valueLabels = std::move(inferred.valueLabels);
+
+        if (formatAgree)
+        {
+          unit = inferred.unit;
+          displayScale =
+            std::isfinite(inferred.displayScale) && inferred.displayScale > 0.0
+              ? inferred.displayScale
+              : 1.0;
+        }
+      }
+    }
+
     galah::ExposedParameter parameter;
-    parameter.path = path;
     parameter.id = info.desc.id;
     parameter.name = info.desc.name;
-    parameter.unit = info.desc.unit;
-    // Carry the graph's flags (stepped, boolean, output...): an output
-    // parameter must not become a host parameter.
-    parameter.flags = info.desc.flags;
-    parameter.defaultValue = info.desc.defaultValue;
+    parameter.unit = std::move(unit);
+    parameter.displayScale = displayScale;
+    parameter.flags =
+      domain.flags &
+      (galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean);
+    parameter.valueLabels =
+      (galah::HasFlag(parameter.flags, galah::ParameterFlags::Stepped) ||
+       galah::HasFlag(parameter.flags, galah::ParameterFlags::Boolean))
+        ? domain.valueLabels
+        : std::vector<std::string>{};
+
+    if (galah::HasFlag(parameter.flags, galah::ParameterFlags::Boolean) &&
+        parameter.valueLabels.size() < 2)
+      parameter.valueLabels = {"Off", "On"};
+
     // The exposed range narrows the honest domain; an unbounded one starts as
     // a guess the designer edits.
     parameter.minValue =
-      std::isfinite(info.desc.minValue) ? info.desc.minValue : info.desc.defaultValue - 12.0;
+      std::isfinite(domain.minValue) ? domain.minValue : current - 12.0;
     parameter.maxValue =
-      std::isfinite(info.desc.maxValue) ? info.desc.maxValue : info.desc.defaultValue + 12.0;
+      std::isfinite(domain.maxValue) ? domain.maxValue : current + 12.0;
 
     if (parameter.maxValue <= parameter.minValue)
       parameter.maxValue = parameter.minValue + 1.0;
 
-    // Product ids are unique among parameters and macros.
+    galah::ParameterDesc exposedDesc = domain;
+    exposedDesc.flags = parameter.flags;
+    exposedDesc.minValue = parameter.minValue;
+    exposedDesc.maxValue = parameter.maxValue;
+    exposedDesc.defaultValue =
+      std::isfinite(current) ? current : domain.defaultValue;
+    parameter.defaultValue = galah::SnapToDomain(exposedDesc, current);
+
+    // Product ids are unique among exposed parameters.
     std::string id = parameter.id;
     int suffix = 2;
 
@@ -2600,11 +3544,62 @@ void GalahLab::ExposeParameter(const std::string& path)
       id = parameter.id + std::to_string(suffix++);
 
     parameter.id = id;
-
     PushUndo();
+
+    const bool isOutput = galah::HasFlag(info.desc.flags, galah::ParameterFlags::Output);
+
+    if (isOutput)
+    {
+      // Meter/logic output parameters are read-only display values: bind
+      // directly (a control wire cannot write an Output parameter).
+      parameter.path = path;
+    }
+    else if (isValueSource)
+    {
+      // The value node already carries the exposed value and its wiring.
+      parameter.path = info.path;
+
+      if (parameter.defaultValue != current)
+        mDocument.SetParameter(ownerId, "value", parameter.defaultValue);
+    }
+    else
+    {
+      // Every other exposed input is a named value node in the graph, wired
+      // to the parameter it drives. That makes the parameter visible, named
+      // and re-wireable without raw node indices.
+      const std::uint64_t targetId = mDocument.NodeIdAt(info.node);
+      galah::iplug::GraphDocument::Position position = mDocument.NodePosition(targetId);
+      position.x = std::max(0.f, position.x - 260.f);
+      position.y = std::max(0.f, position.y - 120.f);
+
+      const auto occupied = [this](const galah::iplug::GraphDocument::Position& candidate)
+      {
+        for (const galah::NodeDesc& node : mDocument.Description().nodes)
+        {
+          const galah::iplug::GraphDocument::Position other =
+            mDocument.NodePosition(node.id);
+
+          if (std::abs(other.x - candidate.x) < 240.f &&
+              std::abs(other.y - candidate.y) < 120.f)
+            return true;
+        }
+
+        return false;
+      };
+
+      for (int attempt = 0; attempt < 12 && occupied(position); ++attempt)
+        position.y += 100.f;
+
+      const std::uint64_t newNode = mDocument.AddNode("value", position);
+      mDocument.SetParameter(newNode, "value", parameter.defaultValue);
+      mDocument.ConnectControl(newNode, "value", targetId, info.desc.id);
+      parameter.path = "n" + std::to_string(mDocument.IndexOf(newNode)) + "/value";
+    }
+
     mDocument.Product().parameters.push_back(parameter);
     mSelectedExposed = parameter.id;
     mDirty = true;
+    mGraphDirty = true;
     RequestProductLayout();
     return;
   }
@@ -2621,9 +3616,39 @@ void GalahLab::RemoveSelectedExposed()
     return;
 
   PushUndo();
+  const std::string path = entry->path;
   parameters.erase(entry);
+
+  // A value node backing the exposed parameter is removed too when no other
+  // exposed entry uses it; its outgoing control wires go with it.
+  const int nodeIndex = galah::iplug::GraphDocument::NodeIndexFromPath(path);
+
+  if (nodeIndex >= 0 &&
+      nodeIndex < static_cast<int>(mDocument.Description().nodes.size()))
+  {
+    const galah::NodeDesc& node =
+      mDocument.Description().nodes[static_cast<std::size_t>(nodeIndex)];
+
+    if (node.typeId == "value")
+    {
+      const std::string prefix = "n" + std::to_string(nodeIndex) + "/";
+      bool shared = false;
+
+      for (const galah::ExposedParameter& other : parameters)
+      {
+        if (other.path.rfind(prefix, 0) == 0)
+          shared = true;
+      }
+
+      if (!shared)
+        mDocument.RemoveNode(node.id);
+    }
+  }
+
   mSelectedExposed.clear();
+  mSelectedParameter.clear();
   mDirty = true;
+  mGraphDirty = true;
   RequestProductLayout();
 }
 

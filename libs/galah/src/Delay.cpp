@@ -18,7 +18,8 @@ void DelayProcessorBase::Prepare(const ProcessSetup& setup)
   // The ring must hold the whole delay plus one block so a block never
   // overwrites samples it has not read yet.
   mCapacity = mMaxDelay + setup.maxBlockSize;
-  mRing.assign(static_cast<std::size_t>(mCapacity), 0.0);
+  mRing.assign(static_cast<std::size_t>(mCapacity) * static_cast<std::size_t>(ChannelCount(mLayout)),
+                0.0);
   mWrite = 0;
 }
 
@@ -47,25 +48,36 @@ void DelayProcessorBase::Reset()
 void DelayProcessorBase::Process(const ProcessContext& context, AudioBlock* const* inputs,
                                  AudioBlock* const* outputs)
 {
-  const Sample* input = inputs[0]->Channel(0);
-  Sample* output = outputs[0]->Channel(0);
+  const int channels = ChannelCount(mLayout);
+  const int startWrite = mWrite;
 
-  for (int frame = 0; frame < context.numFrames; ++frame)
+  for (int channel = 0; channel < channels; ++channel)
   {
-    mRing[static_cast<std::size_t>(mWrite)] = input[frame];
+    const Sample* input = inputs[0]->Channel(channel);
+    Sample* output = outputs[0]->Channel(channel);
+    Sample* ring = mRing.data() + static_cast<std::size_t>(channel) * mCapacity;
+    int write = startWrite;
 
-    int read = mWrite - mDelay;
+    for (int frame = 0; frame < context.numFrames; ++frame)
+    {
+      ring[static_cast<std::size_t>(write)] = input[frame];
 
-    if (read < 0)
-      read += mCapacity;
+      int read = write - mDelay;
 
-    output[frame] = mRing[static_cast<std::size_t>(read)];
-    mWrite = (mWrite + 1 == mCapacity) ? 0 : mWrite + 1;
+      if (read < 0)
+        read += mCapacity;
+
+      output[frame] = ring[static_cast<std::size_t>(read)];
+      write = (write + 1 == mCapacity) ? 0 : write + 1;
+    }
+
+    mWrite = write;
   }
 }
 
-SampleDelayProcessor::SampleDelayProcessor(int maxDelaySamples)
-: mMaxDelaySamples(std::max(maxDelaySamples, 0))
+SampleDelayProcessor::SampleDelayProcessor(int maxDelaySamples, ChannelLayout layout)
+: DelayProcessorBase(layout)
+, mMaxDelaySamples(std::max(maxDelaySamples, 0))
 {
 }
 
@@ -84,8 +96,9 @@ std::vector<ParameterDesc> SampleDelayProcessor::GetParameterDescs() const
   return {delay};
 }
 
-MillisecondDelayProcessor::MillisecondDelayProcessor(int maxDelayMs)
-: mMaxDelayMs(std::max(maxDelayMs, 0))
+MillisecondDelayProcessor::MillisecondDelayProcessor(int maxDelayMs, ChannelLayout layout)
+: DelayProcessorBase(layout)
+, mMaxDelayMs(std::max(maxDelayMs, 0))
 {
 }
 

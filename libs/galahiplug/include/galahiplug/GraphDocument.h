@@ -45,6 +45,11 @@ public:
   bool ClearGraphInput();
   bool ClearGraphOutput();
 
+  /** Layout of the graph's external input (Mono or Stereo); the "in" boundary
+   *  node toggles it. Saved with the graph's input endpoint. */
+  galah::ChannelLayout GraphInputLayout() const { return mInputLayout; }
+  bool SetGraphInputLayout(galah::ChannelLayout layout);
+
   /** Removes the node and every wire or endpoint that references it. */
   bool RemoveNode(std::uint64_t id);
 
@@ -56,6 +61,14 @@ public:
 
   /** Removes a wire by its index; false when the index is out of range. */
   bool RemoveWire(int index);
+
+  /** Connects a control value from one node parameter to another node's
+   *  parameter, replacing any existing control wire into that destination.
+   *  Values pass through unchanged; use a scale_offset or math node to map. */
+  bool ConnectControl(std::uint64_t from, const std::string& fromParameter,
+                       std::uint64_t to, const std::string& toParameter);
+  /** Removes a control wire by its index; false when out of range. */
+  bool RemoveControlWire(int index);
 
   /** Sets a named parameter value; creates the entry when missing. */
   bool SetParameter(std::uint64_t id, const std::string& parameterId, double value);
@@ -91,6 +104,31 @@ public:
   /** Node id of a wire's source or target, 0 when the index is invalid. */
   std::uint64_t NodeIdAt(int index) const;
 
+  /** Node index referenced by a graph parameter path ("n<index>/<id>"), or -1. */
+  static int NodeIndexFromPath(const std::string& path);
+
+  /** How a graph parameter is exposed to the product host. */
+  struct ParameterExposure
+  {
+    enum class Kind
+    {
+      None,              // ordinary internal value
+      Direct,            // this parameter is the exposed host value itself
+      FromExposedSource, // a control wire drives it from an exposed value
+      FromLogic          // a control wire drives it from unexposed logic
+    };
+    Kind kind = Kind::None;
+    /** Exposed product parameter id when kind is Direct or FromExposedSource. */
+    std::string exposedId;
+    /** Source path for the wired kinds, or the parameter's own path for Direct. */
+    std::string sourcePath;
+  };
+
+  /** Classifies a node parameter by node index and parameter id. */
+  ParameterExposure ExposureOf(int nodeIndex, const std::string& parameterId) const;
+  /** Classifies a parameter by its graph parameter path ("n<index>/<id>"). */
+  ParameterExposure ExposureOfPath(const std::string& path) const;
+
   /** Serializes the graph plus editor state (node positions, next id). */
   std::string SaveDocumentJson() const;
 
@@ -105,6 +143,7 @@ private:
   GraphDesc mDescription;
   galah::ProductDescriptor mProduct;
   UiSpec mUi;
+  galah::ChannelLayout mInputLayout = galah::ChannelLayout::Mono;
   std::map<std::uint64_t, Position> mPositions;
   // 1 and 2 are the editor's boundary nodes.
   std::uint64_t mNextId = 3;

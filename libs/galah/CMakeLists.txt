@@ -7,6 +7,7 @@ add_library(galah_core STATIC
   src/BandSplitter.cpp
   src/Bias.cpp
   src/Chain.cpp
+  src/Compressor.cpp
   src/DcBlocker.cpp
   src/Delay.cpp
   src/Echo.cpp
@@ -15,9 +16,12 @@ add_library(galah_core STATIC
   src/GraphHandoff.cpp
   src/GraphJson.cpp
   src/GraphState.cpp
+  src/Logic.cpp
   src/Meter.cpp
   src/Mixer.cpp
+  src/NoiseGate.cpp
   src/Product.cpp
+  src/Reverb.cpp
   src/RuntimeGraph.cpp
   src/SvfProcessor.cpp
   src/Switch.cpp

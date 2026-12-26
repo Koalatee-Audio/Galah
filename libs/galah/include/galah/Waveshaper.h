@@ -4,12 +4,15 @@
 #include <string_view>
 #include <vector>
 
+#include "galah/Channels.h"
 #include "galah/Processor.h"
 
 namespace galah
 {
 /**
- * Stateless nonlinearity as a graph node: mono in, mono out.
+ * Stateless nonlinearity as a graph node; the port layout (mono or stereo) is
+ * derived from the graph, and each channel keeps its own oversampling filter
+ * state.
  *
  * One node, curve as data: `mode` selects the shape, while drive, bias and
  * filtering stay their own nodes around it. Any oversampling lives here
@@ -30,13 +33,15 @@ public:
     Fold = 3   // fold back at +/- 1
   };
 
-  WaveshaperProcessor() = default;
+  explicit WaveshaperProcessor(ChannelLayout layout = ChannelLayout::Mono);
 
   std::string_view TypeId() const override { return "waveshaper"; }
   int NumInputPorts() const override { return 1; }
   int NumOutputPorts() const override { return 1; }
-  ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
-  ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  ChannelLayout InputLayout(int /*port*/) const override { return mLayout; }
+  ChannelLayout OutputLayout(int /*port*/) const override { return mLayout; }
+  bool IsLayoutFlexible() const override { return true; }
+  void SetChannelLayout(ChannelLayout layout) override { mLayout = layout; }
 
   std::vector<ParameterDesc> GetParameterDescs() const override;
   void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
@@ -71,11 +76,13 @@ private:
 
   static double Shape(double sample, Mode mode);
 
-  HalfBand mUp1;
-  HalfBand mDown1;
-  HalfBand mUp2;
-  HalfBand mDown2;
-  // 2x and 4x scratch, sized in Prepare.
+  ChannelLayout mLayout = ChannelLayout::Mono;
+  HalfBand mUp1[kMaxChannels];
+  HalfBand mDown1[kMaxChannels];
+  HalfBand mUp2[kMaxChannels];
+  HalfBand mDown2[kMaxChannels];
+  // 2x and 4x scratch, sized in Prepare (shared across channels, processed one
+  // channel at a time).
   std::vector<Sample> mBuffer2x;
   std::vector<Sample> mBuffer4x;
   // Oversampling factor (1, 2 or 4) and the latency it implies, from Prepare.

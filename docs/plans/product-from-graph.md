@@ -1,6 +1,6 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** in progress (P0-P7 done; P8 partial).
+**Status:** complete for the first product (P0-P8 done).
 Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
@@ -37,9 +37,8 @@ Exactly one product for now, so the plan is proven end to end before it grows:
   through the app sounds the same as the lab.
 
 The rest of this plan describes the mechanism that product needs: P0-P8.
-P0-P7 are done. Logic blocks (P8) are partial: macros, parameter switches and
-the structural switch model are in, while switch-driven structural disabling
-and disabling UI controls bound to inactive parameters remain.
+All phases are done, including P8's logic blocks (macros, parameter and
+structural switches, document-driven bypass, inactive-control disabling).
 
 ## Goal
 
@@ -754,7 +753,7 @@ product proves it needs the CPU or the topology difference.
       (Drive went back from 48 dB to 18 dB), and two-step DELETE showed
       `CONFIRM?`, removed the file and fell back to Default. The VST3/CLAP
       builds include the same fix but the editor was not opened in a DAW.
-- [ ] **P8 - Logic blocks.** Macros, parameter switches and bypass first;
+- [x] **P8 - Logic blocks.** Macros, parameter switches and bypass first;
   structural switches and the rest after the scope is settled.
   - **2026-12-21 (partial):** Macros are implemented for the first product:
     `Macro` carries a host range and default, `galah::ApplyMacro` fans a value
@@ -775,6 +774,407 @@ product proves it needs the CPU or the topology difference.
     audio-thread CPU. Validation treats those entries as inactive instead of
     stale. Still open: a lab toggle to disable a node, and disabling the
     inactive controls in the product UI.
+  - **2026-12-24 (P8 completion, branch G11-P8):**
+    - **Structural switch:** new node type `switch_structural` (same ports and
+      `select`/`outputs`/`channels` parameters as `switch`). Its `select` is
+      `RequiresPrepare`. `Compile` derives an effective enabled mask by
+      walking from the graph's external inputs through active structural
+      outputs only: nodes reachable only from inactive outputs compile to
+      silence and keep their parameter paths as inactive. Manual
+      `NodeDesc::enabled` stays the document flag and does not disable
+      downstream on its own; graph chunk stays v3 (no new state field).
+      `RuntimeGraph::IsNodeEnabled()` exposes the effective mask and the lab
+      canvas dims structurally disabled nodes.
+    - **Inactive UI controls:** `ProductRuntime::IsActive()` and the shared
+      `galah::IsParameterActive`/`IsMacroActive` helpers report active state;
+      `UiBinding`/`ProductUiBinding` carry a `parameterActive` predicate;
+      `AttachUiElements` and `UpdateUiElementDisabled()` disable controls whose
+      bound parameters are all inactive (galahhost refreshes after rebuilds, the
+      lab preview after structural edits). A macro is active when any target is
+      active.
+    - **Document-driven on/off:** removed the implicit "Footswitch" host
+      parameter, the always-on dry/wet bypass in `ProductPlugin` and
+      `UiBinding::bypassParameter`. `footswitch`/`led` elements now bind through
+      their ordinary `parameter` field to an exposed parameter or macro; a
+      product with no bypass branch has no global on/off. Bin Chicken's
+      document gained a dry/wet bypass branch (`mixer2` with a `bypass` macro)
+      and binds its footswitch/LED to it. The lab preview plays the same graph
+      (no separate lab bypass path).
+    - **Button element:** `UiElement::action` (document version 5) plus
+      `UiBinding::action`, rendered as `ActionButtonControl`; parameter-bound
+      buttons use `FlagButtonControl`.
+    - **Stereo:** processors gain a `channels` parameter (1 = Mono, 2 = Stereo;
+      stepped + `RequiresPrepare`, default mono) with independent per-channel
+      state; `ProductPlugin` passes up to 2 graph inputs/outputs instead of a
+      mono input[0] path.
+    - **New processors:** `noise_gate`, `compressor` (shared RMS soft-knee core
+      with amount/attack/release/ratio/mix), `reverb` (Spring/Hall/Plate/Room/
+      Chamber), `band_splitter` composite node (compiled `RuntimeGraph` from
+      the SVF builder), `ir_stereo` registration, `nam_model` `lite` parameter,
+      and NAM/IR registration in the standard registry when available.
+    - **Tempo sync:** `tempo_sync` calculations accept `divisionSource`
+      (an exposed parameter id or graph path) whose stepped value indexes its
+      note labels (or the standard 1/4..1/16 table).
+    - **Lab:** LOGIC tab authors macros (targets, range, default) and
+      calculations; preview slot limit raised 32 → 128; structural state is
+      shown on the canvas.
+    - **Verified:** `galah_tests` Release and ASan pass (3887 checks); full
+      `release` build; `ctest --preset release`; `clap_state_check` on
+      `BinChicken.clap`; VST3 validator 47/47. Captured in Roam: Bin Chicken
+      app renders and its footswitch toggles the LED; GalahLab LOGIC tab
+      renders macros/calculations and adds a macro; structural switch preview
+      dims/disables the inactive branch and switches it on selection; Bin
+      Chicken's footswitch toggles the LED in the lab preview. Not covered
+      interactively: hearing audio through the new processors (headless tests
+      cover their output), and native DAW editor verification.
+  - **2026-12-25 (usability rework on G11-P8, superseding the channels parameter
+    and product logic sections above):**
+    - **Layouts are derived from the graph, not toggled per node.**
+      `GraphEndpoint` carries the external input layout (the lab "in" node shows
+      a MONO/STEREO toggle; graph state v4 stores it, v2/v3 default to mono).
+      `Processor::IsLayoutFlexible()` / `SetChannelLayout()` let `Compile()`
+      propagate the widest incoming layout through wires and set every node
+      before port validation and `Prepare()`; mono wires into a stereo flexible
+      node are duplicated at input setup. Fixed-layout nodes (`downmix`,
+      `upmix`, `nam_model`, `ir`, `ir_stereo`) still require an exact match and
+      report a layout mismatch otherwise. The per-node `channels` parameter was
+      removed from every processor and registry factory. `ProductPlugin` and
+      GalahLab's preview are stereo-aware (up to 2 channels).
+    - **Logic lives in the graph as nodes and control wires.**
+      `GraphDesc::controlWires` connects a parameter output socket to a
+      parameter input socket (`fromNode`, `fromParameter`, `toNode`,
+      `toParameter`, `scale`, `offset`). Every node parameter has an input and
+      output socket on the canvas; logic nodes are zero-audio-port processors
+      that read their parameters and write `ParameterFlags::Output` parameters
+      in a block-rate control pass (`RuntimeGraph::ProcessControl`, run before
+      audio nodes in `RuntimeGraph::Process`, allocation free). Control wires
+      compute `clamp(offset + scale * source, destination domain)`.
+      Destination parameters have one source; control cycles and unknown
+      endpoints are compile errors. Disabling a logic node skips its writes and
+      outgoing wires.
+    - **Logic node types:** `macro` (exposed `value` source), `scale_offset`,
+      `math` (add/subtract/multiply/divide), `clamp`, `tempo_sync` (stepped
+      1/4..1/32 with host tempo), `unit_conversion` (percent/linear/dB/Hz/kHz/
+      samples/ms) and `select` (A/B). These replace the product-level
+      `macros`/`calculations` sections: `ProductDescriptor` is version 2 and
+      holds only exposed parameters, product metadata and the graph. Product
+      document version 6 migrates v5 macros/calculations into logic nodes and
+      control wires on load; the lab LOGIC tab was removed since logic is now
+      edited in the graph.
+    - **Bin Chicken:** its Mix and Bypass macros are `macro` logic nodes wired
+      to the shaper/mixer gains; its 1/32 tempo sync is a `tempo_sync` node
+      wired to the echo time; its footswitch/LED bind to the exposed `bypass`
+      macro value.
+    - **Standalone input toggle:** the standalone footer (APP_API only) gained a
+      mic icon button left of the settings gear. It toggles whether
+      `ProductPlugin` feeds both host input channels or only channel 1 (duplicated
+      into a stereo graph), defaulting to stereo. It affects host input only;
+      the graph's input layout stays as designed in the document. The choice is
+      persisted per product in `<user config>/<manufacturer>/<product>/settings.json`
+      (`galahhost/ProductSettings.h`, version 1).
+    - **Verified:** `galah_tests` Release and ASan pass (3931 checks), full
+      `release` build, `ctest --preset release`, `clap_state_check` on
+      `BinChicken.clap`, VST3 validator 47/47. Off-screen captures (Den, no
+      synthesized input): Bin Chicken app renders with LED lit and the new input
+      icon in the footer; GalahLab opens Bin Chicken and reports `product ok`;
+      GalahLab preview shows the footswitch/LED controls; a stereo-input
+      document shows the STEREO toggle and runs; a control-wire document draws
+      the macro node, parameter sockets, control wire label and delete
+      affordance; GalahLab's structural switch preview still dims/disables the
+      inactive branch (captured before the rework). Not covered interactively
+      after the rework: clicking the new sockets/toggles and dragging a wire
+      (Den mode; code paths covered by `GraphDocument` tests), clicking the
+      standalone input button (settings codec covered by tests), and hearing the
+      processors.
+  - **2026-12-25 (UX rework pass 2, from user review):**
+    - `macro` node type renamed to `value` (`ValueNode`, TypeId `value`); a
+      value node whose `value` parameter is exposed shows the exposed
+      parameter's name as its graph title.
+    - Removed per-wire `scale`/`offset` mapping from `ControlWire`, the codec
+      and the canvas. Control wires pass values through unchanged (clamped to
+      the destination parameter's domain); mapping is an explicit
+      `scale_offset` or `math` node. Graph state bumped to v5 (v4 wires still
+      load; fields ignored).
+    - Canvas usability: audio input ports moved to the top edge of a node and
+      audio outputs to the bottom edge; control sockets stay on the left/right
+      edges of each parameter row. Node heights now follow parameter rows only.
+      Control wire edit pills and in-canvas text entry were removed.
+    - Live values: `GraphCanvasControl::ReadLiveParameter` feeds every
+      parameter field from the running graph; parameters written by a control
+      wire or an `Output` parameter render read-only with their live value.
+      GalahLab wires this to `mActiveGraph` and runs the control pass after
+      canvas/parameter edits.
+    - Exposed parameters are now named `value` nodes in the graph: exposing a
+      graph parameter from the Parameters tab creates a `value` node wired to
+      that parameter (unless it is already driven); exposing a `value` node's
+      own `value` parameter binds that node directly instead of wrapping it in
+      a second anonymous node. The tab's sidebar uses the exposed name.
+      `Default` edits propagate into the value node and exposing starts from
+      the node's current/live value. Removing an exposed parameter removes its
+      value node (with control-wire and path-index maintenance in
+      `GraphDocument::RemoveNode`; an entry whose own node was removed is
+      dropped instead of pointing at the next node). The tab still holds all
+      configuration (Id/Name/Group/Unit/Min/Max/Default/Skew) and shows the
+      exposed parameter's target(s).
+    - Bin Chicken migrated: all nine exposed parameters are named value nodes;
+      the inverted Mix/Bypass gains go through explicit `scale_offset` nodes;
+      the old `macro` node type and wire mapping are gone.
+    - **Verified after pass 2:** `galah_tests` Release and ASan pass (3925
+      checks), full `release` build. Off-screen captures: GalahLab graph shows
+      named DRIVE/BIAS/LOW/HIGH value nodes, audio ports on top/bottom, control
+      sockets at row sides; a live-value test document shows `scale_offset`
+      output `1` and the driven `gain` field updating to `1 (100%)` read-only
+      from its document default `0.5`; the Parameters tab lists named exposed
+      parameters and the target (`gain_db.gain`); Bin Chicken app renders and
+      runs with the migrated document. Not driven interactively after pass 2
+      (Den mode): dragging new wires, clicking the in-node layout toggle, and
+      hearing audio.
+  - **2026-12-25 (Roam hands-on evaluation, branch G11-P8):** real mouse and
+    keyboard input in the running app, building example graphs from the Logic
+    palette:
+    - **What the current logic nodes cover.** `value` + `scale_offset` (a
+      0.5 value with scale 2 to `gain.gain` showed live `1 (100%)` and the
+      driven gain field read-only), `math` (0.5 x 2 = 1), `unit_conversion`
+      (50 percent -> 0.5 linear), `select` (A 0.25 / B 0.75, clicking A/B
+      changed its out and the wired gain live), `clamp` (input 5, min 0,
+      max 3 -> out 3, gain 3 (300%)), and `tempo_sync` (1/32 at the host
+      tempo shows live ms) all work through control wires and update live.
+      No new node type proved necessary for these products yet: boolean
+      conditions (compare/and/not) can wait until a product graph needs a
+      derived switch, and the existing audio `switch`/`switch_structural`
+      nodes remain the path for routing/bypass. Explicit range mapping and
+      arithmetic are already covered by `scale_offset` and `math`.
+    - **Editing usability findings and fixes.** Adding nodes used to spawn
+      every new node at the view centre offset only by the node count, so
+      `value`, `unit_conversion`, `clamp` and `select` landed stacked and had
+      to be dragged apart before their sockets were reachable. New nodes now
+      spawn near the view centre in the nearest free spot that keeps node
+      gaps and stays inside the canvas and off the graph boundaries
+      (`GraphCanvasControl::SpawnPosition`); auto-created exposed value nodes
+      use the same wider collision check. Control sockets were hard to hit
+      (7 px target, 3 px dot): hit radius is 11 px and drawn radius 4 px.
+      Dragging a wire from a socket left of or below its destination curled
+      into a narrow hook between the nodes; backward control wires now arch
+      around in a wide loop (`GraphCanvasControl::DrawWire`). Text search
+      fields still filter only after Enter (`TextEntryControl` completes on
+      Enter; iPlug2's native Windows edit does not report every keystroke),
+      and the lab's document positions are not auto-laid-out beyond spawn
+      placement.
+    - **Verified:** `galah_tests` Release and ASan 3932 checks, 0 failures;
+      full `release` build; `ctest --preset release`; `clap_state_check` on
+      `BinChicken.clap`; VST3 validator on `BinChicken.vst3` 47/47. Captured in
+      Roam with real input: fresh document, adding multiple logic nodes in the
+      new free-spot positions, exposing an existing `value` node directly and
+      exposing `gain.gain` (named VALUE/GAIN graph nodes), a live backward
+      control wire from `value.value` to `gain.gain` arching below the node.
+      Not verified interactively: audio output through the new logic graphs
+      (headless tests cover values), host automation of an exposed value node,
+      and the standalone product editor paths changed only in the shared
+      canvas; the search-on-Enter behavior is a known limitation.
+  - **2026-12-26 (exposure UX pass 4, branch G11-P8):** exposing was both
+    implicit (clicking a graph parameter row immediately added it to the
+    host) and hard to see on the graph canvas.
+    - `GraphDocument::ExposureOf`/`ExposureOfPath` classify a parameter as
+      `Direct` (its own path is exposed), `FromExposedSource` (driven by a
+      wire from an exposed value), `FromLogic` (driven from unexposed logic)
+      or `None`, with the exposed id and source path. Covered in
+      `tests/test_ui_spec.cpp`; no state format change.
+    - Parameters tab: clicking a graph parameter only selects and inspects
+      it; exposing is an explicit `EXPOSE TO HOST` action shown when the
+      selected parameter is internal. Other states explain themselves
+      (`EXPOSED AS <id>`, `DRIVEN BY EXPOSED VALUE <id>`, `DRIVEN BY LOGIC
+      <path>`), and exposed rows carry a pushpin icon and `EXPOSED` label.
+      Selecting an exposed row or a parameter driven by it selects that
+      exposed entry in the sidebar so the fields stay on one entry; a graph
+      structure change now also requests a parameters-tab layout refresh.
+    - Graph canvas: a value node whose `value` is directly exposed draws an
+      accented header with a filled pushpin glyph and keeps its exposed
+      name; unexposed value nodes stay plain.
+    - **Verified:** `galah_tests` Release (3946 checks, 0 failures); full
+      `release` build and `ctest --preset release`; ASan tests. Off-screen
+      Den captures (no synthesized input): the graph canvas shows `DRIVE`
+      accented with a pin and the unexposed `VALUE` node plain; the
+      Parameters tab with an exposed entry shows pinned `EXPOSED` rows and
+      the fields; a document with nothing exposed starts on the first graph
+      parameter and explains it is driven by logic (the `EXPOSE TO HOST`
+      button state still needs a manual click check). Not verified
+      interactively in Den: clicking rows, pressing `EXPOSE TO HOST`, and
+      remove/reorder actions.
+  - **2026-12-26 (non-numeric logic values, branch G11-P8):** control wires and
+    exposed parameters handle Boolean toggles and stepped choices instead of
+    treating every value as a plain continuous number.
+    - `galah/Parameter.h` adds `NarrowParameterDesc(desc, count)` and
+      `SnapToDomain(desc, value)` (Boolean -> 0/1, Stepped rounded, clamped;
+      non-finite falls back to the default) plus `operator~` for flags.
+      `RuntimeGraph` precomputes each control wire's destination descriptor,
+      narrowed from the sibling `countParameter` store value, and snaps writes
+      through it; a `RequiresPrepare` destination reports only when its snapped
+      value moves.
+    - `Product.h` adds `HostParameterDomainOf`: Boolean is a Toggle (0/1 with
+      Off/On fallback), a labelled stepped integer range is a Choice (labels
+      truncated to the range, default clamped), everything else continuous.
+      `ProductParameters` registers toggles with `InitBool`, choices with
+      `InitEnum` (zero-based) or `InitInt` + display texts, and continuous
+      values with `InitDouble`; stored values stay graph-native numbers.
+      Exposed `flags`/`valueLabels` already round-trip through the product and
+      document codecs, so no state version bump.
+    - `ParameterField` treats Boolean as enumerated too and snaps typed values
+      through `SnapToDomain`; `GraphCanvasControl` rebuilds directly-exposed
+      `value` fields from the exposed domain, unit and labels (clearing labels
+      on continuous entries and defaulting Boolean to Off/On) and snaps live
+      display values.
+    - GalahLab `ExposeParameter` copies the narrowed target domain, flags and
+      labels, infers a bare `value` node's type/range/labels from agreeing
+      destinations, and updates the value node when the default snaps. The
+      Parameters tab shows `kind: Toggle: Off, On` / `Choice: ...` summaries and
+      edits `Kind`/`Labels` alongside Min/Max/Default (clearing stray single
+      labels, writing a changed direct-exposed default back to its value node).
+      Preview host parameters mirror the same `HostParameterDomainOf` mapping
+      through `IParam::Init`, replacing stale definitions and display texts on
+      each layout.
+    - **Verified:** `galah_tests` Release and ASan pass (4021 checks, 0
+      failures: helper snapping/narrowing, control-wire snapping and
+      RequiresPrepare behavior, switch output-count narrowing, domain
+      classification and flag/label codec round-trips); full `release` build;
+      `ctest --preset release`; `clap_state_check` on `BinChicken.clap`; VST3
+      validator on `BinChicken.vst3` 47/47. Off-screen Den captures in
+      `.agent/temp/G11-P8/boolean-choice-*.png` (demo documents
+      `boolean-choice-demo.galahlab.json` and `boolean-choice-mode-demo`): the
+      graph canvas shows the directly-exposed `BYPASS` value node as Off|On
+      with On active and `MODE` as Dry|Warm|Lead with Warm active; the
+      Parameters tab shows `kind: Toggle: Off, On` and `kind: Choice: Dry,
+      Warm, Lead`; the Layout Editor preview renders the toggle at On, the
+      choice strip at Warm and the LED lit. At that point not verified
+      interactively in Den: editing Kind/Labels/Min/Max/Default fields,
+      choosing another preview position, and host automation of a
+      Boolean/Choice exposed parameter in a product (registration compiles;
+      Bin Chicken's document exposes only numeric parameters).
+    - **Roam interactive verification (2026-12-26):** drove GalahLab with real
+      mouse/keyboard input on demo documents in `.agent/temp/G11-P8/`.
+      - Parameters tab: selected exposed rows and graph parameters; exposed
+        `waveshaper.oversample` (Stepped + RequiresPrepare) and confirmed it
+        creates a named value node with `kind: Choice: 1x, 2x, 4x` and
+        `DRIVEN BY EXPOSED VALUE`; exposed `noise_gate.enabled` (Boolean) and
+        confirmed the new value node is `kind: Toggle: Off, On`, default `1`;
+        edited `Labels` from 3 to 4 and saw `Max` follow and Default snap; edited
+        `Kind` Choice -> Toggle (reset to Off/On) and Toggle labels to custom
+        `Clean, Dirty`; typed an out-of-range Default and saw it snap; changed
+        `Max` to `1` then `0` and saw Default snap to the new range; entered a
+        single label and saw `kind: Number` with labels cleared; entered an
+        invalid Skew and saw the header status report the validation error.
+      - Graph canvas: clicked directly-exposed segmented fields (`BYPASS`
+        Off/On, `MODE` Dry/Warm/Lead, `ENABLED` Off/On); values and wired
+        targets updated live (`MODE Lead` -> `waveshaper.mode Cubic`,
+        `BYPASS Off` -> `gain 0 (0%)`). With longer labels the field fell back
+        to the current label; clicking it opened the popup menu (Clean/Dirty/
+        Lead) and choosing Lead updated the wired target.
+      - Preview: clicked the choice strip (`Lead`) and toggle (`Off` then `On`)
+        and confirmed the active segment, lever and LED tracked the state; the
+        changes showed up in the graph canvas when switching back. Edited
+        labels in the Parameters tab and returned to Layout Editor: the
+        preview rebuilt with the new labels and the live active position.
+      - **Bug found and fixed:** after any layout rebuild (switching product
+        tabs, metadata edits), newly attached parameter-bound preview controls
+        started at normalized 0 instead of the live parameter value, so the
+        preview showed Toggle Off / first choice / LED dark until clicked. The
+        graph-mode Output gain slider had the same latent issue after a
+        rebuild. GalahLab now calls `SendCurrentParamValuesFromDelegate()` once
+        after attaching the preview controls and once after the graph-mode
+        layout; re-verified the same flows above plus the Output slider.
+      - **Other UX issues noted, not changed:** the `Labels` placeholder still
+        says `comma-separated: Off, On` for Number/Choice entries; `Min`/`Max`
+        stay editable for a Toggle and accept non-0/1 ranges without a hint;
+        lowering `Max` below the label count leaves `Kind` reporting Choice
+        with a single-value range that host registration treats as continuous
+        (no mismatch warning); `Kind` is free text rather than a choice list.
+      - **Final checks after the preview sync fix:** full `release` build;
+        `ctest --preset release`. Release/ASan test counts, CLAP state check
+        and VST3 validation above remain valid (GalahLab-only change).
+    - **2026-12-26 (UX follow-up: parameter editor guards and cleaner graph
+      wiring, branch G11-P8):** addressed the issues noted in the Roam pass and
+      reworked the canvas connection geometry.
+      - **Parameter editor consistency:** `Kind` is now a `MenuFieldControl`
+        picker (Number / Choice / Toggle) instead of free text; the `Labels`
+        placeholder follows the selected kind; Toggle locks `Min`/`Max` to the
+        fixed 0/1 domain (disabled rows) and ignores programmatic min/max edits;
+        Choice derives `Max` as `Min + labels - 1` (Max shown disabled, editing
+        Min rounds it to an integer, choosing labels or Choice rounds Min and
+        updates Max); a stepped parameter without two labels is classified
+        Number, matching host registration, and single-label input clears to
+        Number. This removes the Choice/continuous mismatch and nonsensical
+        Toggle ranges.
+      - **Canvas connection geometry:** audio inputs/outputs now sit on short
+        stems above/below the node edges (drawn after the footer so an output
+        socket is never covered), and control sockets sit on short stems outside
+        the left/right edges. Parameter rows keep their 14 px inset, leaving a
+        clear gutter between sockets and labels/value fields. Spawn collision
+        padding, content bounds and usable view inset account for the outer
+        stems.
+      - **Wire routing and delete affordance:** a shared `RouteWire` builds a
+        port-normal direct cubic when sampled samples clear every node (padded
+        by clearance), otherwise routes on a sparse orthogonal lane grid around
+        nodes with rounded corners and a turn penalty. The delete button is
+        placed at the actual routed arc-length midpoint, so it cannot detach from
+        a backward or routed wire. Only the hovered wire is highlighted and shows
+        its delete control (proximity hit testing across wire paths); dense
+        graphs (Bin Chicken) no longer carry an always-visible x on every wire.
+        Boundary ports use the same stems/hover delete behavior.
+      - **Latent crash fixed:** GalahLab's graph rebuild now collects retired
+        graphs only when no crossfade is active (`mFadeRemaining == 0`), avoiding
+        freeing the fading graph during a quick undo/rebuild observed while
+        stress-testing wire deletion.
+      - **Verified:** full `release` build (including ControlGallery); `ctest
+        --preset release`; `clap_state_check` on `BinChicken.clap`; VST3 validator
+        47/47. Roam UI checks: Kind menu picks Number/Choice/Toggle; Toggle
+        shows disabled 0/1 Min/Max, deleting a label via Number placeholder clears
+        labels; Choice Min change updates Max and disables Max; Default clamps to
+        range; disabled Max ignores typing; graph shows no delete icons at rest,
+        hovering a wire highlights it and shows a red delete button on the actual
+        curve; deleting a control wire and the output boundary wire + Undo both
+        work (4 rapid delete/undo cycles stayed alive); dragging a node reroutes
+        both direct and orthogonal wires; Bin Chicken's dense canvas renders with
+        external port stems and no inherited icon clutter (idle CPU 0). Control
+        Gallery was rebuilt and its visible rows reviewed; its GraphCanvas row
+        lies below the captured viewport and built with the updated description.
+      - Screenshots in `.agent/temp/G11-P8/roam2-*`, `roam3-*` and
+        `roam3-gallery-*`.
+    - **2026-12-26 (exposed-parameter display formatting, branch G11-P8):**
+      exposing a linear gain created a generated `value` node showing
+      `0.5 %` while the gain node showed `0.5 (50%)`.
+      - **Root cause and fix:** `ExposedParameter` had no display scale, so the
+        generated value node copied only `unit` (%) and not the descriptor's
+        `displayScale` (100 for linear gain/mixer gains and echo feedback/mix).
+        `ExposedParameter` now carries `displayScale` (default 1.0),
+        `ProductDescriptor` is version 3 and the product document version 7;
+        older v2 descriptors / v6 documents load with `displayScale` 1.0 and
+        newer versions are rejected (`docs/design/state-versions.md`).
+        `ExposeParameter` copies the source parameter's scale and, for an
+        existing exposed `value` node, infers unit and scale from agreeing
+        destinations; `GraphCanvasControl` applies the exposed scale to
+        directly-exposed value fields.
+      - **Shared formatting:** `galah::FormatParameterValue` (headless) formats
+        scaled values as `0.5 (50%)`, unscaled values as `440 Hz` or plain
+        numbers, and ignores non-positive/non-finite scales. `ParameterField`,
+        host registration (`ProductParameters`) and the GalahLab preview all
+        use it. Continuous host and preview parameters now also apply the
+        exposed `skew` as `ShapePowCurve(skew)` and a custom display function
+        when `displayScale != 1`; the Parameters tab gained an editable
+        `Scale` row that refreshes the canvas and preview.
+      - **Verified:** full `release` build; `ctest --preset release`;
+        `galah_tests` Release and ASan both 4050 checks, 0 failures (including
+        `FormatParameterValue`, v2/v6 migration and v3/v7 validation checks);
+        `clap_state_check` on `BinChicken.clap`; VST3 validator on
+        `BinChicken.vst3` 47/47. Roam UI checks on `.agent/temp/G11-P8`
+        demos: exposing `gain` creates a value node and both gain and value
+        nodes show `0.5 (50%)`; opening and saving writes v7 with
+        `displayScale: 100.0`; the Layout preview knob and slider show
+        `0.5 (50%)`; editing Scale to 50 updates preview and value node to
+        `0.5 (25%)` while the raw gain node stays `0.5 (50%)`; Skew 2 moves the
+        knob dot/slider thumb to the 70.7% position while keeping the readout;
+        exposing an existing value node wired to `gain` infers Unit `%` and
+        Scale `100`. Not verified interactively: a DAW host's automation
+        readout for a scaled/skewed parameter (host code mirrors the preview
+        path and compiles; Bin Chicken exposes only unscaled dB/Hz values).
 
 ## Open questions
 
@@ -791,11 +1191,13 @@ None right now.
   calculations, product metadata) with its codec and validation;
   `galahiplug` owns the editor half (node positions and the UI spec). The app
   joins both when it reads or writes the file.
-- **Logic blocks:** control/routing elements rather than DSP - a boolean
-  parameter driven by a UI switch with true/false outputs that bypass parts of
-  the graph. Audio switch nodes first (the boolean-gated two-output switch and
-  the router); a control-rate graph only if a product proves it needs
-  modulation.
+- **Logic blocks:** control/routing elements rather than DSP, now graph nodes:
+  parameter switches (`switch`/`router`), structural switches
+  (`switch_structural`), and a control layer (`controlWires`) connecting
+  parameter sockets, with logic node types (`macro`, `scale_offset`, `math`,
+  `clamp`, `tempo_sync`, `unit_conversion`, `select`). A boolean parameter
+  driven by a UI switch can still bypass parts of the graph through audio
+  switch nodes; logic nodes cover control/derived values.
 - **Structural switches:** allowed in products, mainly for CPU savings on large
   multi-branch graphs (Dropbear Loader's amp/IR chain). Saved state is one
   document with enabled flags per node: a disabled branch keeps its parameters

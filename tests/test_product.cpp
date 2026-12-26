@@ -1,7 +1,7 @@
 #include "galah/Product.h"
 
-#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -104,14 +104,6 @@ galah::ProductDescriptor MakeDescriptor()
   tone.flags = galah::ParameterFlags::Stepped;
   descriptor.parameters.push_back(tone);
 
-  galah::Macro macro;
-  macro.id = "brightness";
-  macro.name = "Brightness";
-  macro.targets = {{"n1/q", 1.0, 0.0}};
-  descriptor.macros.push_back(macro);
-
-  descriptor.calculations.push_back({"n1/q", "tempo_sync", {{"division", "1/32"}}});
-
   descriptor.product.name = "Bin Chicken";
   descriptor.product.manufacturer = "Koalatee Audio";
   descriptor.product.uniqueId = "BnCk";
@@ -126,6 +118,7 @@ void RunProductChecks()
   {
     const galah::ProductDescriptor descriptor = MakeDescriptor();
     const std::string json = galah::SaveProductJson(descriptor);
+    CHECK(json.find("\"version\": 3") != std::string::npos);
 
     galah::ProductDescriptor loaded;
     galah::ProductError error;
@@ -136,11 +129,6 @@ void RunProductChecks()
     CHECK_EQ(loaded.parameters[0].unit, std::string("dB"));
     CHECK_EQ(loaded.parameters[1].flags, galah::ParameterFlags::Stepped);
     CHECK_EQ(loaded.parameters[1].skew, 0.5);
-    CHECK_EQ(loaded.macros.size(), std::size_t{1});
-    CHECK_EQ(loaded.macros[0].targets.size(), std::size_t{1});
-    CHECK_EQ(loaded.macros[0].targets[0].path, std::string("n1/q"));
-    CHECK_EQ(loaded.calculations.size(), std::size_t{1});
-    CHECK_EQ(loaded.calculations[0].arguments.at("division"), std::string("1/32"));
     CHECK_EQ(loaded.product.name, std::string("Bin Chicken"));
     CHECK_EQ(loaded.product.uniqueId, std::string("BnCk"));
     CHECK_EQ(loaded.product.formats.size(), std::size_t{2});
@@ -186,6 +174,9 @@ void RunProductChecks()
     std::vector<galah::ProductError> errors;
     CHECK(galah::ValidateProduct(descriptor, compiled.graph.get(), errors));
     CHECK_EQ(errors.size(), std::size_t{0});
+    CHECK(!galah::IsParameterActive(*compiled.graph, "n0/gain"));
+    CHECK(galah::IsParameterActive(*compiled.graph, "n1/frequency"));
+    CHECK(!galah::IsParameterActive(*compiled.graph, "n9/gain"));
   }
 
   // Duplicate ids and paths, and a bad range, fail without a graph too.
@@ -208,7 +199,8 @@ void RunProductChecks()
 
     CHECK(!galah::LoadProductJson("[]", target, error));
     CHECK(!galah::LoadProductJson("{\"version\": 99}", target, error));
-    CHECK(!galah::LoadProductJson("{\"version\": 1}", target, error));
+    CHECK(!galah::LoadProductJson("{\"version\": 4}", target, error));
+    CHECK(!galah::LoadProductJson("{\"version\": 3}", target, error));
     CHECK_EQ(target.product.name, std::string("keep"));
   }
 
@@ -218,98 +210,76 @@ void RunProductChecks()
     galah::ProductDescriptor target;
     galah::ProductError error;
 
-    CHECK(!galah::LoadProductJson("{\"version\": 1, \"graph\": " + graph +
-                                    ", \"parameters\": 5}",
+    CHECK(!galah::LoadProductJson("{\"version\": 3, \"graph\": " + graph +
+                                   ", \"parameters\": 5}",
                                   target, error));
-    CHECK(!galah::LoadProductJson("{\"version\": 1, \"graph\": " + graph +
-                                    ", \"macros\": 5}",
-                                  target, error));
-    CHECK(!galah::LoadProductJson("{\"version\": 1, \"graph\": " + graph +
-                                    ", \"product\": 5}",
+    CHECK(!galah::LoadProductJson("{\"version\": 3, \"graph\": " + graph +
+                                   ", \"product\": 5}",
                                   target, error));
   }
 
-  // Note divisions are shared by the calculation and the UI labels.
-  {
-    CHECK_NEAR(galah::NoteDivisionFraction("1/4"), 0.25, 1e-12);
-    CHECK_NEAR(galah::NoteDivisionFraction("1/8."), 0.1875, 1e-12);
-    CHECK_NEAR(galah::NoteDivisionFraction("1/8t"), 1.0 / 12.0, 1e-12);
-    CHECK_EQ(galah::NoteDivisionFraction("1/7x"), 0.0);
-  }
-
-  // Calculations resolve once, then write per tempo: a 1/32 note at 120 BPM
-  // is 62.5 ms.
+  // Exposed display scale is part of the descriptor (v3); a v2 descriptor
+  // without the field loads with the neutral scale 1.0.
   {
     galah::ProductDescriptor descriptor = MakeDescriptor();
-    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
-    CHECK(compiled.Succeeded());
+    galah::ExposedParameter gain;
+    gain.id = "gain";
+    gain.path = "n0/gain";
+    gain.name = "Gain";
+    gain.minValue = 0.0;
+    gain.maxValue = 1.0;
+    gain.defaultValue = 0.5;
+    gain.unit = "%";
+    gain.displayScale = 100.0;
+    descriptor.parameters = {gain};
 
-    galah::CalculationRuntime calculations;
-    std::string error;
-    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
-    CHECK(error.empty());
+    const std::string json = galah::SaveProductJson(descriptor);
+    CHECK(json.find("\"displayScale\": 100.0") != std::string::npos);
 
-    calculations.Process(*compiled.graph, 120.0);
-    const int index = galah::FindParameterIndex(*compiled.graph, "n1/q");
-    CHECK(index >= 0);
-    CHECK_NEAR(compiled.graph->GetParameter(index), 62.5, 1e-9);
+    galah::ProductDescriptor loaded;
+    galah::ProductError error;
+    CHECK(galah::LoadProductJson(json, loaded, error));
+    CHECK_EQ(loaded.parameters.size(), std::size_t{1});
+
+    if (loaded.parameters.size() == 1)
+    {
+      CHECK_EQ(loaded.parameters[0].displayScale, 100.0);
+      CHECK_EQ(loaded.parameters[0].unit, std::string("%"));
+    }
+
+    std::string legacy = json;
+    const std::string version = "\"version\": 3";
+    const std::size_t versionPos = legacy.find(version);
+    CHECK(versionPos != std::string::npos);
+
+    if (versionPos != std::string::npos)
+      legacy.replace(versionPos, version.size(), "\"version\": 2");
+
+    const std::string scale = "\"displayScale\": 100.0,";
+    const std::size_t scalePos = legacy.find(scale);
+    CHECK(scalePos != std::string::npos);
+
+    if (scalePos != std::string::npos)
+      legacy.erase(scalePos, scale.size());
+
+    galah::ProductDescriptor migrated;
+    CHECK(galah::LoadProductJson(legacy, migrated, error));
+    CHECK_EQ(migrated.parameters.size(), std::size_t{1});
+
+    if (migrated.parameters.size() == 1)
+      CHECK_EQ(migrated.parameters[0].displayScale, 1.0);
   }
 
-  // Unit conversion: a linear source turned into dB.
+  // A non-positive or non-finite display scale is a validation error.
   {
     galah::ProductDescriptor descriptor = MakeDescriptor();
-    descriptor.calculations.clear();
-    descriptor.calculations.push_back(
-      {"n1/q", "unit_conversion", {{"source", "n0/gain"}, {"from", "linear"}, {"to", "db"}}});
+    descriptor.parameters[0].displayScale = 0.0;
+    descriptor.parameters[1].displayScale =
+      std::numeric_limits<double>::quiet_NaN();
 
-    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
-    CHECK(compiled.Succeeded());
-
-    galah::CalculationRuntime calculations;
-    std::string error;
-    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
-
-    const int source = galah::FindParameterIndex(*compiled.graph, "n0/gain");
-    const int target = galah::FindParameterIndex(*compiled.graph, "n1/q");
-    CHECK(source >= 0);
-    CHECK(target >= 0);
-
-    compiled.graph->SetParameter(source, 2.0);
-    calculations.Process(*compiled.graph, 120.0);
-    CHECK_NEAR(compiled.graph->GetParameter(target), 20.0 * std::log10(2.0), 1e-9);
-  }
-
-  // Time conversion uses the sample rate: 480 samples at 48 kHz is 10 ms.
-  {
-    galah::ProductDescriptor descriptor = MakeDescriptor();
-    descriptor.calculations.clear();
-    descriptor.calculations.push_back({"n1/frequency", "unit_conversion",
-                                       {{"source", "n0/gain"},
-                                        {"from", "samples"},
-                                        {"to", "ms"}}});
-
-    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
-    galah::CalculationRuntime calculations;
-    std::string error;
-    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
-
-    compiled.graph->SetParameter(galah::FindParameterIndex(*compiled.graph, "n0/gain"), 480.0);
-    calculations.Process(*compiled.graph, 120.0);
-    CHECK_NEAR(
-      compiled.graph->GetParameter(galah::FindParameterIndex(*compiled.graph, "n1/frequency")),
-      10.0, 1e-9);
-  }
-
-  // An unknown division is reported, not silently skipped.
-  {
-    galah::ProductDescriptor descriptor = MakeDescriptor();
-    descriptor.calculations[0].arguments["division"] = "1/7x";
-    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
-
-    galah::CalculationRuntime calculations;
-    std::string error;
-    CHECK(!calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
-    CHECK(!error.empty());
+    std::vector<galah::ProductError> errors;
+    CHECK(!galah::ValidateProduct(descriptor, nullptr, errors));
+    CHECK_EQ(errors.size(), std::size_t{2});
   }
 
   // An unknown flag is a load error, not a silently dropped bit.
@@ -326,62 +296,95 @@ void RunProductChecks()
     CHECK(!error.message.empty());
   }
 
-  // A calculation never widens the target's declared domain: n1/mode is
-  // [0, 7], so a 1/4 note at 120 BPM (500 ms) lands on 7, not 500.
+  // Host domain classification: Boolean is a toggle, a labelled stepped
+  // integer range is a choice (labels follow the range, default snaps), and
+  // anything else stays continuous.
   {
-    galah::ProductDescriptor descriptor = MakeDescriptor();
-    descriptor.calculations.clear();
-    descriptor.calculations.push_back({"n1/mode", "tempo_sync", {{"division", "1/4"}}});
+    galah::ExposedParameter toggle;
+    toggle.flags =
+      galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean;
+    toggle.minValue = 0.0;
+    toggle.maxValue = 1.0;
+    toggle.defaultValue = 0.7;
+    const galah::HostParameterDomain toggleDomain =
+      galah::HostParameterDomainOf(toggle);
+    CHECK(toggleDomain.kind == galah::HostParameterDomain::Kind::Toggle);
+    CHECK_EQ(toggleDomain.defaultValue, 1.0);
+    CHECK_EQ(toggleDomain.valueLabels.size(), std::size_t{2});
 
-    const galah::CompileResult compiled = galah::Compile(descriptor.graph, MakeRegistry());
-    CHECK(compiled.Succeeded());
+    if (toggleDomain.valueLabels.size() == 2)
+    {
+      CHECK_EQ(toggleDomain.valueLabels[0], std::string("Off"));
+      CHECK_EQ(toggleDomain.valueLabels[1], std::string("On"));
+    }
 
-    galah::CalculationRuntime calculations;
-    std::string error;
-    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
-    calculations.Process(*compiled.graph, 120.0);
-    CHECK_NEAR(compiled.graph->GetParameter(galah::FindParameterIndex(*compiled.graph, "n1/mode")),
-               7.0, 1e-12);
+    galah::ExposedParameter choice;
+    choice.flags = galah::ParameterFlags::Stepped;
+    choice.valueLabels = {"One", "Two", "Three"};
+    choice.minValue = 1.0;
+    choice.maxValue = 3.0;
+    choice.defaultValue = 99.0;
+    const galah::HostParameterDomain choiceDomain =
+      galah::HostParameterDomainOf(choice);
+    CHECK(choiceDomain.kind == galah::HostParameterDomain::Kind::Choice);
+    CHECK_EQ(choiceDomain.minValue, 1.0);
+    CHECK_EQ(choiceDomain.maxValue, 3.0);
+    CHECK_EQ(choiceDomain.defaultValue, 3.0);
+    CHECK_EQ(choiceDomain.valueLabels.size(), std::size_t{3});
+
+    // A range narrower than the label list truncates the choice domain.
+    galah::ExposedParameter truncated;
+    truncated.flags = galah::ParameterFlags::Stepped;
+    truncated.valueLabels = {"A", "B", "C"};
+    truncated.minValue = 0.0;
+    truncated.maxValue = 1.0;
+    truncated.defaultValue = 1.9;
+    const galah::HostParameterDomain truncatedDomain =
+      galah::HostParameterDomainOf(truncated);
+    CHECK(truncatedDomain.kind == galah::HostParameterDomain::Kind::Choice);
+    CHECK_EQ(truncatedDomain.maxValue, 1.0);
+    CHECK_EQ(truncatedDomain.defaultValue, 1.0);
+    CHECK_EQ(truncatedDomain.valueLabels.size(), std::size_t{2});
+
+    galah::ExposedParameter fractional;
+    fractional.flags = galah::ParameterFlags::Stepped;
+    fractional.valueLabels = {"A", "B"};
+    fractional.minValue = 0.0;
+    fractional.maxValue = 0.5;
+    fractional.defaultValue = 0.0;
+    CHECK(galah::HostParameterDomainOf(fractional).kind ==
+          galah::HostParameterDomain::Kind::Continuous);
   }
 
-  // A macro target is clamped to its declared domain too (mode again).
+  // Exposed flags and value labels round-trip through the product codec.
   {
-    const galah::CompileResult compiled = galah::Compile(MakeGraph(), MakeRegistry());
-    CHECK(compiled.Succeeded());
-
-    galah::Macro macro;
-    macro.id = "mode";
-    macro.targets = {{"n1/mode", 10.0, 0.0}};
-    CHECK(!galah::ApplyMacro(macro, 1.0, *compiled.graph));
-    CHECK_NEAR(compiled.graph->GetParameter(galah::FindParameterIndex(*compiled.graph, "n1/mode")),
-               7.0, 1e-12);
-  }
-
-  // A changed RequiresPrepare target is reported once, so the runtime can
-  // rebuild the graph; an unchanged value is not.
-  {
-    galah::ProcessorRegistry registry = MakeRegistry();
-    registry.Register("prepare_param", [](const galah::NodeDesc&)
-                      { return std::make_unique<PrepareParamProcessor>(); });
-
-    galah::GraphDesc graph;
-    graph.nodes = {{.typeId = "gain"}, {.typeId = "prepare_param"}};
-    graph.wires = {{0, 0, 1, 0}};
-    graph.inputs = {{0, 0}};
-    graph.outputs = {{1, 0}};
+    galah::ExposedParameter toggle;
+    toggle.id = "bypass";
+    toggle.path = "n0/value";
+    toggle.name = "Bypass";
+    toggle.minValue = 0.0;
+    toggle.maxValue = 1.0;
+    toggle.defaultValue = 1.0;
+    toggle.flags =
+      galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean;
+    toggle.valueLabels = {"Off", "On"};
 
     galah::ProductDescriptor descriptor;
-    descriptor.graph = graph;
-    descriptor.calculations.push_back({"n1/length", "tempo_sync", {{"division", "1/4"}}});
+    descriptor.parameters.push_back(toggle);
 
-    const galah::CompileResult compiled = galah::Compile(graph, registry);
-    CHECK(compiled.Succeeded());
+    galah::ProductDescriptor loaded;
+    galah::ProductError error;
+    CHECK(galah::LoadProductJson(galah::SaveProductJson(descriptor), loaded, error));
+    CHECK_EQ(loaded.parameters.size(), std::size_t{1});
 
-    galah::CalculationRuntime calculations;
-    std::string error;
-    CHECK(calculations.Prepare(descriptor, *compiled.graph, 48000.0, error));
-    CHECK(calculations.Process(*compiled.graph, 120.0));  // 500 ms: first change
-    CHECK(!calculations.Process(*compiled.graph, 120.0)); // same value: no rebuild
-    CHECK(calculations.Process(*compiled.graph, 60.0));   // tempo change
+    if (loaded.parameters.size() == 1)
+    {
+      CHECK(galah::HasFlag(loaded.parameters[0].flags,
+                           galah::ParameterFlags::Boolean));
+      CHECK(galah::HasFlag(loaded.parameters[0].flags,
+                           galah::ParameterFlags::Stepped));
+      CHECK_EQ(loaded.parameters[0].valueLabels.size(), std::size_t{2});
+      CHECK_EQ(loaded.parameters[0].valueLabels[1], std::string("On"));
+    }
   }
 }

@@ -5,8 +5,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <memory>
+#include <queue>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "galahiplug/Icons.h"
 #include "galahiplug/IconButtonControl.h"
@@ -30,12 +34,25 @@ constexpr float kRowHeight = 24.f;
 constexpr float kFooterHeight = 22.f;
 constexpr float kPortRadius = 6.f;
 constexpr float kPortHit = 10.f;
+constexpr float kPortStem = 10.f;
+constexpr float kControlSocketRadius = 4.f;
+constexpr float kControlSocketHit = 11.f;
+constexpr float kSocketOffset = 9.f;
 constexpr float kParameterInset = 14.f;
+constexpr float kNodeOuterMargin = 18.f;
+constexpr float kWireClearance = 7.f;
+constexpr float kWireStub = 20.f;
+constexpr float kWireCornerRadius = 9.f;
+constexpr int kWireSamples = 24;
 constexpr float kBoundaryWidth = 90.f;
 constexpr float kBoundaryHeight = 46.f;
-// How far a node-to-itself wire bulges out and up; the delete button sits on
-// the apex, which is three quarters of the bend above the ports' midpoint.
-constexpr float kSelfWireBend = 140.f;
+
+IRECT DeleteBoundsAt(std::pair<float, float> center)
+{
+  constexpr float kSize = 18.f;
+  return IRECT(center.first - kSize * 0.5f, center.second - kSize * 0.5f,
+               center.first + kSize * 0.5f, center.second + kSize * 0.5f);
+}
 
 float Distance(float x1, float y1, float x2, float y2)
 {
@@ -58,10 +75,12 @@ std::string UpperCase(std::string text)
   return text;
 }
 
-/** Body rows a node needs: enough for its ports and parameters. */
-int BodyRows(const NodeTypeInfo& info, const NodePorts& ports)
+/** Body rows a node needs: one row per parameter. Audio ports sit on the top
+ *  and bottom edges, control sockets on the row's left and right edges, so
+ *  ports no longer consume body rows. */
+int BodyRows(const NodeTypeInfo& info, const NodePorts& /*ports*/)
 {
-  return std::max({ports.inputs, ports.outputs, static_cast<int>(info.parameters.size()), 1});
+  return std::max(static_cast<int>(info.parameters.size()), 1);
 }
 
 } // namespace
@@ -85,6 +104,135 @@ const NodeDesc* GraphCanvasControl::FindNode(std::uint64_t id) const
 bool GraphCanvasControl::IsBoundary(std::uint64_t id) const
 {
   return id == GraphDocument::kGraphInputId || id == GraphDocument::kGraphOutputId;
+}
+
+int GraphCanvasControl::ParameterRowIndex(std::uint64_t nodeId,
+                                           const std::string& parameterId) const
+{
+  const NodeDesc* node = FindNode(nodeId);
+
+  if (node == nullptr)
+    return -1;
+
+  const NodeTypeInfo* info = mCatalog.Find(node->typeId);
+
+  if (info == nullptr)
+    return -1;
+
+  for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+  {
+    if (info->parameters[static_cast<std::size_t>(row)].id == parameterId)
+      return row;
+  }
+
+  return -1;
+}
+
+std::pair<float, float> GraphCanvasControl::ParameterSocketCenter(
+  std::uint64_t nodeId, const std::string& parameterId, bool output) const
+{
+  const int row = ParameterRowIndex(nodeId, parameterId);
+
+  if (row < 0)
+    return {0.f, 0.f};
+
+  const IRECT bounds = NodeBounds(nodeId);
+  const IRECT rowBounds = ParameterRowBounds(nodeId, row);
+  return {output ? bounds.R + kSocketOffset : bounds.L - kSocketOffset,
+          rowBounds.MH()};
+}
+
+bool GraphCanvasControl::IsSocketConnected(std::uint64_t nodeId, const std::string& parameterId,
+                                            bool output) const
+{
+  for (const ControlWire& wire : mDocument.Description().controlWires)
+  {
+    if (output)
+    {
+      if (mDocument.NodeIdAt(wire.fromNode) == nodeId && wire.fromParameter == parameterId)
+        return true;
+    }
+    else if (mDocument.NodeIdAt(wire.toNode) == nodeId && wire.toParameter == parameterId)
+    {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+bool GraphCanvasControl::IsParameterDriven(std::uint64_t nodeId,
+                                            const std::string& parameterId) const
+{
+  const int nodeIndex = mDocument.IndexOf(nodeId);
+
+  if (nodeIndex < 0)
+    return false;
+
+  const NodeDesc* node = FindNode(nodeId);
+  const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
+
+  if (info != nullptr)
+  {
+    for (const galah::ParameterDesc& desc : info->parameters)
+    {
+      if (desc.id == parameterId &&
+          galah::HasFlag(desc.flags, galah::ParameterFlags::Output))
+        return true;
+    }
+  }
+
+  for (const ControlWire& wire : mDocument.Description().controlWires)
+  {
+    if (wire.toNode == nodeIndex && wire.toParameter == parameterId)
+      return true;
+  }
+
+  return false;
+}
+
+void GraphCanvasControl::UpdateLiveValues()
+{
+  for (const NodeDesc& node : mDocument.Description().nodes)
+  {
+    const NodeTypeInfo* info = mCatalog.Find(node.typeId);
+
+    if (info == nullptr)
+      continue;
+
+    for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+    {
+      ParameterField* field = FindField(node.id, row);
+
+      if (field == nullptr)
+        continue;
+
+      const std::string& parameterId = info->parameters[static_cast<std::size_t>(row)].id;
+      field->SetReadOnly(IsParameterDriven(node.id, parameterId));
+
+      if (field == mActiveField)
+        continue;
+
+      double value = 0.0;
+
+      if (ReadLiveParameter && ReadLiveParameter(node.id, parameterId, value))
+        field->SetValue(galah::SnapToDomain(field->Desc(), value));
+    }
+  }
+}
+
+void GraphCanvasControl::RefreshFields()
+{
+  mFieldsRevision = -1;
+  mActiveField = nullptr;
+  RebuildFields();
+  SetDirty(false);
+}
+
+IRECT GraphCanvasControl::InputLayoutBounds() const
+{
+  const IRECT bounds = NodeBounds(GraphDocument::kGraphInputId);
+  return IRECT(bounds.L, bounds.B + 4.f, bounds.R, bounds.B + 26.f);
 }
 
 float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& ports) const
@@ -119,23 +267,10 @@ IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
 IRECT GraphCanvasControl::ParameterRowBounds(std::uint64_t id, int row) const
 {
   const IRECT bounds = NodeBounds(id);
-  const NodeDesc* node = FindNode(id);
-  const NodePorts ports = node != nullptr ? mCatalog.Ports(*node) : NodePorts{};
-  // Leave room for port names drawn inside the node edge.
-  const auto named = [](const std::vector<std::string>& names)
-  {
-    for (const std::string& name : names)
-    {
-      if (!name.empty())
-        return true;
-    }
-
-    return false;
-  };
-  const float left = kParameterInset + (named(ports.inputNames) ? 12.f : 0.f);
-  const float right = bounds.R - kParameterInset - (named(ports.outputNames) ? 12.f : 0.f);
+  // Control sockets sit just outside the row's left and right ends; audio
+  // ports are on the top/bottom edges of the node.
   const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(row);
-  return IRECT(bounds.L + left, top, right, top + kRowHeight);
+  return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
 
 IRECT GraphCanvasControl::ParameterValueBounds(std::uint64_t id, int row) const
@@ -175,7 +310,7 @@ void GraphCanvasControl::RebuildFields()
 
       // A stepped value that follows a sibling count (a switch's select
       // follows its outputs) shows only the valid segments.
-      if (!desc.countParameter.empty())
+      if (!desc.countParameter.empty() && !desc.valueLabels.empty())
       {
         int count = 1;
 
@@ -192,23 +327,67 @@ void GraphCanvasControl::RebuildFields()
             count = static_cast<int>(std::lround(stored.value));
         }
 
-        count = std::clamp(count, 1, static_cast<int>(desc.valueLabels.size()));
-        desc.maxValue = desc.minValue + static_cast<double>(count - 1);
-        desc.valueLabels.resize(static_cast<std::size_t>(count));
+        desc = galah::NarrowParameterDesc(desc, count);
       }
 
+      // A value node whose own value is exposed renders with the exposed
+      // parameter's domain and labels instead of the generic numeric field.
+      if (node.typeId == "value" && desc.id == "value")
+      {
+        const int nodeIndex = mDocument.IndexOf(node.id);
+        const GraphDocument::ParameterExposure exposure =
+          nodeIndex >= 0 ? mDocument.ExposureOf(nodeIndex, "value")
+                         : GraphDocument::ParameterExposure{};
+
+        if (exposure.kind == GraphDocument::ParameterExposure::Kind::Direct)
+        {
+          for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
+          {
+            if (parameter.id != exposure.exposedId)
+              continue;
+
+            const bool choice =
+              galah::HasFlag(parameter.flags, galah::ParameterFlags::Stepped) &&
+              parameter.valueLabels.size() >= 2;
+            const bool toggle =
+              galah::HasFlag(parameter.flags, galah::ParameterFlags::Boolean);
+            desc.flags =
+              (parameter.flags &
+               (galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean));
+            desc.minValue = parameter.minValue;
+            desc.maxValue = parameter.maxValue;
+            desc.unit = parameter.unit;
+            desc.displayScale =
+              std::isfinite(parameter.displayScale) && parameter.displayScale > 0.0
+                ? parameter.displayScale
+                : 1.0;
+            desc.countParameter.clear();
+            desc.valueLabels = (toggle || choice) ? parameter.valueLabels
+                                                  : std::vector<std::string>{};
+
+            if (toggle && desc.valueLabels.size() < 2)
+              desc.valueLabels = {"Off", "On"};
+
+            break;
+          }
+        }
+      }
+
+      value = galah::SnapToDomain(desc, value);
       auto field = std::make_unique<::galah::iplug::ParameterField>(desc, mTheme);
       field->SetValue(value);
 
       const bool requiresPrepare =
         galah::HasFlag(desc.flags, galah::ParameterFlags::RequiresPrepare);
       field->OnChange = [this, nodeId = node.id, parameterId = desc.id,
-                         requiresPrepare](double newValue)
+                         requiresPrepare, desc](double newValue)
       {
+        const double snapped = galah::SnapToDomain(desc, newValue);
+
         if (OnBeforeEdit)
           OnBeforeEdit("param:" + std::to_string(nodeId) + ":" + parameterId);
 
-        mDocument.SetParameter(nodeId, parameterId, newValue);
+        mDocument.SetParameter(nodeId, parameterId, snapped);
 
         // Other fields depend on it (port counts, enum sizes): rebuild them on
         // the next interaction, not while this field is still on the stack.
@@ -218,7 +397,7 @@ void GraphCanvasControl::RebuildFields()
         ApplyParameterLimits(nodeId, parameterId);
 
         if (OnParameterChanged)
-          OnParameterChanged(nodeId, parameterId, newValue);
+          OnParameterChanged(nodeId, parameterId, snapped);
 
         SetDirty(false);
       };
@@ -342,23 +521,620 @@ std::pair<float, float> GraphCanvasControl::PortCenter(std::uint64_t id, int por
   const IRECT bounds = NodeBounds(id);
 
   if (id == GraphDocument::kGraphInputId)
-    return {bounds.R, bounds.MH()};
+    return {bounds.R + kPortStem, bounds.MH()};
 
   if (id == GraphDocument::kGraphOutputId)
-    return {bounds.L, bounds.MH()};
+    return {bounds.L - kPortStem, bounds.MH()};
 
-  return {output ? bounds.R : bounds.L,
-          bounds.T + kHeaderHeight + kRowHeight * (static_cast<float>(port) + 0.5f)};
+  // Audio inputs sit on short stems above the top edge and outputs below the
+  // bottom edge, so their sockets stay outside the node body and are never
+  // covered by the footer. The parameter row edges are reserved for control
+  // sockets.
+  const NodeDesc* node = FindNode(id);
+  const NodePorts ports = node != nullptr ? mCatalog.Ports(*node) : NodePorts{};
+  const int count = output ? ports.outputs : ports.inputs;
+  const float span = static_cast<float>(std::max(count, 1));
+  const float x = bounds.L +
+                    bounds.W() * (static_cast<float>(port) + 1.f) / (span + 1.f);
+  const float y = output ? bounds.B + kPortStem : bounds.T - kPortStem;
+  return {x, y};
 }
 
-IRECT GraphCanvasControl::DeleteButtonBounds(std::pair<float, float> from,
-                                             std::pair<float, float> to)
+GraphCanvasControl::WireEnd GraphCanvasControl::AudioEnd(std::uint64_t nodeId, int port,
+                                                          bool output) const
 {
-  // The cubic wire's midpoint equals the straight midpoint of its endpoints.
-  constexpr float kSize = 18.f;
-  const float x = 0.5f * (from.first + to.first);
-  const float y = 0.5f * (from.second + to.second);
-  return IRECT(x - kSize * 0.5f, y - kSize * 0.5f, x + kSize * 0.5f, y + kSize * 0.5f);
+  const auto point = PortCenter(nodeId, port, output);
+  WireEnd end;
+  end.x = point.first;
+  end.y = point.second;
+
+  if (nodeId == GraphDocument::kGraphInputId)
+    end.dx = 1.f;
+  else if (nodeId == GraphDocument::kGraphOutputId)
+    end.dx = -1.f;
+  else if (output)
+    end.dy = 1.f;
+  else
+    end.dy = -1.f;
+
+  return end;
+}
+
+GraphCanvasControl::WireEnd GraphCanvasControl::ControlEnd(
+  std::uint64_t nodeId, const std::string& parameterId, bool output) const
+{
+  const auto point = ParameterSocketCenter(nodeId, parameterId, output);
+  WireEnd end;
+  end.x = point.first;
+  end.y = point.second;
+  end.dx = output ? 1.f : -1.f;
+  return end;
+}
+
+GraphCanvasControl::WirePath GraphCanvasControl::RouteWire(const WireEnd& from,
+                                                           const WireEnd& to) const
+{
+  struct Point
+  {
+    float x = 0.f;
+    float y = 0.f;
+  };
+
+  const auto distance = [](const Point& a, const Point& b)
+  { return Distance(a.x, a.y, b.x, b.y); };
+  const auto cubicPoint = [](const WireCubic& c, float t)
+  {
+    const float u = 1.f - t;
+    const float a = u * u * u;
+    const float b = 3.f * u * u * t;
+    const float d = 3.f * u * t * t;
+    const float e = t * t * t;
+    return Point{a * c.x0 + b * c.c1x + d * c.c2x + e * c.x1,
+                 a * c.y0 + b * c.c1y + d * c.c2y + e * c.y1};
+  };
+
+  WirePath path;
+
+  // A free cursor (wire being dragged) gets one smooth curve that leaves the
+  // source port along its outward normal.
+  if ((to.dx == 0.f && to.dy == 0.f) || (from.dx == 0.f && from.dy == 0.f))
+  {
+    const float span = Distance(from.x, from.y, to.x, to.y);
+    const float reach = std::clamp(span * 0.45f, 18.f, 140.f);
+    path.push_back({from.x, from.y, from.x + from.dx * reach, from.y + from.dy * reach,
+                    to.x + to.dx * reach, to.y + to.dy * reach, to.x, to.y});
+    return path;
+  }
+
+  std::vector<IRECT> obstacles;
+  const auto addObstacle = [this, &obstacles](std::uint64_t id)
+  { obstacles.push_back(NodeBounds(id).GetPadded(kWireClearance)); };
+  addObstacle(GraphDocument::kGraphInputId);
+  addObstacle(GraphDocument::kGraphOutputId);
+
+  for (const NodeDesc& node : mDocument.Description().nodes)
+    addObstacle(node.id);
+
+  const auto insideObstacle = [&obstacles](const Point& point)
+  {
+    constexpr float kEps = 0.01f;
+
+    for (const IRECT& rect : obstacles)
+    {
+      if (point.x > rect.L + kEps && point.x < rect.R - kEps &&
+          point.y > rect.T + kEps && point.y < rect.B - kEps)
+        return true;
+    }
+
+    return false;
+  };
+
+  // Prefer a direct port-to-port curve. It is readable and keeps the delete
+  // affordance naturally centred; fall back to routed lanes only when it
+  // would pass through a node.
+  {
+    const float span = Distance(from.x, from.y, to.x, to.y);
+    const float reach = std::clamp(span * 0.45f, 22.f, 150.f);
+    const WireCubic direct{from.x, from.y, from.x + from.dx * reach,
+                           from.y + from.dy * reach, to.x + to.dx * reach,
+                           to.y + to.dy * reach, to.x, to.y};
+    bool clear = true;
+
+    for (int sample = 1; sample < kWireSamples && clear; ++sample)
+    {
+      const Point point = cubicPoint(direct, static_cast<float>(sample) /
+                                               static_cast<float>(kWireSamples));
+
+      if (insideObstacle(point))
+        clear = false;
+    }
+
+    if (clear)
+    {
+      path.push_back(direct);
+      return path;
+    }
+  }
+
+  const Point start{from.x + from.dx * kWireStub, from.y + from.dy * kWireStub};
+  const Point end{to.x + to.dx * kWireStub, to.y + to.dy * kWireStub};
+
+  std::vector<float> xs{start.x, end.x};
+  std::vector<float> ys{start.y, end.y};
+
+  for (const IRECT& rect : obstacles)
+  {
+    xs.push_back(rect.L);
+    xs.push_back(rect.R);
+    ys.push_back(rect.T);
+    ys.push_back(rect.B);
+  }
+
+  const auto sortUnique = [](std::vector<float>& values)
+  {
+    std::sort(values.begin(), values.end());
+    values.erase(std::unique(values.begin(), values.end(),
+                             [](float a, float b) { return std::fabs(a - b) <= 0.5f; }),
+                 values.end());
+  };
+  sortUnique(xs);
+  sortUnique(ys);
+
+  const int nx = static_cast<int>(xs.size());
+  const int ny = static_cast<int>(ys.size());
+  std::vector<unsigned char> valid(static_cast<std::size_t>(nx) * ny, 1);
+
+  for (int iy = 0; iy < ny; ++iy)
+  {
+    for (int ix = 0; ix < nx; ++ix)
+    {
+      if (insideObstacle({xs[static_cast<std::size_t>(ix)],
+                          ys[static_cast<std::size_t>(iy)]}))
+        valid[static_cast<std::size_t>(iy) * nx + ix] = 0;
+    }
+  }
+
+  const auto indexOf = [](const std::vector<float>& values, float value)
+  {
+    int best = 0;
+
+    for (int index = 1; index < static_cast<int>(values.size()); ++index)
+    {
+      if (std::fabs(values[static_cast<std::size_t>(index)] - value) <
+          std::fabs(values[static_cast<std::size_t>(best)] - value))
+        best = index;
+    }
+
+    return best;
+  };
+
+  const int startX = indexOf(xs, start.x);
+  const int startY = indexOf(ys, start.y);
+  const int endX = indexOf(xs, end.x);
+  const int endY = indexOf(ys, end.y);
+
+  const auto dirIndex = [](float dx, float dy)
+  {
+    if (dx > 0.5f) return 0;
+    if (dy > 0.5f) return 1;
+    if (dx < -0.5f) return 2;
+    if (dy < -0.5f) return 3;
+    return -1;
+  };
+
+  constexpr int kStepX[4] = {1, 0, -1, 0};
+  constexpr int kStepY[4] = {0, 1, 0, -1};
+  constexpr float kTurnCost = 24.f;
+
+  const auto segmentClear = [&obstacles](const Point& a, const Point& b)
+  {
+    constexpr float kEps = 0.01f;
+
+    if (std::fabs(a.y - b.y) < 0.01f)
+    {
+      const float lo = std::min(a.x, b.x);
+      const float hi = std::max(a.x, b.x);
+
+      for (const IRECT& rect : obstacles)
+      {
+        if (a.y > rect.T + kEps && a.y < rect.B - kEps &&
+            std::max(lo, rect.L) < std::min(hi, rect.R) - kEps)
+          return false;
+      }
+
+      return true;
+    }
+
+    const float lo = std::min(a.y, b.y);
+    const float hi = std::max(a.y, b.y);
+
+    for (const IRECT& rect : obstacles)
+    {
+      if (a.x > rect.L + kEps && a.x < rect.R - kEps &&
+          std::max(lo, rect.T) < std::min(hi, rect.B) - kEps)
+        return false;
+    }
+
+    return true;
+  };
+
+  std::vector<Point> polyline;
+  const bool startValid =
+    valid[static_cast<std::size_t>(startY) * nx + startX] != 0;
+  const bool endValid = valid[static_cast<std::size_t>(endY) * nx + endX] != 0;
+
+  if (startValid && endValid)
+  {
+    const int stateCount = nx * ny * 4;
+    std::vector<float> best(static_cast<std::size_t>(stateCount),
+                            std::numeric_limits<float>::infinity());
+    std::vector<int> previous(static_cast<std::size_t>(stateCount), -1);
+    using QueueEntry = std::pair<float, int>;
+    std::priority_queue<QueueEntry, std::vector<QueueEntry>,
+                        std::greater<QueueEntry>>
+      queue;
+
+    const int startDir = dirIndex(from.dx, from.dy);
+    const int finalDir = dirIndex(-to.dx, -to.dy);
+    const int startCell = startY * nx + startX;
+    const int endCell = endY * nx + endX;
+
+    if (startDir >= 0)
+    {
+      const int state = startCell * 4 + startDir;
+      best[static_cast<std::size_t>(state)] = 0.f;
+      queue.push({0.f, state});
+    }
+    else
+    {
+      for (int dir = 0; dir < 4; ++dir)
+      {
+        const int state = startCell * 4 + dir;
+        best[static_cast<std::size_t>(state)] = 0.f;
+        queue.push({0.f, state});
+      }
+    }
+
+    int goalState = -1;
+    float goalCost = std::numeric_limits<float>::infinity();
+
+    while (!queue.empty())
+    {
+      const auto [cost, state] = queue.top();
+      queue.pop();
+
+      if (cost > best[static_cast<std::size_t>(state)] + 0.001f)
+        continue;
+
+      if (cost >= goalCost)
+        break;
+
+      const int cell = state / 4;
+      const int dir = state % 4;
+      const int ix = cell % nx;
+      const int iy = cell / nx;
+
+      if (cell == endCell)
+      {
+        const float total = cost + (dir == finalDir ? 0.f : kTurnCost);
+
+        if (total < goalCost)
+        {
+          goalCost = total;
+          goalState = state;
+        }
+
+        continue;
+      }
+
+      const Point current{xs[static_cast<std::size_t>(ix)],
+                          ys[static_cast<std::size_t>(iy)]};
+
+      for (int nextDir = 0; nextDir < 4; ++nextDir)
+      {
+        const int nextX = ix + kStepX[nextDir];
+        const int nextY = iy + kStepY[nextDir];
+
+        if (nextX < 0 || nextX >= nx || nextY < 0 || nextY >= ny ||
+            valid[static_cast<std::size_t>(nextY) * nx + nextX] == 0)
+          continue;
+
+        const Point next{xs[static_cast<std::size_t>(nextX)],
+                         ys[static_cast<std::size_t>(nextY)]};
+
+        if (!segmentClear(current, next))
+          continue;
+
+        const float nextCost =
+          cost + distance(current, next) + (nextDir == dir ? 0.f : kTurnCost);
+        const int nextState = (nextY * nx + nextX) * 4 + nextDir;
+
+        if (nextCost < best[static_cast<std::size_t>(nextState)] - 0.001f)
+        {
+          best[static_cast<std::size_t>(nextState)] = nextCost;
+          previous[static_cast<std::size_t>(nextState)] = state;
+          queue.push({nextCost, nextState});
+        }
+      }
+    }
+
+    if (goalState >= 0)
+    {
+      std::vector<Point> gridPoints;
+
+      for (int state = goalState; state >= 0;
+           state = previous[static_cast<std::size_t>(state)])
+      {
+        const int cell = state / 4;
+        gridPoints.push_back({xs[static_cast<std::size_t>(cell % nx)],
+                              ys[static_cast<std::size_t>(cell / nx)]});
+      }
+
+      std::reverse(gridPoints.begin(), gridPoints.end());
+      polyline.push_back({from.x, from.y});
+      polyline.push_back(start);
+
+      for (const Point& point : gridPoints)
+      {
+        if (polyline.empty() || distance(polyline.back(), point) > 0.5f)
+          polyline.push_back(point);
+      }
+
+      if (polyline.empty() || distance(polyline.back(), end) > 0.5f)
+        polyline.push_back(end);
+
+      polyline.push_back({to.x, to.y});
+    }
+  }
+
+  if (polyline.empty())
+  {
+    // Degenerate obstacle layout: keep the wire connected and visible even
+    // when no clean lane was found.
+    path.push_back({from.x, from.y, start.x, start.y, end.x, end.y, to.x, to.y});
+    return path;
+  }
+
+  // Remove duplicate and collinear points so corners are real turns.
+  std::vector<Point> simplified;
+
+  for (const Point& point : polyline)
+  {
+    if (simplified.empty() || distance(simplified.back(), point) > 0.5f)
+      simplified.push_back(point);
+  }
+
+  bool collapsed = true;
+
+  while (collapsed && simplified.size() >= 3)
+  {
+    collapsed = false;
+    std::vector<Point> reduced;
+    reduced.push_back(simplified.front());
+
+    for (std::size_t index = 1; index + 1 < simplified.size(); ++index)
+    {
+      const Point& a = reduced.back();
+      const Point& b = simplified[index];
+      const Point& c = simplified[index + 1];
+      const float cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+      const float dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y);
+
+      if (std::fabs(cross) < 0.01f && dot >= 0.f)
+      {
+        collapsed = true;
+        continue;
+      }
+
+      reduced.push_back(b);
+    }
+
+    reduced.push_back(simplified.back());
+    simplified = std::move(reduced);
+  }
+
+  if (simplified.size() < 2)
+    return path;
+
+  const auto emitLine = [&path](const Point& a, const Point& b)
+  {
+    if (Distance(a.x, a.y, b.x, b.y) < 0.01f)
+      return;
+
+    path.push_back({a.x, a.y,
+                    a.x + (b.x - a.x) / 3.f, a.y + (b.y - a.y) / 3.f,
+                    a.x + (b.x - a.x) * 2.f / 3.f, a.y + (b.y - a.y) * 2.f / 3.f,
+                    b.x, b.y});
+  };
+
+  Point current = simplified.front();
+
+  for (std::size_t index = 0; index + 1 < simplified.size(); ++index)
+  {
+    const Point a = simplified[index];
+    const Point b = simplified[index + 1];
+    const float length = distance(a, b);
+
+    if (length < 0.01f)
+      continue;
+
+    const Point dir{(b.x - a.x) / length, (b.y - a.y) / length};
+    const float trimEnd =
+      (index + 2 < simplified.size())
+        ? std::min(kWireCornerRadius, length * 0.5f)
+        : 0.f;
+    const Point segEnd{b.x - dir.x * trimEnd, b.y - dir.y * trimEnd};
+    emitLine(current, segEnd);
+
+    if (index + 2 < simplified.size())
+    {
+      const Point c = simplified[index + 2];
+      const float nextLength = distance(b, c);
+
+      if (nextLength > 0.01f)
+      {
+        const Point nextDir{(c.x - b.x) / nextLength, (c.y - b.y) / nextLength};
+        const float trimStart = std::min(kWireCornerRadius, nextLength * 0.5f);
+        const Point cornerEnd{b.x + nextDir.x * trimStart,
+                              b.y + nextDir.y * trimStart};
+        // Quadratic corner as an equivalent cubic, with the corner point b
+        // as the control intersection.
+        path.push_back({segEnd.x, segEnd.y,
+                        segEnd.x + (b.x - segEnd.x) * 2.f / 3.f,
+                        segEnd.y + (b.y - segEnd.y) * 2.f / 3.f,
+                        cornerEnd.x + (b.x - cornerEnd.x) * 2.f / 3.f,
+                        cornerEnd.y + (b.y - cornerEnd.y) * 2.f / 3.f,
+                        cornerEnd.x, cornerEnd.y});
+        current = cornerEnd;
+      }
+      else
+      {
+        current = segEnd;
+      }
+    }
+    else
+    {
+      current = segEnd;
+    }
+  }
+
+  return path;
+}
+
+std::pair<float, float> GraphCanvasControl::WireMidpoint(const WirePath& path) const
+{
+  if (path.empty())
+    return {0.f, 0.f};
+
+  struct Sample
+  {
+    float x = 0.f;
+    float y = 0.f;
+    float distance = 0.f;
+  };
+
+  std::vector<Sample> samples;
+
+  for (const WireCubic& cubic : path)
+  {
+    for (int index = 0; index <= kWireSamples; ++index)
+    {
+      const float t = static_cast<float>(index) / static_cast<float>(kWireSamples);
+      const float u = 1.f - t;
+      const float a = u * u * u;
+      const float b = 3.f * u * u * t;
+      const float c = 3.f * u * t * t;
+      const float d = t * t * t;
+      const Sample point{a * cubic.x0 + b * cubic.c1x + c * cubic.c2x + d * cubic.x1,
+                         a * cubic.y0 + b * cubic.c1y + c * cubic.c2y + d * cubic.y1,
+                         0.f};
+
+      if (samples.empty())
+      {
+        samples.push_back(point);
+      }
+      else
+      {
+        const Sample& previous = samples.back();
+        Sample next = point;
+        next.distance =
+          previous.distance + Distance(previous.x, previous.y, next.x, next.y);
+        samples.push_back(next);
+      }
+    }
+  }
+
+  if (samples.size() < 2 || samples.back().distance <= 0.001f)
+    return {samples.front().x, samples.front().y};
+
+  const float target = 0.5f * samples.back().distance;
+
+  for (std::size_t index = 1; index < samples.size(); ++index)
+  {
+    const Sample& previous = samples[index - 1];
+    const Sample& next = samples[index];
+
+    if (next.distance >= target)
+    {
+      const float span = next.distance - previous.distance;
+
+      if (span <= 0.001f)
+        return {next.x, next.y};
+
+      const float t = (target - previous.distance) / span;
+      return {previous.x + (next.x - previous.x) * t,
+              previous.y + (next.y - previous.y) * t};
+    }
+  }
+
+  return {samples.back().x, samples.back().y};
+}
+
+float GraphCanvasControl::WireDistance(const WirePath& path, float px, float py) const
+{
+  const auto pointOnCubic = [](const WireCubic& cubic, float t)
+  {
+    const float u = 1.f - t;
+    const float a = u * u * u;
+    const float b = 3.f * u * u * t;
+    const float c = 3.f * u * t * t;
+    const float d = t * t * t;
+    return std::pair<float, float>{
+      a * cubic.x0 + b * cubic.c1x + c * cubic.c2x + d * cubic.x1,
+      a * cubic.y0 + b * cubic.c1y + c * cubic.c2y + d * cubic.y1};
+  };
+  const auto segmentDistance = [px, py](float ax, float ay, float bx, float by)
+  {
+    const float dx = bx - ax;
+    const float dy = by - ay;
+    const float lengthSquared = dx * dx + dy * dy;
+    float t = lengthSquared > 1e-6f
+                ? ((px - ax) * dx + (py - ay) * dy) / lengthSquared
+                : 0.f;
+    t = std::clamp(t, 0.f, 1.f);
+    return Distance(px, py, ax + dx * t, ay + dy * t);
+  };
+
+  float best = std::numeric_limits<float>::infinity();
+  constexpr int kSteps = 12;
+
+  for (const WireCubic& cubic : path)
+  {
+    auto previous = pointOnCubic(cubic, 0.f);
+
+    for (int index = 1; index <= kSteps; ++index)
+    {
+      const auto next =
+        pointOnCubic(cubic, static_cast<float>(index) / static_cast<float>(kSteps));
+      best = std::min(best, segmentDistance(previous.first, previous.second, next.first,
+                                            next.second));
+      previous = next;
+    }
+  }
+
+  return best;
+}
+
+void GraphCanvasControl::DrawWire(IGraphics& g, const WireEnd& from, const WireEnd& to,
+                                  const IColor& color, float thickness) const
+{
+  const WirePath path = RouteWire(from, to);
+
+  if (path.empty())
+    return;
+
+  const float offsetX = mRECT.L - mPanX;
+  const float offsetY = mRECT.T - mPanY;
+  g.PathMoveTo(path.front().x0 + offsetX, path.front().y0 + offsetY);
+
+  for (const WireCubic& cubic : path)
+  {
+    g.PathCubicBezierTo(cubic.c1x + offsetX, cubic.c1y + offsetY,
+                        cubic.c2x + offsetX, cubic.c2y + offsetY,
+                        cubic.x1 + offsetX, cubic.y1 + offsetY);
+  }
+
+  g.PathStroke(IPattern(color), thickness);
 }
 
 IRECT GraphCanvasControl::WireDeleteBounds(const Wire& wire) const
@@ -369,19 +1145,25 @@ IRECT GraphCanvasControl::WireDeleteBounds(const Wire& wire) const
   if (from == 0 || to == 0)
     return IRECT();
 
-  const std::pair<float, float> fromCenter = PortCenter(from, wire.fromPort, true);
-  const std::pair<float, float> toCenter = PortCenter(to, wire.toPort, false);
+  const WirePath path =
+    RouteWire(AudioEnd(from, wire.fromPort, true), AudioEnd(to, wire.toPort, false));
+  return DeleteBoundsAt(WireMidpoint(path));
+}
 
-  if (from == to)
-  {
-    // On the apex of the loop drawn above the node, not inside it.
-    constexpr float kSize = 18.f;
-    const float x = 0.5f * (fromCenter.first + toCenter.first);
-    const float y = 0.5f * (fromCenter.second + toCenter.second) - 0.75f * kSelfWireBend;
-    return IRECT(x - kSize * 0.5f, y - kSize * 0.5f, x + kSize * 0.5f, y + kSize * 0.5f);
-  }
+IRECT GraphCanvasControl::ControlWireDeleteBounds(const ControlWire& wire) const
+{
+  const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
+  const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
+  const auto fromPoint = ParameterSocketCenter(from, wire.fromParameter, true);
+  const auto toPoint = ParameterSocketCenter(to, wire.toParameter, false);
 
-  return DeleteButtonBounds(fromCenter, toCenter);
+  if ((fromPoint.first == 0.f && fromPoint.second == 0.f) ||
+      (toPoint.first == 0.f && toPoint.second == 0.f))
+    return IRECT();
+
+  const WirePath path = RouteWire(ControlEnd(from, wire.fromParameter, true),
+                                  ControlEnd(to, wire.toParameter, false));
+  return DeleteBoundsAt(WireMidpoint(path));
 }
 
 IRECT GraphCanvasControl::BoundaryDeleteBounds(bool output) const
@@ -399,8 +1181,10 @@ IRECT GraphCanvasControl::BoundaryDeleteBounds(bool output) const
     if (from == 0)
       return IRECT();
 
-    return DeleteButtonBounds(PortCenter(from, endpoint.port, true),
-                              PortCenter(GraphDocument::kGraphOutputId, 0, false));
+    const WirePath path =
+      RouteWire(AudioEnd(from, endpoint.port, true),
+                AudioEnd(GraphDocument::kGraphOutputId, 0, false));
+    return DeleteBoundsAt(WireMidpoint(path));
   }
 
   if (graph.inputs.empty())
@@ -412,8 +1196,10 @@ IRECT GraphCanvasControl::BoundaryDeleteBounds(bool output) const
   if (to == 0)
     return IRECT();
 
-  return DeleteButtonBounds(PortCenter(GraphDocument::kGraphInputId, 0, true),
-                            PortCenter(to, endpoint.port, false));
+  const WirePath path =
+    RouteWire(AudioEnd(GraphDocument::kGraphInputId, 0, true),
+              AudioEnd(to, endpoint.port, false));
+  return DeleteBoundsAt(WireMidpoint(path));
 }
 
 void GraphCanvasControl::DrawWireDelete(IGraphics& g, const IRECT& bounds,
@@ -439,13 +1225,73 @@ GraphDocument::Position GraphCanvasControl::CenterPosition(float width, float he
   return {mPanX + 0.5f * (mRECT.W() - width), mPanY + 0.5f * (mRECT.H() - height)};
 }
 
+GraphDocument::Position GraphCanvasControl::SpawnPosition(const NodeTypeInfo& info) const
+{
+  const float width = kNodeWidth;
+  const float height = NodeHeight(info, NodePorts{});
+  const IRECT view(mPanX, mPanY, mPanX + mRECT.W(), mPanY + mRECT.H());
+  const IRECT usable = view.GetPadded(-kNodeOuterMargin);
+  const GraphDocument::Position center = CenterPosition(width, height);
+
+  if (usable.W() < width || usable.H() < height)
+    return center;
+
+  const auto overlaps = [this](const IRECT& candidate)
+  {
+    // Leave room for the port/socket stems and a readable wire gap around
+    // every node. The candidate and the existing node both own margins.
+    const IRECT padded = candidate.GetPadded(2.f * kNodeOuterMargin);
+
+    if (padded.Intersects(InputLayoutBounds()) ||
+        padded.Intersects(NodeBounds(GraphDocument::kGraphInputId)) ||
+        padded.Intersects(NodeBounds(GraphDocument::kGraphOutputId)))
+      return true;
+
+    for (const NodeDesc& node : mDocument.Description().nodes)
+    {
+      if (padded.Intersects(NodeBounds(node.id)))
+        return true;
+    }
+
+    return false;
+  };
+
+  const float stepX = width + 2.f * kNodeOuterMargin + 20.f;
+  const float stepY = height + 2.f * kNodeOuterMargin + 20.f;
+
+  for (int ring = 0; ring <= 4; ++ring)
+  {
+    for (int dy = -ring; dy <= ring; ++dy)
+    {
+      for (int dx = -ring; dx <= ring; ++dx)
+      {
+        if (std::max(std::abs(dx), std::abs(dy)) != ring)
+          continue;
+
+        GraphDocument::Position candidate{
+          std::clamp(center.x + static_cast<float>(dx) * stepX, usable.L, usable.R - width),
+          std::clamp(center.y + static_cast<float>(dy) * stepY, usable.T, usable.B - height)};
+        const IRECT bounds(candidate.x, candidate.y, candidate.x + width,
+                           candidate.y + height);
+
+        if (!overlaps(bounds))
+          return candidate;
+      }
+    }
+  }
+
+  return center;
+}
+
 IRECT GraphCanvasControl::ContentBounds() const
 {
-  IRECT content = NodeBounds(GraphDocument::kGraphInputId).Union(
-    NodeBounds(GraphDocument::kGraphOutputId));
+  const auto outer = [this](std::uint64_t id)
+  { return NodeBounds(id).GetPadded(kNodeOuterMargin); };
+  IRECT content = outer(GraphDocument::kGraphInputId).Union(
+    outer(GraphDocument::kGraphOutputId));
 
   for (const NodeDesc& node : mDocument.Description().nodes)
-    content = content.Union(NodeBounds(node.id));
+    content = content.Union(outer(node.id));
 
   return content;
 }
@@ -591,6 +1437,19 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
     }
   }
 
+  for (int index = static_cast<int>(graph.controlWires.size()) - 1; index >= 0; --index)
+  {
+    const IRECT button =
+      ControlWireDeleteBounds(graph.controlWires[static_cast<std::size_t>(index)]);
+
+    if (button.W() > 0.f && button.Contains(x, y))
+    {
+      Hit hit;
+      hit.controlWire = index;
+      return hit;
+    }
+  }
+
   const IRECT inputButton = BoundaryDeleteBounds(false);
 
   if (inputButton.W() > 0.f && inputButton.Contains(x, y))
@@ -648,6 +1507,38 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
         return {node.id, port, -1, true, false};
     }
 
+    // Control sockets sit just inside each parameter row's left and right
+    // edges. They win over the parameter value field so a click near the edge
+    // grabs the socket.
+    for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+    {
+      const galah::ParameterDesc& desc = info->parameters[static_cast<std::size_t>(row)];
+      const bool isOutput = galah::HasFlag(desc.flags, galah::ParameterFlags::Output);
+      const std::string& parameterId = desc.id;
+      const auto inSocket = ParameterSocketCenter(node.id, parameterId, false);
+      const auto outSocket = ParameterSocketCenter(node.id, parameterId, true);
+
+      if (!isOutput && Distance(x, y, inSocket.first, inSocket.second) <= kControlSocketHit)
+      {
+        Hit hit;
+        hit.node = node.id;
+        hit.controlNode = node.id;
+        hit.controlParameter = parameterId;
+        hit.controlOutput = false;
+        return hit;
+      }
+
+      if (Distance(x, y, outSocket.first, outSocket.second) <= kControlSocketHit)
+      {
+        Hit hit;
+        hit.node = node.id;
+        hit.controlNode = node.id;
+        hit.controlParameter = parameterId;
+        hit.controlOutput = true;
+        return hit;
+      }
+    }
+
     for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
     {
       if (ParameterValueBounds(node.id, row).Contains(x, y))
@@ -667,6 +1558,14 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
       return {node.id, -1, -1, false, false, true};
   }
 
+  // The input boundary's layout toggle sits just below the "in" node.
+  if (InputLayoutBounds().Contains(x, y))
+  {
+    Hit hit;
+    hit.inputLayout = true;
+    return hit;
+  }
+
   // Node bodies: boundary nodes are drawn on top, so they win here too.
   if (NodeBounds(GraphDocument::kGraphInputId).Contains(x, y))
     return {GraphDocument::kGraphInputId, -1, -1, false, false};
@@ -683,59 +1582,62 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
   return {};
 }
 
-void GraphCanvasControl::DrawWire(IGraphics& g, std::pair<float, float> from,
-                                  std::pair<float, float> to, const IColor& color,
-                                  float thickness) const
+void GraphCanvasControl::SetActiveNodes(std::vector<std::uint64_t> activeNodes)
 {
-  const float x1 = from.first + mRECT.L - mPanX;
-  const float y1 = from.second + mRECT.T - mPanY;
-  const float x2 = to.first + mRECT.L - mPanX;
-  const float y2 = to.second + mRECT.T - mPanY;
-  const float bend = std::max(30.f, std::fabs(x2 - x1) * 0.5f);
-
-  g.PathMoveTo(x1, y1);
-  g.PathCubicBezierTo(x1 + bend, y1, x2 - bend, y2, x2, y2);
-  g.PathStroke(IPattern(color), thickness);
+  mActiveNodes = std::move(activeNodes);
+  SetDirty(false);
 }
+
+namespace
+{
+bool HasNode(const std::vector<std::uint64_t>& nodes, std::uint64_t id)
+{
+  return std::find(nodes.begin(), nodes.end(), id) != nodes.end();
+}
+} // namespace
 
 void GraphCanvasControl::Draw(IGraphics& g)
 {
   RebuildFields();
+  UpdateLiveValues();
   g.FillRect(mTheme.background, mRECT);
 
   const GraphDesc& graph = mDocument.Description();
   const float offsetX = mRECT.L - mPanX;
   const float offsetY = mRECT.T - mPanY;
 
-  // Wires under the nodes.
-  for (const Wire& wire : graph.wires)
+  // Wires under the nodes, routed clear of node bodies.
+  for (int index = 0; index < static_cast<int>(graph.wires.size()); ++index)
   {
+    const Wire& wire = graph.wires[static_cast<std::size_t>(index)];
     const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
     const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
 
     if (from == 0 || to == 0)
       continue;
 
-    const std::pair<float, float> fromCenter = PortCenter(from, wire.fromPort, true);
-    const std::pair<float, float> toCenter = PortCenter(to, wire.toPort, false);
+    const bool hovered = mHoverWire == index;
+    DrawWire(g, AudioEnd(from, wire.fromPort, true),
+             AudioEnd(to, wire.toPort, false),
+             hovered ? mTheme.text : mTheme.dimText, hovered ? 2.2f : 1.5f);
+  }
 
-    if (from == to)
-    {
-      // Loop out of the output port and over the node into its input port, so
-      // a self-connection stays visible instead of hiding behind the node.
-      const float x1 = fromCenter.first + offsetX;
-      const float y1 = fromCenter.second + offsetY;
-      const float x2 = toCenter.first + offsetX;
-      const float y2 = toCenter.second + offsetY;
-      g.PathMoveTo(x1, y1);
-      g.PathCubicBezierTo(x1 + kSelfWireBend, y1 - kSelfWireBend, x2 - kSelfWireBend,
-                         y2 - kSelfWireBend, x2, y2);
-      g.PathStroke(IPattern(mTheme.dimText), 1.5f);
-    }
-    else
-    {
-      DrawWire(g, fromCenter, toCenter, mTheme.dimText, 1.5f);
-    }
+  // Control wires: accent-coloured connections between parameter sockets.
+  for (int index = 0; index < static_cast<int>(graph.controlWires.size()); ++index)
+  {
+    const ControlWire& wire = graph.controlWires[static_cast<std::size_t>(index)];
+    const std::uint64_t fromId = mDocument.NodeIdAt(wire.fromNode);
+    const std::uint64_t toId = mDocument.NodeIdAt(wire.toNode);
+    const auto from = ParameterSocketCenter(fromId, wire.fromParameter, true);
+    const auto to = ParameterSocketCenter(toId, wire.toParameter, false);
+
+    if ((from.first == 0.f && from.second == 0.f) || (to.first == 0.f && to.second == 0.f))
+      continue;
+
+    const bool hovered = mHoverControlWire == index;
+    DrawWire(g, ControlEnd(fromId, wire.fromParameter, true),
+             ControlEnd(toId, wire.toParameter, false), mTheme.accent,
+             hovered ? 2.2f : 1.5f);
   }
 
   // The graph boundary as wires from the in/out nodes.
@@ -745,8 +1647,9 @@ void GraphCanvasControl::Draw(IGraphics& g)
     const std::uint64_t to = mDocument.NodeIdAt(endpoint.node);
 
     if (to != 0)
-      DrawWire(g, PortCenter(GraphDocument::kGraphInputId, 0, true),
-               PortCenter(to, endpoint.port, false), mTheme.accent, 2.f);
+      DrawWire(g, AudioEnd(GraphDocument::kGraphInputId, 0, true),
+               AudioEnd(to, endpoint.port, false), mTheme.accent,
+               mHoverBoundary == 1 ? 2.6f : 2.f);
   }
 
   if (!graph.outputs.empty())
@@ -755,32 +1658,58 @@ void GraphCanvasControl::Draw(IGraphics& g)
     const std::uint64_t from = mDocument.NodeIdAt(endpoint.node);
 
     if (from != 0)
-      DrawWire(g, PortCenter(from, endpoint.port, true),
-               PortCenter(GraphDocument::kGraphOutputId, 0, false), mTheme.accent, 2.f);
+      DrawWire(g, AudioEnd(from, endpoint.port, true),
+               AudioEnd(GraphDocument::kGraphOutputId, 0, false), mTheme.accent,
+               mHoverBoundary == 2 ? 2.6f : 2.f);
   }
 
   if (mDrag == Drag::Wire && mDragNode != 0)
-  {
-    const auto from = PortCenter(mDragNode, mWireFromPort, true);
-    DrawWire(g, from, {mWireX, mWireY}, mTheme.text, 2.f);
-  }
+    DrawWire(g, AudioEnd(mDragNode, mWireFromPort, true),
+             WireEnd{mWireX, mWireY, 0.f, 0.f}, mTheme.text, 2.f);
 
   for (const NodeDesc& node : graph.nodes)
   {
     const NodeTypeInfo* info = mCatalog.Find(node.typeId);
     const IRECT bounds = NodeBounds(node.id).GetTranslated(offsetX, offsetY);
     const bool selected = mDocument.Selected() == node.id;
+    const int nodeIndex = mDocument.IndexOf(node.id);
+    const auto valueExposure =
+      node.typeId == "value" && nodeIndex >= 0
+        ? mDocument.ExposureOf(nodeIndex, "value")
+        : GraphDocument::ParameterExposure{};
+    const bool exposedValue =
+      node.typeId == "value" &&
+      valueExposure.kind == GraphDocument::ParameterExposure::Kind::Direct;
 
     g.FillRoundRect(mTheme.panel, bounds, 5.f);
 
     const IRECT headerBounds = bounds.GetFromTop(kHeaderHeight);
-    g.FillRoundRect(mTheme.header, headerBounds, 5.f, 5.f, 0.f, 0.f);
+    g.FillRoundRect(exposedValue ? mTheme.accent : mTheme.header, headerBounds, 5.f, 5.f, 0.f,
+                    0.f);
     g.DrawRoundRect(selected ? mTheme.accent : mTheme.panelBorder, bounds, 5.f, nullptr,
                     selected ? 2.f : 1.f);
 
-    const std::string title = UpperCase(node.typeId);
+    // A value node whose value is exposed to the host shows its exposed name
+    // on an accented header with a pin; internal value nodes stay plain.
+    std::string title = UpperCase(node.typeId);
+
+    if (exposedValue)
+    {
+      for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
+      {
+        if (parameter.id == valueExposure.exposedId && !parameter.name.empty())
+        {
+          title = UpperCase(parameter.name);
+          break;
+        }
+      }
+
+      g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(kRemixIconFont),
+                 kIconRiPushpinFill, headerBounds.GetFromLeft(24.f));
+    }
+
     g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
-               title.c_str(), headerBounds);
+               title.c_str(), headerBounds.GetPadded(-22.f, 0.f, -22.f, 0.f));
 
     if (info != nullptr)
     {
@@ -801,39 +1730,41 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
       if (field != nullptr)
         field->Draw(g, ParameterRowBounds(node.id, row).GetTranslated(offsetX, offsetY));
+
+      // Control sockets sit on short stems outside the row edges so they
+      // never crowd the parameter label or value field.
+      const galah::ParameterDesc& desc = info->parameters[static_cast<std::size_t>(row)];
+      const bool isOutput = galah::HasFlag(desc.flags, galah::ParameterFlags::Output);
+      const std::string& parameterId = desc.id;
+      const auto inSocket = ParameterSocketCenter(node.id, parameterId, false);
+      const auto outSocket = ParameterSocketCenter(node.id, parameterId, true);
+      const bool hasInput = IsSocketConnected(node.id, parameterId, false);
+      const bool hasOutput = IsSocketConnected(node.id, parameterId, true);
+
+      if (!isOutput)
+      {
+        const float sx = inSocket.first + offsetX;
+        const float sy = inSocket.second + offsetY;
+        g.DrawLine(mTheme.dimText, bounds.L, sy, sx, sy, nullptr, 2.f);
+        g.FillCircle(hasInput ? mTheme.accent : mTheme.panel, sx, sy,
+                     kControlSocketRadius);
+        g.DrawCircle(mTheme.dimText, sx, sy, kControlSocketRadius, nullptr, 1.f);
+      }
+
+      const float ox = outSocket.first + offsetX;
+      const float oy = outSocket.second + offsetY;
+      g.DrawLine(mTheme.dimText, bounds.R, oy, ox, oy, nullptr, 2.f);
+      g.FillCircle(hasOutput ? mTheme.accent : mTheme.panel, ox, oy,
+                   kControlSocketRadius);
+      g.DrawCircle(mTheme.dimText, ox, oy, kControlSocketRadius, nullptr, 1.f);
     }
 
-    for (int port = 0; port < ports.inputs; ++port)
-    {
-      const auto center = PortCenter(node.id, port, false);
-      const float cx = center.first + offsetX;
-      const float cy = center.second + offsetY;
-      g.FillCircle(mTheme.dimText, cx, cy, kPortRadius);
-
-      if (port < static_cast<int>(ports.inputNames.size()) && !ports.inputNames[port].empty())
-        g.DrawText(IText(mTheme.textSmall * 0.8f, EAlign::Near, mTheme.dimText)
-                     .WithFont(mTheme.fontBody),
-                   ports.inputNames[port].c_str(),
-                   IRECT(cx + kPortRadius + 3.f, cy - 8.f, cx + 44.f, cy + 8.f));
-    }
-
-    for (int port = 0; port < ports.outputs; ++port)
-    {
-      const auto center = PortCenter(node.id, port, true);
-      const float cx = center.first + offsetX;
-      const float cy = center.second + offsetY;
-      g.FillCircle(mTheme.dimText, cx, cy, kPortRadius);
-
-      if (port < static_cast<int>(ports.outputNames.size()) && !ports.outputNames[port].empty())
-        g.DrawText(IText(mTheme.textSmall * 0.8f, EAlign::Far, mTheme.dimText)
-                     .WithFont(mTheme.fontBody),
-                   ports.outputNames[port].c_str(),
-                   IRECT(cx - 44.f, cy - 8.f, cx - kPortRadius - 3.f, cy + 8.f));
-    }
-
-    // A disabled node runs as silence: dim the body, but keep its controls
-    // editable so it can be set up before it is switched back on.
-    if (!node.enabled)
+    // A disabled node (manually, or behind an unselected structural switch)
+    // runs as silence: dim the body, but keep its controls editable so it can
+    // be set up before it is switched back on.
+    const bool structurallyActive =
+      mActiveNodes.empty() || HasNode(mActiveNodes, node.id);
+    if (!node.enabled || !structurallyActive)
       g.FillRoundRect(mTheme.background.WithOpacity(0.55f), bounds, 5.f);
 
     // Footer with the remove action, on the same dark strip as the header.
@@ -872,6 +1803,44 @@ void GraphCanvasControl::Draw(IGraphics& g)
             node.enabled ? mTheme.dimText : mTheme.danger)
         .WithFont(kRemixIconFont),
       kIconRiShutDownLine, false, mTheme.text);
+
+    // Audio ports sit on short stems outside the top/bottom edges, drawn last
+    // so the footer never covers an output socket.
+    for (int port = 0; port < ports.inputs; ++port)
+    {
+      const auto center = PortCenter(node.id, port, false);
+      const float cx = center.first + offsetX;
+      const float cy = center.second + offsetY;
+      g.DrawLine(mTheme.dimText, cx, bounds.T, cx, cy, nullptr, 2.f);
+      g.FillCircle(mTheme.dimText, cx, cy, kPortRadius);
+
+      if (port < static_cast<int>(ports.inputNames.size()) && !ports.inputNames[port].empty())
+      {
+        g.DrawText(IText(mTheme.textSmall * 0.8f, EAlign::Center, mTheme.dimText)
+                     .WithFont(mTheme.fontBody),
+                   ports.inputNames[port].c_str(),
+                   IRECT(cx - 30.f, cy - kPortRadius - 16.f, cx + 30.f,
+                         cy - kPortRadius - 2.f));
+      }
+    }
+
+    for (int port = 0; port < ports.outputs; ++port)
+    {
+      const auto center = PortCenter(node.id, port, true);
+      const float cx = center.first + offsetX;
+      const float cy = center.second + offsetY;
+      g.DrawLine(mTheme.dimText, cx, bounds.B, cx, cy, nullptr, 2.f);
+      g.FillCircle(mTheme.dimText, cx, cy, kPortRadius);
+
+      if (port < static_cast<int>(ports.outputNames.size()) && !ports.outputNames[port].empty())
+      {
+        g.DrawText(IText(mTheme.textSmall * 0.8f, EAlign::Center, mTheme.dimText)
+                     .WithFont(mTheme.fontBody),
+                   ports.outputNames[port].c_str(),
+                   IRECT(cx - 30.f, cy + kPortRadius + 2.f, cx + 30.f,
+                         cy + kPortRadius + 16.f));
+      }
+    }
   }
 
   // Boundary nodes on top.
@@ -887,24 +1856,54 @@ void GraphCanvasControl::Draw(IGraphics& g)
   drawBoundary(GraphDocument::kGraphInputId, "in");
   drawBoundary(GraphDocument::kGraphOutputId, "out");
 
-  const auto inPort = PortCenter(GraphDocument::kGraphInputId, 0, true);
-  g.FillCircle(mTheme.accent, inPort.first + offsetX, inPort.second + offsetY, kPortRadius);
-  const auto outPort = PortCenter(GraphDocument::kGraphOutputId, 0, false);
-  g.FillCircle(mTheme.accent, outPort.first + offsetX, outPort.second + offsetY, kPortRadius);
-
-  // Wire delete buttons last: always on top and never hidden by a node.
-  for (int index = 0; index < static_cast<int>(graph.wires.size()); ++index)
+  // Mono/Stereo toggle just below the input boundary node.
   {
-    DrawWireDelete(g,
-                   WireDeleteBounds(graph.wires[static_cast<std::size_t>(index)])
-                     .GetTranslated(offsetX, offsetY),
-                   mHoverWire == index);
+    const bool stereo = mDocument.GraphInputLayout() == ::galah::ChannelLayout::Stereo;
+    const IRECT toggle = InputLayoutBounds().GetTranslated(offsetX, offsetY);
+    g.FillRoundRect(stereo ? mTheme.accent : mTheme.header, toggle, 3.f);
+    g.DrawRoundRect(mTheme.panelBorder, toggle, 3.f, nullptr, 1.f);
+    g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
+                stereo ? "STEREO" : "MONO", toggle);
   }
 
-  DrawWireDelete(g, BoundaryDeleteBounds(false).GetTranslated(offsetX, offsetY),
-                 mHoverBoundary == 1);
-  DrawWireDelete(g, BoundaryDeleteBounds(true).GetTranslated(offsetX, offsetY),
-                 mHoverBoundary == 2);
+  const IRECT inputBounds = NodeBounds(GraphDocument::kGraphInputId).GetTranslated(offsetX, offsetY);
+  const auto inPort = PortCenter(GraphDocument::kGraphInputId, 0, true);
+  g.DrawLine(mTheme.accent, inputBounds.R, inPort.second + offsetY, inPort.first + offsetX,
+             inPort.second + offsetY, nullptr, 2.f);
+  g.FillCircle(mTheme.accent, inPort.first + offsetX, inPort.second + offsetY, kPortRadius);
+  const IRECT outputBounds =
+    NodeBounds(GraphDocument::kGraphOutputId).GetTranslated(offsetX, offsetY);
+  const auto outPort = PortCenter(GraphDocument::kGraphOutputId, 0, false);
+  g.DrawLine(mTheme.accent, outputBounds.L, outPort.second + offsetY, outPort.first + offsetX,
+             outPort.second + offsetY, nullptr, 2.f);
+  g.FillCircle(mTheme.accent, outPort.first + offsetX, outPort.second + offsetY, kPortRadius);
+
+  if (mDrag == Drag::ControlWire && mControlFromNode != 0)
+  {
+    DrawWire(g, ControlEnd(mControlFromNode, mControlFromParameter, true),
+             WireEnd{mControlX, mControlY, 0.f, 0.f}, mTheme.accent, 2.f);
+  }
+
+  // The delete affordance appears only on the hovered wire at its actual
+  // routed midpoint, keeping dense graphs readable.
+  if (mHoverControlWire >= 0 &&
+      mHoverControlWire < static_cast<int>(graph.controlWires.size()))
+  {
+    const ControlWire& wire = graph.controlWires[static_cast<std::size_t>(mHoverControlWire)];
+    DrawWireDelete(g, ControlWireDeleteBounds(wire).GetTranslated(offsetX, offsetY), true);
+  }
+
+  if (mHoverWire >= 0 && mHoverWire < static_cast<int>(graph.wires.size()))
+  {
+    DrawWireDelete(g, WireDeleteBounds(graph.wires[static_cast<std::size_t>(mHoverWire)])
+                          .GetTranslated(offsetX, offsetY),
+                   true);
+  }
+
+  if (mHoverBoundary == 1)
+    DrawWireDelete(g, BoundaryDeleteBounds(false).GetTranslated(offsetX, offsetY), true);
+  else if (mHoverBoundary == 2)
+    DrawWireDelete(g, BoundaryDeleteBounds(true).GetTranslated(offsetX, offsetY), true);
 
   DrawScrollbars(g);
 }
@@ -945,6 +1944,47 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   const float worldX = x - mRECT.L + mPanX;
   const float worldY = y - mRECT.T + mPanY;
   const Hit hit = HitTest(worldX, worldY);
+
+  if (hit.controlWire >= 0)
+  {
+    if (OnBeforeEdit)
+      OnBeforeEdit("graph");
+
+    if (mDocument.RemoveControlWire(hit.controlWire) && OnStructureChanged)
+      OnStructureChanged();
+
+    ClampPan();
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.inputLayout)
+  {
+    if (OnBeforeEdit)
+      OnBeforeEdit("graph");
+
+    const ::galah::ChannelLayout next =
+      mDocument.GraphInputLayout() == ::galah::ChannelLayout::Stereo
+        ? ::galah::ChannelLayout::Mono
+        : ::galah::ChannelLayout::Stereo;
+
+    if (mDocument.SetGraphInputLayout(next) && OnStructureChanged)
+      OnStructureChanged();
+
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.controlNode != 0 && hit.controlOutput)
+  {
+    mDrag = Drag::ControlWire;
+    mControlFromNode = hit.controlNode;
+    mControlFromParameter = hit.controlParameter;
+    mControlX = worldX;
+    mControlY = worldY;
+    SetDirty(false);
+    return;
+  }
 
   if (hit.wire >= 0)
   {
@@ -1063,6 +2103,22 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 
   if (hit.parameter >= 0)
   {
+    const NodeDesc* node = FindNode(hit.node);
+    const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
+    const std::string parameterId =
+      info != nullptr && hit.parameter < static_cast<int>(info->parameters.size())
+        ? info->parameters[static_cast<std::size_t>(hit.parameter)].id
+        : std::string();
+
+    if (IsParameterDriven(hit.node, parameterId))
+    {
+      // Driven by a control wire or written by its processor: the value is
+      // live, so only selection is allowed (editing would be overwritten).
+      mDocument.Select(hit.node);
+      SetDirty(false);
+      return;
+    }
+
     if (::galah::iplug::ParameterField* field = FindField(hit.node, hit.parameter))
     {
       const IRECT row = ParameterRowBounds(hit.node, hit.parameter)
@@ -1121,6 +2177,12 @@ void GraphCanvasControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*
     mWireY = worldY;
     SetDirty(false);
   }
+  else if (mDrag == Drag::ControlWire)
+  {
+    mControlX = worldX;
+    mControlY = worldY;
+    SetDirty(false);
+  }
   else if (mDrag == Drag::Pan)
   {
     // Absolute, not the event deltas: a wheel message leaves iPlug's last
@@ -1170,6 +2232,26 @@ void GraphCanvasControl::OnMouseUp(float x, float y, const IMouseMod& /*mod*/)
     if (changed && OnStructureChanged)
       OnStructureChanged();
   }
+  else if (mDrag == Drag::ControlWire)
+  {
+    const Hit hit = HitTest(worldX, worldY);
+    bool changed = false;
+
+    if (hit.controlNode != 0 && !hit.controlOutput)
+    {
+      if (OnBeforeEdit)
+        OnBeforeEdit("graph");
+
+      changed = mDocument.ConnectControl(mControlFromNode, mControlFromParameter,
+                                          hit.controlNode, hit.controlParameter);
+    }
+
+    if (changed && OnStructureChanged)
+      OnStructureChanged();
+
+    mControlFromNode = 0;
+    mControlFromParameter.clear();
+  }
 
   mDrag = Drag::None;
   mDragNode = 0;
@@ -1186,13 +2268,109 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
   const float worldY = y - mRECT.T + mPanY;
   const Hit hit = HitTest(worldX, worldY);
   const std::uint64_t hoverTrash = hit.remove ? hit.node : 0;
+  const GraphDesc& graph = mDocument.Description();
+  constexpr float kHoverDistance = 14.f;
 
-  if (hoverTrash != mHoverTrash || hit.wire != mHoverWire ||
-      hit.boundary != mHoverBoundary)
+  int hoverWire = hit.wire;
+  int hoverControlWire = hit.controlWire;
+  int hoverBoundary = hit.boundary;
+
+  if (hoverWire < 0 && hoverControlWire < 0 && hoverBoundary == 0 && hit.node == 0 &&
+      !hit.inputLayout)
+  {
+    float nearest = kHoverDistance;
+
+    for (int index = 0; index < static_cast<int>(graph.wires.size()); ++index)
+    {
+      const Wire& wire = graph.wires[static_cast<std::size_t>(index)];
+      const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
+      const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
+
+      if (from == 0 || to == 0)
+        continue;
+
+      const WirePath path =
+        RouteWire(AudioEnd(from, wire.fromPort, true), AudioEnd(to, wire.toPort, false));
+      const float distance = WireDistance(path, worldX, worldY);
+
+      if (distance < nearest)
+      {
+        nearest = distance;
+        hoverWire = index;
+        hoverControlWire = -1;
+        hoverBoundary = 0;
+      }
+    }
+
+    for (int index = 0; index < static_cast<int>(graph.controlWires.size()); ++index)
+    {
+      const ControlWire& wire = graph.controlWires[static_cast<std::size_t>(index)];
+      const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
+      const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
+      const auto fromPoint = ParameterSocketCenter(from, wire.fromParameter, true);
+      const auto toPoint = ParameterSocketCenter(to, wire.toParameter, false);
+
+      if ((fromPoint.first == 0.f && fromPoint.second == 0.f) ||
+          (toPoint.first == 0.f && toPoint.second == 0.f))
+        continue;
+
+      const WirePath path = RouteWire(ControlEnd(from, wire.fromParameter, true),
+                                      ControlEnd(to, wire.toParameter, false));
+      const float distance = WireDistance(path, worldX, worldY);
+
+      if (distance < nearest)
+      {
+        nearest = distance;
+        hoverWire = -1;
+        hoverControlWire = index;
+        hoverBoundary = 0;
+      }
+    }
+
+    for (int boundary = 1; boundary <= 2; ++boundary)
+    {
+      const bool output = boundary == 2;
+      const IRECT button = BoundaryDeleteBounds(output);
+
+      if (button.W() <= 0.f)
+        continue;
+
+      WirePath path;
+
+      if (output)
+      {
+        const GraphEndpoint& endpoint = graph.outputs.front();
+        const std::uint64_t from = mDocument.NodeIdAt(endpoint.node);
+        path = RouteWire(AudioEnd(from, endpoint.port, true),
+                         AudioEnd(GraphDocument::kGraphOutputId, 0, false));
+      }
+      else
+      {
+        const GraphEndpoint& endpoint = graph.inputs.front();
+        const std::uint64_t to = mDocument.NodeIdAt(endpoint.node);
+        path = RouteWire(AudioEnd(GraphDocument::kGraphInputId, 0, true),
+                         AudioEnd(to, endpoint.port, false));
+      }
+
+      const float distance = WireDistance(path, worldX, worldY);
+
+      if (distance < nearest)
+      {
+        nearest = distance;
+        hoverWire = -1;
+        hoverControlWire = -1;
+        hoverBoundary = boundary;
+      }
+    }
+  }
+
+  if (hoverTrash != mHoverTrash || hoverWire != mHoverWire ||
+      hoverBoundary != mHoverBoundary || hoverControlWire != mHoverControlWire)
   {
     mHoverTrash = hoverTrash;
-    mHoverWire = hit.wire;
-    mHoverBoundary = hit.boundary;
+    mHoverWire = hoverWire;
+    mHoverBoundary = hoverBoundary;
+    mHoverControlWire = hoverControlWire;
     SetDirty(false);
   }
 }
@@ -1201,11 +2379,12 @@ void GraphCanvasControl::OnMouseOut()
 {
   ::iplug::igraphics::IControl::OnMouseOut();
 
-  if (mHoverTrash != 0 || mHoverWire >= 0 || mHoverBoundary != 0)
+  if (mHoverTrash != 0 || mHoverWire >= 0 || mHoverBoundary != 0 || mHoverControlWire >= 0)
   {
     mHoverTrash = 0;
     mHoverWire = -1;
     mHoverBoundary = 0;
+    mHoverControlWire = -1;
     SetDirty(false);
   }
 }

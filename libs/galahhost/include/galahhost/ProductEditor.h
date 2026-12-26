@@ -9,6 +9,7 @@
 #include "galahiplug/GraphDocument.h"
 #include "galahiplug/GainMeterControl.h"
 #include "galahiplug/Theme.h"
+#include "galahiplug/UiElementFactory.h"
 
 namespace galah::host
 {
@@ -31,21 +32,27 @@ struct ProductUiBinding
   HostParameterIndex parameterIndex;
   /** Store index of an exposed parameter id, or -1 (meters read it). */
   std::function<int(const std::string&)> storeIndex;
+  /** Whether an exposed parameter or macro is active in the running graph. */
+  std::function<bool(const std::string&)> parameterActive;
+  /** Runs a button's named action; may be empty. */
+  std::function<void(const std::string&)> action;
   /** Bitmap for an embedded asset name; may be empty. */
   std::function<::iplug::igraphics::IBitmap(const std::string&)> bitmap;
-  /** Host parameter a footswitch toggles and an LED shows; -1 disables both. */
-  int bypassParameter = -1;
+};
+
+/** Controls the product editor attached: the meters to feed and every bound
+ *  control so the host can refresh their disabled states after a rebuild. */
+struct ProductUi
+{
+  std::vector<ProductMeter> meters;
+  std::vector<galah::iplug::AttachedUiElement> elements;
 };
 
 /**
- * Attaches the controls declared by the document's UI spec and returns the
- * meters so the host can feed them from the graph store.
- *
- * Element types that have no control yet (buttons until the logic blocks
- * land) are skipped so a document written ahead of the kit still opens.
+ * Attaches the controls declared by the document's UI spec.
  */
-std::vector<ProductMeter> AttachProductUi(::iplug::igraphics::IGraphics& graphics,
-                                          const iplug::GraphDocument& document,
-                                          const iplug::Theme& theme,
-                                          const ProductUiBinding& binding);
+ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
+                            const iplug::GraphDocument& document,
+                            const iplug::Theme& theme,
+                            const ProductUiBinding& binding);
 } // namespace galah::host

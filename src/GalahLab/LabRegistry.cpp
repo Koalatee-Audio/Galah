@@ -3,13 +3,19 @@
 #include <memory>
 #include <string>
 
+#include "galah/BandSplitter.h"
 #include "galah/Bias.h"
+#include "galah/Channels.h"
+#include "galah/Compressor.h"
 #include "galah/DcBlocker.h"
 #include "galah/Delay.h"
 #include "galah/Echo.h"
 #include "galah/Gain.h"
+#include "galah/Logic.h"
 #include "galah/Meter.h"
 #include "galah/Mixer.h"
+#include "galah/NoiseGate.h"
+#include "galah/Reverb.h"
 #include "galah/SvfProcessor.h"
 #include "galah/Switch.h"
 #include "galah/Waveshaper.h"
@@ -38,16 +44,45 @@ ProcessorRegistry MakeLabRegistry()
   registry.Register("echo", [](const NodeDesc&) { return std::make_unique<EchoProcessor>(1000); });
   registry.Register("mixer2", [](const NodeDesc&)
                     { return std::make_unique<MixerProcessor>(2); });
+  registry.Register("mixer3", [](const NodeDesc&)
+                    { return std::make_unique<MixerProcessor>(3); });
   registry.Register("mixer4", [](const NodeDesc&)
                     { return std::make_unique<MixerProcessor>(4); });
   registry.Register("downmix", [](const NodeDesc&) { return std::make_unique<DownmixProcessor>(); });
   registry.Register("upmix", [](const NodeDesc&) { return std::make_unique<UpmixProcessor>(); });
   registry.Register("switch", [](const NodeDesc& node)
-                    { return std::make_unique<SwitchProcessor>(SwitchOutputsFromNode(node)); });
+                    { return std::make_unique<SwitchProcessor>(
+                        SwitchOutputsFromNode(node), false, SwitchSelectFromNode(node)); });
+  registry.Register("switch_structural", [](const NodeDesc& node)
+                    { return std::make_unique<SwitchProcessor>(
+                        SwitchOutputsFromNode(node), true, SwitchSelectFromNode(node)); });
   registry.Register("router", [](const NodeDesc& node)
                     { return std::make_unique<RouterProcessor>(RouterInputsFromNode(node)); });
-  registry.Register("meter", [](const NodeDesc& node)
-                    { return std::make_unique<MeterProcessor>(MeterChannelsFromNode(node)); });
+  registry.Register("meter", [](const NodeDesc&)
+                    { return std::make_unique<MeterProcessor>(); });
+  registry.Register("noise_gate", [](const NodeDesc&)
+                    { return std::make_unique<NoiseGateProcessor>(); });
+  registry.Register("compressor", [](const NodeDesc&)
+                    { return std::make_unique<CompressorProcessor>(); });
+  registry.Register("reverb", [](const NodeDesc&)
+                    { return std::make_unique<ReverbProcessor>(); });
+  registry.Register("band_splitter", [](const NodeDesc& node)
+                    { return std::make_unique<BandSplitterProcessor>(
+                        BandSplitterSettingsFromNode(node)); });
+  registry.Register("value", [](const NodeDesc&)
+                    { return std::make_unique<ValueNode>(); });
+  registry.Register("scale_offset", [](const NodeDesc&)
+                    { return std::make_unique<ScaleOffsetNode>(); });
+  registry.Register("math", [](const NodeDesc&)
+                    { return std::make_unique<MathNode>(); });
+  registry.Register("clamp", [](const NodeDesc&)
+                    { return std::make_unique<ClampNode>(); });
+  registry.Register("tempo_sync", [](const NodeDesc&)
+                    { return std::make_unique<TempoSyncNode>(); });
+  registry.Register("unit_conversion", [](const NodeDesc&)
+                    { return std::make_unique<UnitConversionNode>(); });
+  registry.Register("select", [](const NodeDesc&)
+                    { return std::make_unique<SelectNode>(); });
 
   // File-backed nodes load from their opaque state. A failed load leaves the
   // node silent; the canvas shows the file name so a typo is visible.
@@ -68,6 +103,20 @@ ProcessorRegistry MakeLabRegistry()
   registry.Register("ir", [](const NodeDesc& node)
   {
     auto processor = std::make_unique<IrProcessor>();
+    const auto it = node.state.find("ir");
+
+    if (it != node.state.end())
+    {
+      std::string error;
+      processor->LoadIR(it->second, error);
+    }
+
+    return processor;
+  });
+
+  registry.Register("ir_stereo", [](const NodeDesc& node)
+  {
+    auto processor = std::make_unique<StereoIrProcessor>();
     const auto it = node.state.find("ir");
 
     if (it != node.state.end())
@@ -102,23 +151,51 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "Removes DC offset (a constant shift) left by asymmetric distortion."},
     {"svf", "", "", "Filters",
      "One filter stage: low-pass, high-pass, band-pass, notch, peak/bell or shelves."},
+    {"band_splitter", "", "", "Filters",
+     "Splits one input into low, mid and high bands with BW2, LR2 or LR4 crossovers; each band has its own output."},
     {"waveshaper", "", "", "Distortion",
      "Distorts the signal with a nonlinear curve. Oversampling reduces aliasing."},
     {"mixer2", "", "", "Routing", "Sums two inputs, each with its own level."},
+    {"mixer3", "", "", "Routing", "Sums three inputs, each with its own level."},
     {"mixer4", "", "", "Routing", "Sums four inputs, each with its own level."},
     {"downmix", "", "", "Routing", "Turns stereo into mono by averaging the channels."},
     {"upmix", "", "", "Routing", "Turns mono into stereo by copying the channel to both sides."},
     {"switch", "", "", "Routing",
      "Gates one input into one of N outputs, like a selector switch: exactly one output "
      "is open."},
+    {"switch_structural", "", "", "Routing",
+     "Like a selector switch, but the branches behind the unselected outputs are turned off "
+     "to save processing. Selecting a path rebuilds the graph."},
     {"router", "", "", "Routing",
      "Picks one of N inputs to pass on - the other half of a selector switch."},
+    {"value", "", "", "Logic",
+     "A control value: expose its value to the host or UI and wire it to parameters or other logic."},
+    {"scale_offset", "", "", "Logic",
+     "Maps a value linearly: offset + scale * input."},
+    {"math", "", "", "Logic",
+     "Combines two values: add, subtract, multiply or divide."},
+    {"clamp", "", "", "Logic",
+     "Limits a value between a minimum and a maximum."},
+    {"tempo_sync", "", "", "Logic",
+     "Turns a note division into a time in milliseconds using the host tempo."},
+    {"unit_conversion", "", "", "Logic",
+     "Converts a value between percent, linear, dB, Hz, kHz, samples and ms."},
+    {"select", "", "", "Logic",
+     "Picks A or B by its Select value."},
     {"meter", "", "", "Utility",
      "Measures the signal's level without changing it; a product's UI can display it."},
+    {"noise_gate", "", "", "Utility",
+     "Silences quiet background noise: fades the signal out when it falls below the threshold."},
+    {"compressor", "", "", "Dynamics",
+     "Reduces loud peaks so the signal sounds more even; amount, attack, release, ratio and mix."},
+    {"reverb", "", "", "Reverb",
+     "Adds room-like reflections: Spring, Hall, Plate, Room or Chamber character."},
     {"nam_model", "model", "nam", "Models",
      "A neural amp model: emulates an amp or pedal from a trained model."},
     {"ir", "ir", "wav", "Models",
      "An impulse response, usually a speaker cabinet, convolved with the signal."},
+    {"ir_stereo", "ir", "wav", "Models",
+     "A stereo impulse response: turns one input into left and right output."},
   };
 
   return types;

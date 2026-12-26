@@ -38,25 +38,26 @@ std::vector<std::string> ElementLabels(const iplug::GraphDocument& document,
 }
 } // namespace
 
-std::vector<ProductMeter> AttachProductUi(::iplug::igraphics::IGraphics& graphics,
-                                          const iplug::GraphDocument& document,
-                                          const iplug::Theme& theme,
-                                          const ProductUiBinding& binding)
+ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
+                            const iplug::GraphDocument& document,
+                            const iplug::Theme& theme,
+                            const ProductUiBinding& binding)
 {
   using namespace ::iplug::igraphics;
 
   iplug::UiBinding uiBinding;
   uiBinding.parameterIndex = binding.parameterIndex;
+  uiBinding.parameterActive = binding.parameterActive;
+  uiBinding.action = binding.action;
   uiBinding.labels = [&document](const iplug::UiElement& element)
   { return ElementLabels(document, element); };
   uiBinding.bitmap = binding.bitmap;
-  uiBinding.bypassParameter = binding.bypassParameter;
   // The product editor is the designed canvas: anything hanging past it is
   // clipped.
   uiBinding.clipBounds = graphics.GetBounds();
 
   // The product's spec coordinates are the editor's pixels.
-  const std::vector<iplug::AttachedUiElement> attached = iplug::AttachUiElements(
+  std::vector<iplug::AttachedUiElement> attached = iplug::AttachUiElements(
     graphics, document.Ui(), theme, uiBinding,
     [](const iplug::UiElement& element)
     {
@@ -64,7 +65,7 @@ std::vector<ProductMeter> AttachProductUi(::iplug::igraphics::IGraphics& graphic
                    element.y + element.height);
     });
 
-  std::vector<ProductMeter> meters;
+  ProductUi ui;
 
   for (const iplug::AttachedUiElement& entry : attached)
   {
@@ -80,9 +81,10 @@ std::vector<ProductMeter> AttachProductUi(::iplug::igraphics::IGraphics& graphic
                                           : -1);
 
     if (meter.control != nullptr && meter.left >= 0)
-      meters.push_back(meter);
+      ui.meters.push_back(meter);
   }
 
-  return meters;
+  ui.elements = std::move(attached);
+  return ui;
 }
 } // namespace galah::host

@@ -23,6 +23,9 @@ struct ProcessSetup
 struct ProcessContext
 {
   int numFrames = 0;
+  /** Host tempo in BPM when known (0 when the host supplies none). Logic
+   *  nodes such as tempo_sync read it during the control pass. */
+  double tempoBpm = 0.0;
 };
 
 /**
@@ -50,6 +53,28 @@ public:
   virtual int NumOutputPorts() const = 0;
   virtual ChannelLayout InputLayout(int port) const = 0;
   virtual ChannelLayout OutputLayout(int port) const = 0;
+
+  /**
+   * True when this processor runs mono or stereo and takes its layout from
+   * the graph (Compile resolves it from the incoming wires and calls
+   * SetChannelLayout() before port validation and Prepare()). False means the
+   * port layouts are fixed by the type (downmix, upmix, NAM, IR).
+   */
+  virtual bool IsLayoutFlexible() const { return false; }
+
+  /** Sets the resolved layout of a layout-flexible processor (ignored by
+   *  fixed-layout processors). Called by Compile() before Prepare(). */
+  virtual void SetChannelLayout(ChannelLayout /*layout*/) {}
+
+  /**
+   * Optional block-rate control pass, run on the audio thread before the
+   * audio graph each block for logic nodes (zero audio ports). A logic node
+   * reads its input parameters from the graph store and writes its
+   * ParameterFlags::Output parameters. Returns true when a RequiresPrepare
+   * parameter changed, so the caller can schedule a graph rebuild.
+   */
+  virtual bool HasControlProcessing() const { return false; }
+  virtual bool ProcessControl(const ProcessContext& /*context*/) { return false; }
 
   /** Optional short name of a port for editors ("A", "L", "in"); empty when
    *  the port order is self-explanatory. */
@@ -95,6 +120,19 @@ public:
    * not qualify (it still has a direct path); a pure delay does.
    */
   virtual int FeedbackBreakSamples() const { return 0; }
+
+  /**
+   * Optional structural hint for switches: returns true when this processor
+   * selects among its output ports, filling activeOutputs with one flag per
+   * output port. Output ports marked false are inactive: nodes reachable only
+   * from them are not run, while their parameters stay in the namespace as
+   * inactive. Returns false (and leaves activeOutputs untouched) when the
+   * processor has no structural outputs.
+   */
+  virtual bool StructuralActiveOutputs(std::vector<bool>& /*activeOutputs*/) const
+  {
+    return false;
+  }
 
   /**
    * Audio thread. inputs and outputs hold NumInputPorts() and NumOutputPorts()

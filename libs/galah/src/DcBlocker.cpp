@@ -11,6 +11,8 @@ namespace
 constexpr double kTwoPi = 6.28318530717958647692;
 } // namespace
 
+DcBlockerProcessor::DcBlockerProcessor(ChannelLayout layout) : mLayout(layout) {}
+
 std::vector<ParameterDesc> DcBlockerProcessor::GetParameterDescs() const
 {
   // A corner above zero: at 0 Hz the pole sits exactly on the unit circle and
@@ -35,8 +37,11 @@ void DcBlockerProcessor::Prepare(const ProcessSetup& setup)
 
 void DcBlockerProcessor::Reset()
 {
-  mPreviousInput = 0.0;
-  mPreviousOutput = 0.0;
+  for (int channel = 0; channel < kMaxChannels; ++channel)
+  {
+    mPreviousInput[channel] = 0.0;
+    mPreviousOutput[channel] = 0.0;
+  }
 }
 
 void DcBlockerProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
@@ -48,16 +53,26 @@ void DcBlockerProcessor::Process(const ProcessContext& context, AudioBlock* cons
   const double frequency = mParameters[0].load(std::memory_order_relaxed);
   const double pole = std::exp(-kTwoPi * frequency / mSampleRate);
 
-  const Sample* input = inputs[0]->Channel(0);
-  Sample* output = outputs[0]->Channel(0);
+  const int channels = ChannelCount(mLayout);
 
-  for (int frame = 0; frame < context.numFrames; ++frame)
+  for (int channel = 0; channel < channels; ++channel)
   {
-    const double sample = input[frame];
-    const double blocked = sample - mPreviousInput + pole * mPreviousOutput;
-    mPreviousInput = sample;
-    mPreviousOutput = blocked;
-    output[frame] = blocked;
+    const Sample* input = inputs[0]->Channel(channel);
+    Sample* output = outputs[0]->Channel(channel);
+    double previousInput = mPreviousInput[channel];
+    double previousOutput = mPreviousOutput[channel];
+
+    for (int frame = 0; frame < context.numFrames; ++frame)
+    {
+      const double sample = input[frame];
+      const double blocked = sample - previousInput + pole * previousOutput;
+      previousInput = sample;
+      previousOutput = blocked;
+      output[frame] = blocked;
+    }
+
+    mPreviousInput[channel] = previousInput;
+    mPreviousOutput[channel] = previousOutput;
   }
 }
 } // namespace galah

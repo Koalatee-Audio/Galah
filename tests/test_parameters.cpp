@@ -273,4 +273,93 @@ void RunParameterChecks()
     CHECK_EQ(captured.nodes[0].parameters.size(), 1u);
     CHECK_EQ(captured.nodes[0].parameters[0].value, 0.5);
   }
+
+  // Domain helpers: a sibling count narrows a labelled stepped parameter, and
+  // values snap onto the declared domain (Boolean 0/1, Stepped rounded,
+  // everything clamped).
+  {
+    galah::ParameterDesc select;
+    select.id = "select";
+    select.minValue = 0.0;
+    select.maxValue = 7.0;
+    select.flags = galah::ParameterFlags::Stepped;
+    select.countParameter = "outputs";
+    select.valueLabels = {"A", "B", "C", "D", "E", "F", "G", "H"};
+
+    const galah::ParameterDesc three = galah::NarrowParameterDesc(select, 3);
+    CHECK_EQ(three.maxValue, 2.0);
+    CHECK_EQ(three.valueLabels.size(), std::size_t{3});
+    CHECK_EQ(three.valueLabels[2], std::string("C"));
+
+    const galah::ParameterDesc one = galah::NarrowParameterDesc(select, 0);
+    CHECK_EQ(one.maxValue, 0.0);
+    CHECK_EQ(one.valueLabels.size(), std::size_t{1});
+
+    const galah::ParameterDesc full = galah::NarrowParameterDesc(select, 99);
+    CHECK_EQ(full.maxValue, 7.0);
+    CHECK_EQ(full.valueLabels.size(), std::size_t{8});
+
+    galah::ParameterDesc plain;
+    plain.id = "gain";
+    plain.minValue = -60.0;
+    plain.maxValue = 12.0;
+    CHECK_EQ(galah::NarrowParameterDesc(plain, 3).maxValue, 12.0);
+
+    galah::ParameterDesc toggle;
+    toggle.minValue = 0.0;
+    toggle.maxValue = 1.0;
+    toggle.defaultValue = 0.0;
+    toggle.flags = galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean;
+    CHECK_EQ(galah::SnapToDomain(toggle, 0.2), 0.0);
+    CHECK_EQ(galah::SnapToDomain(toggle, 0.7), 1.0);
+    CHECK_EQ(galah::SnapToDomain(toggle, 4.0), 1.0);
+    CHECK_EQ(galah::SnapToDomain(toggle, -4.0), 0.0);
+    CHECK_EQ(galah::SnapToDomain(toggle, std::numeric_limits<double>::quiet_NaN()), 0.0);
+
+    galah::ParameterDesc step;
+    step.minValue = 0.0;
+    step.maxValue = 2.0;
+    step.defaultValue = 1.0;
+    step.flags = galah::ParameterFlags::Stepped;
+    CHECK_EQ(galah::SnapToDomain(step, 1.6), 2.0);
+    CHECK_EQ(galah::SnapToDomain(step, -5.0), 0.0);
+    CHECK_EQ(galah::SnapToDomain(step, std::numeric_limits<double>::quiet_NaN()), 1.0);
+
+    galah::ParameterDesc continuous;
+    continuous.minValue = 0.0;
+    continuous.maxValue = 1.0;
+    continuous.defaultValue = 0.25;
+    CHECK_NEAR(galah::SnapToDomain(continuous, 0.7), 0.7, 1e-12);
+    CHECK_EQ(galah::SnapToDomain(continuous, 4.0), 1.0);
+    CHECK_EQ(galah::SnapToDomain(continuous, std::numeric_limits<double>::infinity()), 0.25);
+
+    galah::ParameterDesc inverted;
+    inverted.minValue = 2.0;
+    inverted.maxValue = 1.0;
+    inverted.flags = galah::ParameterFlags::Stepped;
+    CHECK_EQ(galah::SnapToDomain(inverted, 2.6), 3.0);
+
+    CHECK(!galah::HasFlag(~galah::ParameterFlags::Stepped,
+                          galah::ParameterFlags::Stepped));
+  }
+
+  // One formatter keeps canvas fields, the preview and host readouts aligned:
+  // a scale adds the scaled value and unit in parentheses; without a scale the
+  // unit follows the value once; an invalid scale falls back to plain text.
+  {
+    CHECK_EQ(galah::FormatParameterValue(0.5, "%", 100.0),
+             std::string("0.5 (50%)"));
+    CHECK_EQ(galah::FormatParameterValue(1.0, "", 100.0),
+             std::string("1 (100)"));
+    CHECK_EQ(galah::FormatParameterValue(440.0, "Hz", 1.0),
+             std::string("440 Hz"));
+    CHECK_EQ(galah::FormatParameterValue(12.5, "dB", 1.0),
+             std::string("12.5 dB"));
+    CHECK_EQ(galah::FormatParameterValue(0.25, "", 1.0), std::string("0.25"));
+    CHECK_EQ(galah::FormatParameterValue(0.5, "%",
+                                         std::numeric_limits<double>::quiet_NaN()),
+             std::string("0.5 %"));
+    CHECK_EQ(galah::FormatParameterValue(0.5, "%", 0.0),
+             std::string("0.5 %"));
+  }
 }

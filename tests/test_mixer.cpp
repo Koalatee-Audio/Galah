@@ -124,7 +124,7 @@ void RunMixerChecks()
   {
     galah::GraphDesc desc;
     desc.nodes = {Node("downmix")};
-    desc.inputs = {{0, 0}};
+    desc.inputs = {{0, 0, galah::ChannelLayout::Stereo}};
     desc.outputs = {{0, 0}};
 
     const galah::CompileResult result = galah::Compile(desc, registry);

@@ -12,6 +12,7 @@ target_sources(galahhost INTERFACE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductPlugin.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductPresets.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductRuntime.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductSettings.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductState.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductStatus.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/StandardRegistry.cpp)

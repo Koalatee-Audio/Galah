@@ -6,6 +6,8 @@
 
 namespace galah
 {
+SvfProcessor::SvfProcessor(ChannelLayout layout) : mLayout(layout) {}
+
 std::vector<ParameterDesc> SvfProcessor::GetParameterDescs() const
 {
   ParameterDesc mode;
@@ -51,12 +53,15 @@ void SvfProcessor::Prepare(const ProcessSetup& setup)
 {
   assert(setup.sampleRate > 0.0 && "SvfProcessor needs a sample rate from the project");
   mSampleRate = setup.sampleRate;
-  mFilter.Reset();
+
+  for (Svf& filter : mFilters)
+    filter.Reset();
 }
 
 void SvfProcessor::Reset()
 {
-  mFilter.Reset();
+  for (Svf& filter : mFilters)
+    filter.Reset();
 }
 
 void SvfProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
@@ -65,13 +70,24 @@ void SvfProcessor::Process(const ProcessContext& context, AudioBlock* const* inp
   assert(mSampleRate > 0.0 && "SvfProcessor::Prepare must run before Process");
   assert(mParameters != nullptr && "SvfProcessor needs its parameter values");
 
-  mFilter.SetMode(
-    static_cast<Svf::Mode>(static_cast<int>(mParameters[0].load(std::memory_order_relaxed))));
-  mFilter.SetFreqCps(mParameters[1].load(std::memory_order_relaxed));
-  mFilter.SetQ(mParameters[2].load(std::memory_order_relaxed));
-  mFilter.SetGain(mParameters[3].load(std::memory_order_relaxed));
-  mFilter.SetSampleRate(mSampleRate);
+  const Svf::Mode mode =
+    static_cast<Svf::Mode>(static_cast<int>(mParameters[0].load(std::memory_order_relaxed)));
+  const double frequency = mParameters[1].load(std::memory_order_relaxed);
+  const double q = mParameters[2].load(std::memory_order_relaxed);
+  const double gain = mParameters[3].load(std::memory_order_relaxed);
 
-  mFilter.ProcessBlock(inputs[0]->Channel(0), outputs[0]->Channel(0), context.numFrames);
+  const int channels = ChannelCount(mLayout);
+
+  for (int channel = 0; channel < channels; ++channel)
+  {
+    Svf& filter = mFilters[channel];
+    filter.SetMode(mode);
+    filter.SetFreqCps(frequency);
+    filter.SetQ(q);
+    filter.SetGain(gain);
+    filter.SetSampleRate(mSampleRate);
+    filter.ProcessBlock(inputs[0]->Channel(channel), outputs[0]->Channel(channel),
+                         context.numFrames);
+  }
 }
 } // namespace galah

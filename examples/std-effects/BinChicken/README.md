@@ -34,15 +34,25 @@ state formats and migration path.
 
 ## Pedal chain
 
-`in -> drive (gain_db) -> waveshaper (hard, 2x) -> bias -> drive 2 (gain_db)
--> [waveshaper (soft, 4x) | waveshaper (hard, 4x)] -> mixer2 -> dc_block ->
-low cut (svf HP) -> high cut (svf LP) -> presence (svf bell) -> level (gain_db)
--> echo -> out`
+`in -> hub (gain) -> [dry | drive (gain_db) -> waveshaper (hard, 2x) -> bias ->
+drive 2 (gain_db) -> [waveshaper (soft, 4x) | waveshaper (hard, 4x)] -> mixer2
+-> dc_block -> low cut (svf HP) -> high cut (svf LP) -> presence (svf bell) ->
+level (gain_db) -> echo] -> bypass mixer2 -> out`
 
 The `echo` is a short tempo-synced slapback that fattens the guitar: a
-`tempo_sync` calculation sets its time to a 1/32 note at the host tempo, and
-the Fat knob is its wet mix. The Mix macro drives the two parallel shaper
-gains (`gain0 = mix`, `gain1 = 1 - mix`).
+`tempo_sync` logic node sets its time to a 1/32 note at the host tempo, and
+the Fat knob is its wet mix. The `mix` value node drives the two parallel shaper
+gains through control wires (`gain0 = mix`, and `gain1 = 1 - mix` via a
+`scale_offset` node).
+
+The output `mixer2` is the pedal's on/off: its `gain0` (dry) follows the
+`bypass` value node and its `gain1` (wet) is `1 - bypass` through a
+`scale_offset` node. Every exposed knob is a named value node in the graph wired
+to the parameter it drives. The footswitch and LED elements bind to the exposed
+`bypass` parameter through their ordinary `parameter` field, so a product with
+no bypass branch has no global on/off at all. The LED uses the "On When Low"
+style so it lights while the effect is engaged (`bypass == 0`). Logic nodes are
+ordinary graph nodes: disabling one in the lab bypasses its writes.
 
 A `waveshaper` is one nonlinear stage - the curve only; the drive around it is
 a separate gain node - so the pedal stacks clipping stages and blends two of

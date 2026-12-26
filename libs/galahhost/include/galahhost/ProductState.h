@@ -20,9 +20,9 @@ inline constexpr int kProductStateVersion = 1;
 
 /**
  * The host-visible state of a product: the graph document's binary chunk and
- * every host parameter value in host order (exposed parameters, macros and the
- * footswitch). The product fills the graph from galah::SaveGraphState() and
- * the values from its iPlug parameters.
+ * every host parameter value in host order (exposed parameters, then macros).
+ * The product fills the graph from galah::SaveGraphState() and the values from
+ * its iPlug parameters.
  */
 struct ProductState
 {

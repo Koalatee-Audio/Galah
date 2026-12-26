@@ -87,6 +87,8 @@ double WaveshaperProcessor::HalfBand::Process(double input)
   return sum;
 }
 
+WaveshaperProcessor::WaveshaperProcessor(ChannelLayout layout) : mLayout(layout) {}
+
 double WaveshaperProcessor::Shape(double sample, Mode mode)
 {
   switch (mode)
@@ -146,10 +148,14 @@ void WaveshaperProcessor::Prepare(const ProcessSetup& setup)
 
   double taps[kHalfBandTaps];
   DesignHalfBand(taps, kHalfBandTaps);
-  mUp1.SetTaps(taps);
-  mDown1.SetTaps(taps);
-  mUp2.SetTaps(taps);
-  mDown2.SetTaps(taps);
+
+  for (int channel = 0; channel < kMaxChannels; ++channel)
+  {
+    mUp1[channel].SetTaps(taps);
+    mDown1[channel].SetTaps(taps);
+    mUp2[channel].SetTaps(taps);
+    mDown2[channel].SetTaps(taps);
+  }
 
   const int index =
     mParameters != nullptr
@@ -173,10 +179,13 @@ void WaveshaperProcessor::Prepare(const ProcessSetup& setup)
 
 void WaveshaperProcessor::Reset()
 {
-  mUp1.Reset();
-  mDown1.Reset();
-  mUp2.Reset();
-  mDown2.Reset();
+  for (int channel = 0; channel < kMaxChannels; ++channel)
+  {
+    mUp1[channel].Reset();
+    mDown1[channel].Reset();
+    mUp2[channel].Reset();
+    mDown2[channel].Reset();
+  }
 }
 
 void WaveshaperProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
@@ -189,79 +198,88 @@ void WaveshaperProcessor::Process(const ProcessContext& context, AudioBlock* con
     static_cast<int>(std::lround(mParameters[0].load(std::memory_order_relaxed)));
   const Mode mode = static_cast<Mode>(std::clamp(rawMode, 0, static_cast<int>(Mode::Fold)));
 
-  const Sample* input = inputs[0]->Channel(0);
-  Sample* output = outputs[0]->Channel(0);
+  const int channels = ChannelCount(mLayout);
 
-  if (mOversampling == 1)
+  for (int channel = 0; channel < channels; ++channel)
   {
-    for (int frame = 0; frame < frames; ++frame)
-      output[frame] = Shape(input[frame], mode);
+    const Sample* input = inputs[0]->Channel(channel);
+    Sample* output = outputs[0]->Channel(channel);
+    HalfBand& up1 = mUp1[channel];
+    HalfBand& down1 = mDown1[channel];
+    HalfBand& up2 = mUp2[channel];
+    HalfBand& down2 = mDown2[channel];
 
-    return;
-  }
-
-  assert(2 * frames <= static_cast<int>(mBuffer2x.size()) &&
-         "block larger than the prepared maxBlockSize");
-
-  // 2x up. The half-band has h[center] = 0.5, so scaling the input by two
-  // makes the even phase the delayed input and the odd phase the
-  // interpolated samples.
-  for (int frame = 0; frame < frames; ++frame)
-  {
-    mBuffer2x[static_cast<std::size_t>(2 * frame)] = mUp1.Process(2.0 * input[frame]);
-    mBuffer2x[static_cast<std::size_t>(2 * frame + 1)] = mUp1.Process(0.0);
-  }
-
-  if (mOversampling == 2)
-  {
-    for (int frame = 0; frame < 2 * frames; ++frame)
+    if (mOversampling == 1)
     {
-      const std::size_t index = static_cast<std::size_t>(frame);
-      mBuffer2x[index] = Shape(mBuffer2x[index], mode);
+      for (int frame = 0; frame < frames; ++frame)
+        output[frame] = Shape(input[frame], mode);
+
+      continue;
     }
 
-    // 2x down: filter, then keep every other sample.
+    assert(2 * frames <= static_cast<int>(mBuffer2x.size()) &&
+           "block larger than the prepared maxBlockSize");
+
+    // 2x up. The half-band has h[center] = 0.5, so scaling the input by two
+    // makes the even phase the delayed input and the odd phase the
+    // interpolated samples.
+    for (int frame = 0; frame < frames; ++frame)
+    {
+      mBuffer2x[static_cast<std::size_t>(2 * frame)] = up1.Process(2.0 * input[frame]);
+      mBuffer2x[static_cast<std::size_t>(2 * frame + 1)] = up1.Process(0.0);
+    }
+
+    if (mOversampling == 2)
+    {
+      for (int frame = 0; frame < 2 * frames; ++frame)
+      {
+        const std::size_t index = static_cast<std::size_t>(frame);
+        mBuffer2x[index] = Shape(mBuffer2x[index], mode);
+      }
+
+      // 2x down: filter, then keep every other sample.
+      for (int frame = 0; frame < 2 * frames; ++frame)
+      {
+        const double filtered = down1.Process(mBuffer2x[static_cast<std::size_t>(frame)]);
+
+        if ((frame & 1) == 0)
+          output[frame / 2] = filtered;
+      }
+
+      continue;
+    }
+
+    assert(4 * frames <= static_cast<int>(mBuffer4x.size()) &&
+           "block larger than the prepared maxBlockSize");
+
     for (int frame = 0; frame < 2 * frames; ++frame)
     {
-      const double filtered = mDown1.Process(mBuffer2x[static_cast<std::size_t>(frame)]);
+      mBuffer4x[static_cast<std::size_t>(2 * frame)] = up2.Process(2.0 * mBuffer2x[frame]);
+      mBuffer4x[static_cast<std::size_t>(2 * frame + 1)] = up2.Process(0.0);
+    }
+
+    for (int frame = 0; frame < 4 * frames; ++frame)
+    {
+      const std::size_t index = static_cast<std::size_t>(frame);
+      mBuffer4x[index] = Shape(mBuffer4x[index], mode);
+    }
+
+    // 2x down, twice: filter, then keep every other sample.
+    for (int frame = 0; frame < 4 * frames; ++frame)
+    {
+      const double filtered = down2.Process(mBuffer4x[static_cast<std::size_t>(frame)]);
+
+      if ((frame & 1) == 0)
+        mBuffer2x[static_cast<std::size_t>(frame / 2)] = filtered;
+    }
+
+    for (int frame = 0; frame < 2 * frames; ++frame)
+    {
+      const double filtered = down1.Process(mBuffer2x[static_cast<std::size_t>(frame)]);
 
       if ((frame & 1) == 0)
         output[frame / 2] = filtered;
     }
-
-    return;
-  }
-
-  assert(4 * frames <= static_cast<int>(mBuffer4x.size()) &&
-         "block larger than the prepared maxBlockSize");
-
-  for (int frame = 0; frame < 2 * frames; ++frame)
-  {
-    mBuffer4x[static_cast<std::size_t>(2 * frame)] = mUp2.Process(2.0 * mBuffer2x[frame]);
-    mBuffer4x[static_cast<std::size_t>(2 * frame + 1)] = mUp2.Process(0.0);
-  }
-
-  for (int frame = 0; frame < 4 * frames; ++frame)
-  {
-    const std::size_t index = static_cast<std::size_t>(frame);
-    mBuffer4x[index] = Shape(mBuffer4x[index], mode);
-  }
-
-  // 2x down, twice: filter, then keep every other sample.
-  for (int frame = 0; frame < 4 * frames; ++frame)
-  {
-    const double filtered = mDown2.Process(mBuffer4x[static_cast<std::size_t>(frame)]);
-
-    if ((frame & 1) == 0)
-      mBuffer2x[static_cast<std::size_t>(frame / 2)] = filtered;
-  }
-
-  for (int frame = 0; frame < 2 * frames; ++frame)
-  {
-    const double filtered = mDown1.Process(mBuffer2x[static_cast<std::size_t>(frame)]);
-
-    if ((frame & 1) == 0)
-      output[frame / 2] = filtered;
   }
 }
 } // namespace galah

@@ -7,8 +7,10 @@
 
 namespace galah
 {
-MixerProcessor::MixerProcessor(int inputs)
-: mInputs(std::max(inputs, 1)), mTypeId("mixer" + std::to_string(mInputs))
+MixerProcessor::MixerProcessor(int inputs, ChannelLayout layout)
+: mInputs(std::max(inputs, 1))
+, mLayout(layout)
+, mTypeId("mixer" + std::to_string(mInputs))
 {
 }
 
@@ -38,18 +40,23 @@ void MixerProcessor::Process(const ProcessContext& context, AudioBlock* const* i
 {
   assert(mParameters != nullptr && "MixerProcessor needs its parameter values");
 
-  Sample* output = outputs[0]->Channel(0);
+  const int channels = ChannelCount(mLayout);
 
-  for (int frame = 0; frame < context.numFrames; ++frame)
-    output[frame] = 0.0;
-
-  for (int input = 0; input < mInputs; ++input)
+  for (int channel = 0; channel < channels; ++channel)
   {
-    const double gain = mParameters[input].load(std::memory_order_relaxed);
-    const Sample* source = inputs[input]->Channel(0);
+    Sample* output = outputs[0]->Channel(channel);
 
     for (int frame = 0; frame < context.numFrames; ++frame)
-      output[frame] += source[frame] * gain;
+      output[frame] = 0.0;
+
+    for (int input = 0; input < mInputs; ++input)
+    {
+      const double gain = mParameters[input].load(std::memory_order_relaxed);
+      const Sample* source = inputs[input]->Channel(channel);
+
+      for (int frame = 0; frame < context.numFrames; ++frame)
+        output[frame] += source[frame] * gain;
+    }
   }
 }
 

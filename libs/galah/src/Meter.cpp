@@ -34,19 +34,6 @@ ParameterDesc LevelDesc(const char* id, const char* name, const char* channel)
   return desc;
 }
 
-ParameterDesc ChannelsDesc(int channels)
-{
-  ParameterDesc desc;
-  desc.id = "channels";
-  desc.name = "Channels";
-  desc.description = "1 for a mono signal, 2 for stereo; changing it reshapes the graph.";
-  desc.minValue = 1.0;
-  desc.maxValue = static_cast<double>(kMaxMeterChannels);
-  desc.defaultValue = static_cast<double>(channels);
-  desc.flags = ParameterFlags::Stepped | ParameterFlags::RequiresPrepare;
-  desc.valueLabels = {"Mono", "Stereo"};
-  return desc;
-}
 } // namespace
 
 MeterProcessor::MeterProcessor(int channels)
@@ -54,22 +41,10 @@ MeterProcessor::MeterProcessor(int channels)
 {
 }
 
-int MeterChannelsFromNode(const NodeDesc& node)
-{
-  for (const ParameterValue& value : node.parameters)
-  {
-    if (value.id == "channels")
-      return std::clamp(static_cast<int>(std::lround(value.value)), 1, kMaxMeterChannels);
-  }
-
-  return 1;
-}
-
 std::vector<ParameterDesc> MeterProcessor::GetParameterDescs() const
 {
   return {LevelDesc("levelL", "Level L", "left (or only)"),
-          LevelDesc("levelR", "Level R", "right"),
-          ChannelsDesc(ChannelCount(mLayout))};
+          LevelDesc("levelR", "Level R", "right")};
 }
 
 void MeterProcessor::Prepare(const ProcessSetup& setup)

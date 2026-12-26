@@ -3,13 +3,16 @@
 #include <string_view>
 #include <vector>
 
+#include "galah/Channels.h"
 #include "galah/Processor.h"
 #include "galah/Svf.h"
 
 namespace galah
 {
 /**
- * One state-variable filter stage as a graph node: mono in, mono out.
+ * One state-variable filter stage as a graph node; the port layout (mono or
+ * stereo) is derived from the graph, and each channel keeps its own filter
+ * state.
  *
  * Parameters (NodeDesc::parameters order): mode (Svf::Mode), frequency in Hz,
  * Q and gain in dB. The graph owns the values; Process reads them once per
@@ -18,13 +21,15 @@ namespace galah
 class SvfProcessor final : public Processor
 {
 public:
-  SvfProcessor() = default;
+  explicit SvfProcessor(ChannelLayout layout = ChannelLayout::Mono);
 
   std::string_view TypeId() const override { return "svf"; }
   int NumInputPorts() const override { return 1; }
   int NumOutputPorts() const override { return 1; }
-  ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
-  ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  ChannelLayout InputLayout(int /*port*/) const override { return mLayout; }
+  ChannelLayout OutputLayout(int /*port*/) const override { return mLayout; }
+  bool IsLayoutFlexible() const override { return true; }
+  void SetChannelLayout(ChannelLayout layout) override { mLayout = layout; }
 
   std::vector<ParameterDesc> GetParameterDescs() const override;
 
@@ -36,7 +41,8 @@ public:
                AudioBlock* const* outputs) override;
 
 private:
-  Svf mFilter;
+  ChannelLayout mLayout = ChannelLayout::Mono;
+  Svf mFilters[kMaxChannels];
   const std::atomic<double>* mParameters = nullptr;
   // No default: Prepare() takes it from the project's ProcessSetup.
   double mSampleRate = 0.0;

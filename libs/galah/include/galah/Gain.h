@@ -23,6 +23,8 @@ public:
   int NumOutputPorts() const override { return 1; }
   ChannelLayout InputLayout(int /*port*/) const override { return mLayout; }
   ChannelLayout OutputLayout(int /*port*/) const override { return mLayout; }
+  bool IsLayoutFlexible() const override { return true; }
+  void SetChannelLayout(ChannelLayout layout) override { mLayout = layout; }
 
   void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
 
@@ -35,8 +37,9 @@ protected:
   /** Stored parameter value to linear amplitude (unit-specific). */
   virtual double ToAmplitude(double value) const = 0;
 
-private:
   ChannelLayout mLayout;
+
+private:
   LinearSmoother mSmoother;
   const std::atomic<double>* mParameters = nullptr;
 };

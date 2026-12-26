@@ -61,16 +61,13 @@ bool ProductRuntime::Load(const std::string& json, std::string& error)
 
   mParameterIds.clear();
 
-  // Host order: registered exposed parameters first (output-only meter levels
-  // are display-only and have no host index), then macros.
+  // Host order: registered exposed parameters (output-only meter/logic levels
+  // are display-only and have no host index).
   for (const ExposedParameter& parameter : mDocument.Product().parameters)
   {
     if (!HasFlag(parameter.flags, ParameterFlags::Output))
       mParameterIds.push_back(parameter.id);
   }
-
-  for (const Macro& macro : mDocument.Product().macros)
-    mParameterIds.push_back(macro.id);
 
   return true;
 }
@@ -194,6 +191,22 @@ int ProductRuntime::StoreIndex(const std::string& exposedId) const
   return -1;
 }
 
+bool ProductRuntime::IsActive(const std::string& exposedId) const
+{
+  const RuntimeGraph* graph = mHandoff.Active();
+
+  if (graph == nullptr)
+    return true;
+
+  for (const ExposedParameter& parameter : mDocument.Product().parameters)
+  {
+    if (parameter.id == exposedId)
+      return IsParameterActive(*graph, parameter.path);
+  }
+
+  return false;
+}
+
 void ProductRuntime::SetParameter(int hostIndex, double value)
 {
   RuntimeGraph* graph = mHandoff.Active();
@@ -201,33 +214,20 @@ void ProductRuntime::SetParameter(int hostIndex, double value)
   if (graph == nullptr || hostIndex < 0)
     return;
 
-  const int exposedCount = static_cast<int>(mHostStoreIndices.size());
-
-  if (hostIndex < exposedCount)
-  {
-    const int storeIndex = mHostStoreIndices[static_cast<std::size_t>(hostIndex)];
-
-    if (storeIndex < 0)
-      return;
-
-    const ParameterInfo& info = graph->GetParameters()[static_cast<std::size_t>(storeIndex)];
-
-    if (HasFlag(info.desc.flags, ParameterFlags::RequiresPrepare) &&
-        graph->GetParameter(storeIndex) != value)
-      RequestRebuild();
-
-    graph->SetParameter(storeIndex, value);
+  if (hostIndex >= static_cast<int>(mHostStoreIndices.size()))
     return;
-  }
 
-  // Host order after the exposed parameters: the macros.
-  const int macroIndex = hostIndex - exposedCount;
+  const int storeIndex = mHostStoreIndices[static_cast<std::size_t>(hostIndex)];
 
-  if (macroIndex < static_cast<int>(mDocument.Product().macros.size()))
-  {
-    if (ApplyMacro(mDocument.Product().macros[static_cast<std::size_t>(macroIndex)], value,
-                   *graph))
-      RequestRebuild();
-  }
+  if (storeIndex < 0)
+    return;
+
+  const ParameterInfo& info = graph->GetParameters()[static_cast<std::size_t>(storeIndex)];
+
+  if (HasFlag(info.desc.flags, ParameterFlags::RequiresPrepare) &&
+      graph->GetParameter(storeIndex) != value)
+    RequestRebuild();
+
+  graph->SetParameter(storeIndex, value);
 }
 } // namespace galah::host

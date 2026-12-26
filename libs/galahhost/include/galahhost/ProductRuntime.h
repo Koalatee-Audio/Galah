@@ -68,11 +68,18 @@ public:
 
   const iplug::GraphDocument& Document() const { return mDocument; }
 
-  /** Exposed parameter and macro ids, in host parameter order. */
+  /** Exposed parameter ids, in host parameter order. */
   const std::vector<std::string>& ParameterIds() const { return mParameterIds; }
 
   /** Store index for an exposed parameter id, or -1. */
   int StoreIndex(const std::string& exposedId) const;
+
+  /**
+   * True when an exposed parameter's graph path is active in the running
+   * graph. Before the graph exists every id is treated as active so a UI built
+   * early is not greyed out.
+   */
+  bool IsActive(const std::string& exposedId) const;
 
   /** Writes a host parameter value (by host index) into the graph store. */
   void SetParameter(int hostIndex, double value);

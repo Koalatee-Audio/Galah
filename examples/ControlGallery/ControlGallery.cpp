@@ -1399,7 +1399,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       "(bounds, GraphDocument& document, const NodeCatalog& catalog, const Theme& theme). "
       "Callbacks: OnStructureChanged, OnParameterChanged(node, parameter, value), "
       "OnRequestFile(node, stateKey, extension). NodeCatalog(registry, types) resolves ports "
-      "and parameters per type. Requires the Remix Icon font.");
+      "and parameters per type. Audio and control sockets sit on short stems outside the "
+      "node; wires route around nodes and show their delete control on hover. Requires the "
+      "Remix Icon font.");
     pViewport->AddChild(
       new galah::iplug::GraphCanvasControl(area, mDemoDocument, *mDemoCatalog, theme), area);
   }

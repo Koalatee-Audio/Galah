@@ -4,13 +4,15 @@
 #include <string_view>
 #include <vector>
 
+#include "galah/Channels.h"
 #include "galah/Processor.h"
 
 namespace galah
 {
 /**
- * Shared ring-buffer delay: one mono input, one mono output. Subclasses own
- * the parameter unit and convert it to samples for the current sample rate.
+ * Shared ring-buffer delay: one input, one output, mono or stereo (layout
+ * derived from the graph; each channel has its own ring). Subclasses own the
+ * parameter unit and convert it to samples for the current sample rate.
  *
  * The delay is a latency - it is read in Prepare() and reported through
  * LatencySamples(), so changing it requires a new Prepare(). A musical echo
@@ -19,10 +21,17 @@ namespace galah
 class DelayProcessorBase : public Processor
 {
 public:
+  explicit DelayProcessorBase(ChannelLayout layout = ChannelLayout::Mono)
+  : mLayout(layout)
+  {
+  }
+
   int NumInputPorts() const override { return 1; }
   int NumOutputPorts() const override { return 1; }
-  ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
-  ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  ChannelLayout InputLayout(int /*port*/) const override { return mLayout; }
+  ChannelLayout OutputLayout(int /*port*/) const override { return mLayout; }
+  bool IsLayoutFlexible() const override { return true; }
+  void SetChannelLayout(ChannelLayout layout) override { mLayout = layout; }
 
   void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
 
@@ -39,6 +48,8 @@ protected:
   /** Parameter value to delay in samples at this sample rate. */
   virtual int DelaySamples(double value, double sampleRate) const = 0;
 
+  ChannelLayout mLayout = ChannelLayout::Mono;
+
 private:
   int mMaxDelay = 0;
   int mDelay = 0;
@@ -53,7 +64,7 @@ private:
 class SampleDelayProcessor final : public DelayProcessorBase
 {
 public:
-  explicit SampleDelayProcessor(int maxDelaySamples);
+  explicit SampleDelayProcessor(int maxDelaySamples, ChannelLayout layout = ChannelLayout::Mono);
 
   std::string_view TypeId() const override { return "delay"; }
   std::vector<ParameterDesc> GetParameterDescs() const override;
@@ -73,7 +84,7 @@ private:
 class MillisecondDelayProcessor final : public DelayProcessorBase
 {
 public:
-  explicit MillisecondDelayProcessor(int maxDelayMs);
+  explicit MillisecondDelayProcessor(int maxDelayMs, ChannelLayout layout = ChannelLayout::Mono);
 
   std::string_view TypeId() const override { return "delay_ms"; }
   std::vector<ParameterDesc> GetParameterDescs() const override;

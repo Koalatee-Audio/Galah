@@ -8,17 +8,26 @@
 #include <nlohmann/json.hpp>
 
 #include "galah/GraphJson.h"
+#include "galah/Logic.h"
 
 namespace galah::iplug
 {
+void AdjustExposedPathsAfterRemoval(std::vector<galah::ExposedParameter>& parameters,
+                                     int removedIndex);
+
 namespace
 {
-// Version 4 adds the custom UI theme overrides, the image element fields and
-// the meter's right binding; version 3 adds the UI theme; version 2 adds the
-// product sections and the UI spec; version 1 (graph and positions only) is
-// still accepted and upgraded on load. A document without a theme gets the
-// default one.
-constexpr int kDocumentVersion = 4;
+// Version 7 carries the exposed parameter displayScale in the product
+// sections; v6 documents upgrade with displayScale 1.0. Version 6 moves
+// product logic (macros and calculations) into the graph as logic nodes and
+// control wires; v5 documents are migrated on load. Version 5 adds the UI
+// element's named `action` field (buttons) and makes footswitch/led
+// parameter-bound; version 4 adds the custom UI theme overrides, the image
+// element fields and the meter's right binding; version 3 adds the UI theme;
+// version 2 adds the product sections and the UI spec; version 1 (graph and
+// positions only) is still accepted and upgraded on load. A document without
+// a theme gets the default one.
+constexpr int kDocumentVersion = 7;
 
 /** Drops a node index from a wire list and shifts the ones after it. */
 void RemoveNodeFromWires(std::vector<Wire>& wires, int index)
@@ -26,6 +35,27 @@ void RemoveNodeFromWires(std::vector<Wire>& wires, int index)
   for (int wire = static_cast<int>(wires.size()) - 1; wire >= 0; --wire)
   {
     Wire& connection = wires[static_cast<std::size_t>(wire)];
+
+    if (connection.fromNode == index || connection.toNode == index)
+    {
+      wires.erase(wires.begin() + wire);
+      continue;
+    }
+
+    if (connection.fromNode > index)
+      --connection.fromNode;
+
+    if (connection.toNode > index)
+      --connection.toNode;
+  }
+}
+
+/** Drops a node index from a control wire list and shifts the ones after it. */
+void RemoveNodeFromControlWires(std::vector<ControlWire>& wires, int index)
+{
+  for (int wire = static_cast<int>(wires.size()) - 1; wire >= 0; --wire)
+  {
+    ControlWire& connection = wires[static_cast<std::size_t>(wire)];
 
     if (connection.fromNode == index || connection.toNode == index)
     {
@@ -56,6 +86,263 @@ void RemoveNodeFromEndpoints(std::vector<GraphEndpoint>& endpoints, int index)
 
     if (value.node > index)
       --value.node;
+  }
+}
+
+/** Splits a graph parameter path "n<index>/<parameter>" into its parts. */
+bool SplitParameterPath(const std::string& path, int& nodeIndex, std::string& parameterId)
+{
+  if (path.size() < 3 || path[0] != 'n')
+    return false;
+
+  const std::size_t slash = path.find('/');
+
+  if (slash == std::string::npos || slash <= 1 || slash + 1 >= path.size())
+    return false;
+
+  try
+  {
+    nodeIndex = std::stoi(path.substr(1, slash - 1));
+  }
+  catch (...)
+  {
+    return false;
+  }
+
+  if (nodeIndex < 0)
+    return false;
+
+  parameterId = path.substr(slash + 1);
+  return true;
+}
+
+/**
+ * Version 5 documents carried macros and calculations in product sections.
+ * Version 6 turns them into logic nodes and control wires: a macro becomes a
+ * `macro` node whose `value` is exposed, a tempo_sync calculation becomes a
+ * `tempo_sync` node, and a unit_conversion calculation becomes a
+ * `unit_conversion` node. Their outputs are wired to the old targets.
+ */
+void MigrateLegacyLogic(const nlohmann::json& root, GraphDesc& graph,
+                         std::vector<galah::ExposedParameter>& parameters,
+                         std::uint64_t& nextId,
+                         std::map<std::uint64_t, GraphDocument::Position>& positions)
+{
+  const auto addNode = [&](const std::string& type, std::vector<galah::ParameterValue> params)
+  {
+    galah::NodeDesc node;
+    node.id = nextId++;
+    node.typeId = type;
+    node.parameters = std::move(params);
+    graph.nodes.push_back(node);
+    const int index = static_cast<int>(graph.nodes.size()) - 1;
+    positions[node.id] = {40.f + 24.f * static_cast<float>(index % 8),
+                           40.f + 28.f * static_cast<float>(index % 6)};
+    return index;
+  };
+
+  const auto macrosIt = root.find("macros");
+
+  if (macrosIt != root.end() && macrosIt->is_array())
+  {
+    for (const nlohmann::json& entry : *macrosIt)
+    {
+      if (!entry.is_object())
+        continue;
+
+      const std::string id = entry.value("id", std::string());
+
+      if (id.empty())
+        continue;
+
+      galah::ExposedParameter exposed;
+      exposed.id = id;
+      exposed.name = entry.value("name", id);
+      exposed.minValue = entry.value("min", 0.0);
+      exposed.maxValue = entry.value("max", 1.0);
+      exposed.defaultValue = entry.value("default", 0.0);
+
+      const int nodeIndex = addNode("value", {{"value", exposed.defaultValue}});
+      exposed.path = "n" + std::to_string(nodeIndex) + "/value";
+      parameters.push_back(exposed);
+
+      const auto targetsIt = entry.find("targets");
+
+      if (targetsIt != entry.end() && targetsIt->is_array())
+      {
+        for (const nlohmann::json& target : *targetsIt)
+        {
+          if (!target.is_object())
+            continue;
+
+          const std::string path = target.value("path", std::string());
+          int targetNode = -1;
+          std::string targetParameter;
+
+          if (!SplitParameterPath(path, targetNode, targetParameter) ||
+              targetNode >= nodeIndex)
+            continue;
+
+          const double scale = target.value("scale", 1.0);
+          const double offset = target.value("offset", 0.0);
+
+          if (scale == 1.0 && offset == 0.0)
+          {
+            ControlWire wire;
+            wire.fromNode = nodeIndex;
+            wire.fromParameter = "value";
+            wire.toNode = targetNode;
+            wire.toParameter = targetParameter;
+            graph.controlWires.push_back(std::move(wire));
+          }
+          else
+          {
+            // The old macro target mapped with scale/offset; represent that as
+            // an explicit scale_offset node now that wires are plain values.
+            const int mapIndex = addNode(
+              "scale_offset", {{"input", 0.0}, {"scale", scale}, {"offset", offset}});
+            ControlWire intoMap;
+            intoMap.fromNode = nodeIndex;
+            intoMap.fromParameter = "value";
+            intoMap.toNode = mapIndex;
+            intoMap.toParameter = "input";
+            graph.controlWires.push_back(std::move(intoMap));
+            ControlWire outOfMap;
+            outOfMap.fromNode = mapIndex;
+            outOfMap.fromParameter = "out";
+            outOfMap.toNode = targetNode;
+            outOfMap.toParameter = targetParameter;
+            graph.controlWires.push_back(std::move(outOfMap));
+          }
+        }
+      }
+    }
+  }
+
+  const auto calculationsIt = root.find("calculations");
+
+  if (calculationsIt != root.end() && calculationsIt->is_array())
+  {
+    const std::vector<std::string> divisions = galah::TempoSyncNode::DivisionLabels();
+    const std::vector<std::string> units = galah::UnitConversionNode::UnitLabels();
+
+    for (const nlohmann::json& entry : *calculationsIt)
+    {
+      if (!entry.is_object())
+        continue;
+
+      int targetNode = -1;
+      std::string targetParameter;
+
+      if (!SplitParameterPath(entry.value("target", std::string()), targetNode, targetParameter))
+        continue;
+
+      const std::string kind = entry.value("kind", std::string());
+      const nlohmann::json arguments = entry.value("arguments", nlohmann::json::object());
+
+      if (kind == "tempo_sync")
+      {
+        int divisionIndex = -1;
+
+        if (arguments.contains("division") && arguments["division"].is_string())
+        {
+          std::string division = arguments["division"].get<std::string>();
+
+          if (!division.empty() && division.back() == '.')
+            division.back() = 'D';
+          else if (!division.empty() && division.back() == 't')
+            division.back() = 'T';
+
+          for (int index = 0; index < static_cast<int>(divisions.size()); ++index)
+          {
+            if (divisions[static_cast<std::size_t>(index)] == division)
+              divisionIndex = index;
+          }
+        }
+
+        if (divisionIndex < 0)
+          divisionIndex = 1;
+
+        const int nodeIndex = addNode("tempo_sync", {{"division", static_cast<double>(divisionIndex)}});
+
+        // An optional divisionSource expressed as an exposed parameter id.
+        if (arguments.contains("divisionSource") && arguments["divisionSource"].is_string())
+        {
+          const std::string sourceId = arguments["divisionSource"].get<std::string>();
+
+          for (const galah::ExposedParameter& parameter : parameters)
+          {
+            if (parameter.id != sourceId)
+              continue;
+
+            int sourceNode = -1;
+            std::string sourceParameter;
+
+            if (SplitParameterPath(parameter.path, sourceNode, sourceParameter))
+            {
+              ControlWire wire;
+              wire.fromNode = sourceNode;
+              wire.fromParameter = sourceParameter;
+              wire.toNode = nodeIndex;
+              wire.toParameter = "division";
+              graph.controlWires.push_back(std::move(wire));
+            }
+
+            break;
+          }
+        }
+
+        ControlWire wire;
+        wire.fromNode = nodeIndex;
+        wire.fromParameter = "out";
+        wire.toNode = targetNode;
+        wire.toParameter = targetParameter;
+        graph.controlWires.push_back(std::move(wire));
+      }
+      else if (kind == "unit_conversion")
+      {
+        const std::string sourcePath = arguments.value("source", std::string());
+        const std::string fromName = arguments.value("from", std::string("percent"));
+        const std::string toName = arguments.value("to", std::string("linear"));
+        int fromIndex = -1;
+        int toIndex = -1;
+
+        for (int index = 0; index < static_cast<int>(units.size()); ++index)
+        {
+          if (units[static_cast<std::size_t>(index)] == fromName)
+            fromIndex = index;
+          if (units[static_cast<std::size_t>(index)] == toName)
+            toIndex = index;
+        }
+
+        if (fromIndex < 0 || toIndex < 0)
+          continue;
+
+        const int nodeIndex = addNode(
+          "unit_conversion", {{"input", 0.0},
+                                {"from", static_cast<double>(fromIndex)},
+                                {"to", static_cast<double>(toIndex)}});
+        int sourceNode = -1;
+        std::string sourceParameter;
+
+        if (SplitParameterPath(sourcePath, sourceNode, sourceParameter))
+        {
+          ControlWire readWire;
+          readWire.fromNode = sourceNode;
+          readWire.fromParameter = sourceParameter;
+          readWire.toNode = nodeIndex;
+          readWire.toParameter = "input";
+          graph.controlWires.push_back(std::move(readWire));
+        }
+
+        ControlWire wire;
+        wire.fromNode = nodeIndex;
+        wire.fromParameter = "out";
+        wire.toNode = targetNode;
+        wire.toParameter = targetParameter;
+        graph.controlWires.push_back(std::move(wire));
+      }
+    }
   }
 }
 } // namespace
@@ -89,6 +376,8 @@ bool GraphDocument::RemoveNode(std::uint64_t id)
   RemoveNodeFromWires(mDescription.wires, index);
   RemoveNodeFromEndpoints(mDescription.inputs, index);
   RemoveNodeFromEndpoints(mDescription.outputs, index);
+  RemoveNodeFromControlWires(mDescription.controlWires, index);
+  AdjustExposedPathsAfterRemoval(mProduct.parameters, index);
   mPositions.erase(id);
 
   if (mSelected == id)
@@ -157,13 +446,65 @@ bool GraphDocument::RemoveWire(int index)
   return true;
 }
 
+bool GraphDocument::ConnectControl(std::uint64_t from, const std::string& fromParameter,
+                                   std::uint64_t to, const std::string& toParameter)
+{
+  const int fromIndex = IndexOf(from);
+  const int toIndex = IndexOf(to);
+
+  if (fromIndex < 0 || toIndex < 0 || fromParameter.empty() || toParameter.empty())
+    return false;
+
+  // One control source per destination parameter: replace an existing wire.
+  for (int index = static_cast<int>(mDescription.controlWires.size()) - 1; index >= 0; --index)
+  {
+    const ControlWire& wire = mDescription.controlWires[static_cast<std::size_t>(index)];
+
+    if (wire.toNode == toIndex && wire.toParameter == toParameter)
+      mDescription.controlWires.erase(mDescription.controlWires.begin() + index);
+  }
+
+  ControlWire wire;
+  wire.fromNode = fromIndex;
+  wire.fromParameter = fromParameter;
+  wire.toNode = toIndex;
+  wire.toParameter = toParameter;
+  mDescription.controlWires.push_back(std::move(wire));
+  ++mRevision;
+  return true;
+}
+
+bool GraphDocument::RemoveControlWire(int index)
+{
+  if (index < 0 || index >= static_cast<int>(mDescription.controlWires.size()))
+    return false;
+
+  mDescription.controlWires.erase(mDescription.controlWires.begin() + index);
+  ++mRevision;
+  return true;
+}
+
 bool GraphDocument::SetGraphInput(std::uint64_t node, int port){
   const int index = IndexOf(node);
 
   if (index < 0)
     return false;
 
-  mDescription.inputs = {GraphEndpoint{index, port}};
+  mDescription.inputs = {GraphEndpoint{index, port, mInputLayout}};
+  ++mRevision;
+  return true;
+}
+
+bool GraphDocument::SetGraphInputLayout(galah::ChannelLayout layout)
+{
+  if (mInputLayout == layout)
+    return false;
+
+  mInputLayout = layout;
+
+  for (GraphEndpoint& endpoint : mDescription.inputs)
+    endpoint.layout = layout;
+
   ++mRevision;
   return true;
 }
@@ -233,6 +574,100 @@ bool GraphDocument::SetState(std::uint64_t id, const std::string& key, const std
   return true;
 }
 
+int GraphDocument::NodeIndexFromPath(const std::string& path)
+{
+  int nodeIndex = -1;
+  std::string parameterId;
+  return SplitParameterPath(path, nodeIndex, parameterId) ? nodeIndex : -1;
+}
+
+GraphDocument::ParameterExposure GraphDocument::ExposureOf(int nodeIndex,
+                                                            const std::string& parameterId) const
+{
+  ParameterExposure result;
+
+  if (nodeIndex < 0 ||
+      nodeIndex >= static_cast<int>(mDescription.nodes.size()) ||
+      parameterId.empty())
+    return result;
+
+  const std::string path = "n" + std::to_string(nodeIndex) + "/" + parameterId;
+
+  for (const galah::ExposedParameter& parameter : mProduct.parameters)
+  {
+    if (parameter.path == path)
+    {
+      result.kind = ParameterExposure::Kind::Direct;
+      result.exposedId = parameter.id;
+      result.sourcePath = path;
+      return result;
+    }
+  }
+
+  for (const galah::ControlWire& wire : mDescription.controlWires)
+  {
+    if (wire.toNode != nodeIndex || wire.toParameter != parameterId)
+      continue;
+
+    result.sourcePath = "n" + std::to_string(wire.fromNode) + "/" + wire.fromParameter;
+    result.kind = ParameterExposure::Kind::FromLogic;
+
+    for (const galah::ExposedParameter& parameter : mProduct.parameters)
+    {
+      if (parameter.path == result.sourcePath)
+      {
+        result.kind = ParameterExposure::Kind::FromExposedSource;
+        result.exposedId = parameter.id;
+        break;
+      }
+    }
+
+    return result;
+  }
+
+  return result;
+}
+
+GraphDocument::ParameterExposure GraphDocument::ExposureOfPath(const std::string& path) const
+{
+  int nodeIndex = -1;
+  std::string parameterId;
+
+  if (!SplitParameterPath(path, nodeIndex, parameterId))
+    return {};
+
+  return ExposureOf(nodeIndex, parameterId);
+}
+
+/** Shifts exposed parameter paths that referenced nodes after a removed node. */
+void AdjustExposedPathsAfterRemoval(std::vector<galah::ExposedParameter>& parameters,
+                                     int removedIndex)
+{
+  for (auto it = parameters.begin(); it != parameters.end();)
+  {
+    int nodeIndex = -1;
+    std::string parameterId;
+
+    if (!SplitParameterPath(it->path, nodeIndex, parameterId))
+    {
+      ++it;
+      continue;
+    }
+
+    if (nodeIndex == removedIndex)
+    {
+      // The parameter's owning node is gone; drop the now-dangling entry.
+      it = parameters.erase(it);
+      continue;
+    }
+
+    if (nodeIndex > removedIndex)
+      it->path = "n" + std::to_string(nodeIndex - 1) + "/" + parameterId;
+
+    ++it;
+  }
+}
+
 bool GraphDocument::SetNodeEnabled(std::uint64_t id, bool enabled)
 {
   const int index = IndexOf(id);
@@ -253,6 +688,9 @@ bool GraphDocument::SetNodeEnabled(std::uint64_t id, bool enabled)
 void GraphDocument::ReplaceGraph(GraphDesc description)
 {
   mDescription = std::move(description);
+
+  if (!mDescription.inputs.empty())
+    mInputLayout = mDescription.inputs.front().layout;
 
   for (const NodeDesc& node : mDescription.nodes)
     mNextId = std::max(mNextId, node.id + 1);
@@ -414,9 +852,20 @@ bool GraphDocument::LoadDocumentJson(const std::string& json, std::string& error
 
     if (uiIt != root.end() && !LoadUiJson(uiIt->dump(), ui, error))
       return false;
+
+    // Version 5 and older stored macros and calculations as product sections:
+    // upgrade them into logic nodes and control wires.
+    if (version < 6)
+      MigrateLegacyLogic(root, description, product.parameters, nextId, positions);
+
+    // Version 6 and older product sections have no exposed display scale;
+    // ReadParameter keeps the default 1.0 for them.
   }
 
   mDescription = std::move(description);
+  mInputLayout = mDescription.inputs.empty()
+                    ? galah::ChannelLayout::Mono
+                    : mDescription.inputs.front().layout;
   mPositions = std::move(positions);
   mNextId = nextId;
   mProduct = std::move(product);

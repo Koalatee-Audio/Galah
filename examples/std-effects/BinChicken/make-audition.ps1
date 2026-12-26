@@ -7,25 +7,25 @@ $pedalPath = Join-Path $folder 'BinChicken.galahlab.json'
 $auditionPath = Join-Path $folder 'BinChicken.audition.galahlab.json'
 
 $pedal = Get-Content $pedalPath -Raw | ConvertFrom-Json
-$pedal.nextId = 18
+$pedal.nextId = 32
 
 $pedal.graph.nodes += [pscustomobject]@{
-  id = 16; type = 'nam_model'; parameters = @{}
+  id = 30; type = 'nam_model'; parameters = @{}
   state = @{ model = 'examples/assets/wavenet.nam' }
 }
 $pedal.graph.nodes += [pscustomobject]@{
-  id = 17; type = 'ir'; parameters = @{}
+  id = 31; type = 'ir'; parameters = @{}
   state = @{ ir = 'examples/assets/cab.wav' }
 }
-$pedal.graph.wires += [pscustomobject]@{ fromNode = 12; fromPort = 0; toNode = 13; toPort = 0 }
-$pedal.graph.wires += [pscustomobject]@{ fromNode = 13; fromPort = 0; toNode = 14; toPort = 0 }
-$pedal.graph.outputs = @([pscustomobject]@{ node = 14; port = 0 })
+$pedal.graph.wires += [pscustomobject]@{ fromNode = 14; fromPort = 0; toNode = 27; toPort = 0 }
+$pedal.graph.wires += [pscustomobject]@{ fromNode = 27; fromPort = 0; toNode = 28; toPort = 0 }
+$pedal.graph.outputs = @([pscustomobject]@{ node = 28; port = 0 })
 
 $positions = @{}
 $pedal.positions.PSObject.Properties | ForEach-Object { $positions[$_.Name] = $_.Value }
-$positions['2'] = @{ x = 1144; y = 780 }
-$positions['16'] = @{ x = 584; y = 780 }
-$positions['17'] = @{ x = 864; y = 780 }
+$positions['2'] = @{ x = 1144; y = 1180 }
+$positions['30'] = @{ x = 584; y = 1180 }
+$positions['31'] = @{ x = 864; y = 1180 }
 $pedal.positions = $positions
 
 $pedal | ConvertTo-Json -Depth 100 | Set-Content $auditionPath

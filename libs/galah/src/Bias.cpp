@@ -11,6 +11,8 @@ namespace
 constexpr double kSmoothingMs = 10.0;
 } // namespace
 
+BiasProcessor::BiasProcessor(ChannelLayout layout) : mLayout(layout) {}
+
 std::vector<ParameterDesc> BiasProcessor::GetParameterDescs() const
 {
   ParameterDesc bias;
@@ -47,10 +49,14 @@ void BiasProcessor::Process(const ProcessContext& context, AudioBlock* const* in
 
   mSmoother.SetTarget(mParameters[0].load(std::memory_order_relaxed));
 
-  const Sample* input = inputs[0]->Channel(0);
-  Sample* output = outputs[0]->Channel(0);
+  const int channels = ChannelCount(mLayout);
 
   for (int frame = 0; frame < context.numFrames; ++frame)
-    output[frame] = input[frame] + mSmoother.Next();
+  {
+    const Sample offset = mSmoother.Next();
+
+    for (int channel = 0; channel < channels; ++channel)
+      outputs[0]->Channel(channel)[frame] = inputs[0]->Channel(channel)[frame] + offset;
+  }
 }
 } // namespace galah

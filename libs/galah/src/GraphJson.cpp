@@ -21,12 +21,19 @@ GraphStateError MakeError(GraphStateErrorCode code, std::string message)
   return error;
 }
 
-Json WriteEndpoints(const std::vector<GraphEndpoint>& endpoints)
+Json WriteEndpoints(const std::vector<GraphEndpoint>& endpoints, bool writeLayout)
 {
   Json array = Json::array();
 
   for (const GraphEndpoint& endpoint : endpoints)
-    array.push_back(Json{{"node", endpoint.node}, {"port", endpoint.port}});
+  {
+    Json entry{{"node", endpoint.node}, {"port", endpoint.port}};
+
+    if (writeLayout && endpoint.layout != ChannelLayout::Mono)
+      entry["layout"] = ChannelLayoutName(endpoint.layout);
+
+    array.push_back(std::move(entry));
+  }
 
   return array;
 }
@@ -71,6 +78,33 @@ bool ReadEndpoints(const Json& root, const char* key, std::vector<GraphEndpoint>
                         std::string(key) + "[" + std::to_string(index) +
                           "] must be {\"node\": int, \"port\": int}");
       return false;
+    }
+
+    const auto layoutIt = entry.find("layout");
+
+    if (layoutIt != entry.end())
+    {
+      if (!layoutIt->is_string())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          std::string(key) + "[" + std::to_string(index) +
+                            "].layout must be \"mono\" or \"stereo\"");
+        return false;
+      }
+
+      const std::string layout = layoutIt->get<std::string>();
+
+      if (layout == "mono")
+        endpoint.layout = ChannelLayout::Mono;
+      else if (layout == "stereo")
+        endpoint.layout = ChannelLayout::Stereo;
+      else
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          std::string(key) + "[" + std::to_string(index) +
+                            "].layout must be \"mono\" or \"stereo\"");
+        return false;
+      }
     }
   }
 
@@ -126,8 +160,20 @@ std::string SaveGraphJson(const GraphDesc& graph)
   }
 
   root["wires"] = std::move(wires);
-  root["inputs"] = WriteEndpoints(graph.inputs);
-  root["outputs"] = WriteEndpoints(graph.outputs);
+  root["inputs"] = WriteEndpoints(graph.inputs, true);
+  root["outputs"] = WriteEndpoints(graph.outputs, false);
+
+  Json controlWires = Json::array();
+
+  for (const ControlWire& wire : graph.controlWires)
+  {
+    controlWires.push_back(Json{{"fromNode", wire.fromNode},
+                                 {"fromParameter", wire.fromParameter},
+                                 {"toNode", wire.toNode},
+                                 {"toParameter", wire.toParameter}});
+  }
+
+  root["controlWires"] = std::move(controlWires);
 
   return root.dump(2);
 }
@@ -322,6 +368,60 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
       !ReadEndpoints(root, "outputs", loaded.outputs, error))
   {
     return false;
+  }
+
+  const auto controlWires = root.find("controlWires");
+
+  if (controlWires != root.end())
+  {
+    if (!controlWires->is_array())
+    {
+      error = MakeError(GraphStateErrorCode::InvalidData,
+                        "controlWires must be an array");
+      return false;
+    }
+
+    int index = 0;
+
+    for (const Json& entry : *controlWires)
+    {
+      const std::string context = "controlWires[" + std::to_string(index) + "]";
+
+      if (!entry.is_object())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData, context + " must be an object");
+        return false;
+      }
+
+      ControlWire wire;
+
+      if (!ReadInt(entry, "fromNode", wire.fromNode) ||
+          !ReadInt(entry, "toNode", wire.toNode))
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          context + " must have integer fromNode and toNode");
+        return false;
+      }
+
+      const auto fromParameter = entry.find("fromParameter");
+      const auto toParameter = entry.find("toParameter");
+
+      if (fromParameter == entry.end() || !fromParameter->is_string() ||
+          toParameter == entry.end() || !toParameter->is_string())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          context + " must have string fromParameter and toParameter");
+        return false;
+      }
+
+      wire.fromParameter = fromParameter->get<std::string>();
+      wire.toParameter = toParameter->get<std::string>();
+
+      // Version 4 wires carried optional scale/offset; version 5 wires are
+      // plain values (mapping is an explicit scale_offset node).
+      loaded.controlWires.push_back(std::move(wire));
+      ++index;
+    }
   }
 
   graph = std::move(loaded);

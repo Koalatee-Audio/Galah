@@ -6,16 +6,14 @@
 
 namespace galah::host
 {
-/** Host parameter count of a product: exposed parameters, then macros, then
- *  the footswitch. */
+/** Host parameter count of a product: exposed parameters, then macros. */
 int ProductParameterCount(const iplug::GraphDocument& document);
 
 /**
  * Registers the document's host parameters on a plugin: exposed parameters
- * and macros in document order, then the footswitch as a boolean. Exposed
- * parameters flagged Output (meter levels) are display-only and get no host
- * index. Macros come after the exposed parameters so host indices match
- * ProductRuntime.
+ * and macros in document order. Exposed parameters flagged Output (meter
+ * levels) are display-only and get no host index. Macros come after the
+ * exposed parameters so host indices match ProductRuntime.
  */
 void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
                                const iplug::GraphDocument& document);

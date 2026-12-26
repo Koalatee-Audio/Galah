@@ -17,6 +17,7 @@
 #include "galahhost/ProductAssets.h"
 #include "galahhost/ProductParameters.h"
 #include "galahhost/ProductPresets.h"
+#include "galahhost/ProductSettings.h"
 #include "galahhost/ProductState.h"
 #include "galahhost/ProductStatus.h"
 #include "galahhost/StandardRegistry.h"
@@ -25,8 +26,6 @@ namespace galah::host
 {
 namespace
 {
-constexpr int kMaxBlockSize = 1024;
-
 std::string Lowercase(std::string text)
 {
   for (char& character : text)
@@ -64,6 +63,10 @@ ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::C
 
   const galah::ProductMetadata& metadata = mRuntime.Document().Product().product;
   mPresetDirectory = UserPresetDirectory(metadata.manufacturer, metadata.name);
+#if defined(APP_API)
+  mInputStereo.store(LoadUserSettings(metadata.manufacturer, metadata.name).inputStereo,
+                      std::memory_order_relaxed);
+#endif
   // The document's defaults are the Default preset.
   mDefaultState = CaptureState();
 
@@ -123,13 +126,26 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
   ProductUiBinding binding;
   binding.parameterIndex = [this](const std::string& id) { return HostIndex(id); };
   binding.storeIndex = [this](const std::string& id) { return mRuntime.StoreIndex(id); };
+  binding.parameterActive = [this](const std::string& id) { return mRuntime.IsActive(id); };
+  binding.action = [this](const std::string& action) { OnUiAction(action); };
   binding.bitmap = [this](const std::string& name)
   {
     const auto it = mBitmaps.find(name);
     return it != mBitmaps.end() ? it->second : ::iplug::igraphics::IBitmap();
   };
-  binding.bypassParameter = FootswitchParameter();
-  mMeters = AttachProductUi(graphics, Document(), mTheme, binding);
+  ProductUi ui = AttachProductUi(graphics, Document(), mTheme, binding);
+  mMeters = std::move(ui.meters);
+  mAttachedUi = std::move(ui.elements);
+  mRefreshUiActive = true;
+  ApplyUiActiveStates();
+}
+
+void ProductPlugin::ApplyUiActiveStates()
+{
+  iplug::UiBinding binding;
+  binding.parameterActive = [this](const std::string& id) { return mRuntime.IsActive(id); };
+  iplug::UpdateUiElementDisabled(mAttachedUi, binding);
+  mRefreshUiActive = false;
 }
 
 void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
@@ -141,6 +157,7 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
   mPresetModalStack.Clear();
   mPresetDropdown = nullptr;
   mPresetModal = nullptr;
+  mInputButton = nullptr;
 
   // Header: full-width strip with the centred preset dropdown.
   graphics.AttachControl(
@@ -165,6 +182,16 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
 
   const IText iconText =
     IText(mTheme.textNormal, EAlign::Center, mTheme.dimText).WithFont(iplug::kRemixIconFont);
+  const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
+  auto* inputButton = new iplug::IconButtonControl(
+    ProductInputButtonBounds(bounds, mTheme), [this](IControl*) { ToggleInputStereo(); },
+    inputStereo ? iplug::kIconRiMic2Line : iplug::kIconRiMicLine, iconText, mTheme.text);
+  inputButton->SetTooltip(inputStereo
+                             ? "Stereo input: using both input channels (click for mono)."
+                             : "Mono input: using input channel 1 only (click for stereo).");
+  graphics.AttachControl(inputButton);
+  mInputButton = inputButton;
+
   graphics.AttachControl(new iplug::IconButtonControl(
     ProductSettingsButtonBounds(bounds, mTheme), [this](IControl*) { OpenSettings(); },
     iplug::kIconRiSettings3Line, iconText, mTheme.text));
@@ -209,6 +236,38 @@ void ProductPlugin::UpdateMeters()
 }
 #endif // IPLUG_EDITOR
 
+#if defined(APP_API)
+void ProductPlugin::RefreshInputButton()
+{
+#if IPLUG_EDITOR
+  if (mInputButton == nullptr)
+    return;
+
+  const bool stereo = mInputStereo.load(std::memory_order_relaxed);
+  mInputButton->SetIcon(stereo ? iplug::kIconRiMic2Line : iplug::kIconRiMicLine);
+  mInputButton->SetTooltip(stereo
+                              ? "Stereo input: using both input channels (click for mono)."
+                              : "Mono input: using input channel 1 only (click for stereo).");
+  mInputButton->SetDirty(false);
+#endif
+}
+
+void ProductPlugin::ToggleInputStereo()
+{
+  const bool next = !mInputStereo.load(std::memory_order_relaxed);
+  mInputStereo.store(next, std::memory_order_relaxed);
+  const galah::ProductMetadata& metadata = Document().Product().product;
+  ProductAppSettings settings;
+  settings.inputStereo = next;
+  std::string error;
+
+  if (!SaveUserSettings(metadata.manufacturer, metadata.name, settings, error))
+    DBGMSG("Product settings: %s\n", error.c_str());
+
+  RefreshInputButton();
+}
+#endif // APP_API
+
 int ProductPlugin::HostIndex(const std::string& exposedId) const
 {
   const std::vector<ExposedParameter>& exposedParameters = Document().Product().parameters;
@@ -216,7 +275,7 @@ int ProductPlugin::HostIndex(const std::string& exposedId) const
 
   for (const ExposedParameter& parameter : exposedParameters)
   {
-    // Output-only parameters (meter levels) are not host parameters.
+    // Output-only parameters (meter/logic levels) are not host parameters.
     if (HasFlag(parameter.flags, ParameterFlags::Output))
       continue;
 
@@ -224,14 +283,6 @@ int ProductPlugin::HostIndex(const std::string& exposedId) const
       return hostIndex;
 
     ++hostIndex;
-  }
-
-  const std::vector<Macro>& macros = Document().Product().macros;
-
-  for (int index = 0; index < static_cast<int>(macros.size()); ++index)
-  {
-    if (macros[static_cast<std::size_t>(index)].id == exposedId)
-      return hostIndex + index;
   }
 
   return -1;
@@ -377,6 +428,61 @@ void ProductPlugin::DeletePreset(const std::string& name)
 }
 
 #if IPLUG_DSP
+void ProductPlugin::PrepareHostBuffers(const galah::RuntimeGraph* graph)
+{
+  const int inputPorts = graph != nullptr ? graph->NumInputPorts() : 0;
+  const int outputPorts = graph != nullptr ? graph->NumOutputPorts() : 0;
+
+  mInputBlockChannels.assign(static_cast<std::size_t>(inputPorts),
+                               {nullptr, nullptr});
+  mOutputBlockChannels.assign(static_cast<std::size_t>(outputPorts),
+                                {nullptr, nullptr});
+  mInputBlocks.assign(static_cast<std::size_t>(inputPorts), {});
+  mOutputBlocks.assign(static_cast<std::size_t>(outputPorts), {});
+
+  int flat = 0;
+
+  for (int port = 0; port < inputPorts; ++port)
+  {
+    const int channels = galah::ChannelCount(graph->InputLayout(port));
+    mInputBlocks[static_cast<std::size_t>(port)].numChannels = channels;
+    mInputBlocks[static_cast<std::size_t>(port)].numFrames = 0;
+
+    for (int channel = 0; channel < channels; ++channel)
+    {
+      const int target = std::min(flat, kMaxHostChannels - 1);
+      mInputBlockChannels[static_cast<std::size_t>(port)]
+                           [static_cast<std::size_t>(channel)] =
+        mInputScratch[target];
+      ++flat;
+    }
+
+    mInputBlocks[static_cast<std::size_t>(port)].channels =
+      mInputBlockChannels[static_cast<std::size_t>(port)].data();
+  }
+
+  flat = 0;
+
+  for (int port = 0; port < outputPorts; ++port)
+  {
+    const int channels = galah::ChannelCount(graph->OutputLayout(port));
+    mOutputBlocks[static_cast<std::size_t>(port)].numChannels = channels;
+    mOutputBlocks[static_cast<std::size_t>(port)].numFrames = 0;
+
+    for (int channel = 0; channel < channels; ++channel)
+    {
+      const int target = std::min(flat, kMaxHostChannels - 1);
+      mOutputBlockChannels[static_cast<std::size_t>(port)]
+                            [static_cast<std::size_t>(channel)] =
+        mOutputScratch[target];
+      ++flat;
+    }
+
+    mOutputBlocks[static_cast<std::size_t>(port)].channels =
+      mOutputBlockChannels[static_cast<std::size_t>(port)].data();
+  }
+}
+
 void ProductPlugin::OnReset()
 {
   const double sampleRate = GetSampleRate();
@@ -389,35 +495,28 @@ void ProductPlugin::OnReset()
   std::string error;
   const ProcessorRegistry registry = MakeRegistry();
 
-  if (!mRuntime.Prepare(registry, {sampleRate, kMaxBlockSize}, error))
+  if (!mRuntime.Prepare(registry, {sampleRate, kMaxBlockFrames}, error))
     DBGMSG("Product runtime: %s\n", error.c_str());
 
-  if (mRuntime.Graph() != nullptr)
+  PrepareHostBuffers(mRuntime.Graph());
+  SetLatency(mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0);
+  for (int channel = 0; channel < kMaxHostChannels; ++channel)
   {
-    std::string calculationError;
-
-    if (!mCalculations.Prepare(mRuntime.Document().Product(), *mRuntime.Graph(), sampleRate,
-                               calculationError))
-      DBGMSG("Product calculations: %s\n", calculationError.c_str());
+    std::fill(mInputScratch[channel], mInputScratch[channel] + kMaxBlockFrames, 0.0);
+    std::fill(mOutputScratch[channel], mOutputScratch[channel] + kMaxBlockFrames, 0.0);
   }
-
-  const int latency = mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0;
-  SetLatency(latency);
-  // One second of headroom: a rebuild that raises the latency then only moves
-  // the dry ring's read offset instead of reallocating under the audio thread.
-  const int capacity = std::max({latency, static_cast<int>(sampleRate), 1});
-  mDryRing.assign(static_cast<std::size_t>(capacity), 0.0);
-  mDryWrite = 0;
-  mBypassSmoother.Prepare(static_cast<int>(0.02 * sampleRate));
-  mBypassSmoother.Reset(GetParam(FootswitchParameter())->Value());
 
 #if defined(APP_API)
   ResetCpuBlockTiming();
 #endif
 
   // The host may restore parameter values before the graph exists.
-  for (int index = 0; index < FootswitchParameter(); ++index)
+  for (int index = 0; index < NParams(); ++index)
     mRuntime.SetParameter(index, GetParam(index)->Value());
+
+#if IPLUG_EDITOR
+  mRefreshUiActive = true;
+#endif
 }
 
 void ProductPlugin::ProcessBlock(::iplug::sample** inputs, ::iplug::sample** outputs, int nFrames)
@@ -427,81 +526,87 @@ void ProductPlugin::ProcessBlock(::iplug::sample** inputs, ::iplug::sample** out
 #endif
 
   const int numOut = NOutChansConnected();
-  const bool hasInput = NInChansConnected() > 0;
-
-  if (static_cast<int>(mInputScratch.size()) < kMaxBlockSize)
-  {
-    mInputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
-    mOutputScratch.assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
-  }
-
+  const int numIn = NInChansConnected();
   galah::RuntimeGraph* graph = mRuntime.BeginBlock();
-  mBypassSmoother.SetTarget(GetParam(FootswitchParameter())->Value());
 
-  // Derived values (a tempo-synced delay time) follow the host tempo; the
-  // evaluator was prepared off the audio thread and only does arithmetic. A
-  // changed RequiresPrepare target asks the main thread for a rebuild.
-  if (graph != nullptr && mCalculations.Process(*graph, GetTempo()))
-    mRuntime.RequestRebuild();
+  if (graph != nullptr &&
+      (mInputBlocks.size() != static_cast<std::size_t>(graph->NumInputPorts()) ||
+       mOutputBlocks.size() != static_cast<std::size_t>(graph->NumOutputPorts())))
+    PrepareHostBuffers(graph);
+
+  bool graphHasSecondOutput = false;
+
+  if (graph != nullptr)
+  {
+    int flat = 0;
+
+    for (int port = 0; port < graph->NumOutputPorts(); ++port)
+      flat += galah::ChannelCount(graph->OutputLayout(port));
+
+    graphHasSecondOutput = flat >= 2;
+  }
 
   int offset = 0;
 
   while (offset < nFrames)
   {
-    const int chunk = std::min(nFrames - offset, kMaxBlockSize);
+    const int chunk = std::min(nFrames - offset, kMaxBlockFrames);
+
+    const bool stereoInput =
+      mInputStereo.load(std::memory_order_relaxed) && numIn > 1;
 
     for (int frame = 0; frame < chunk; ++frame)
-      mInputScratch[static_cast<std::size_t>(frame)] =
-        hasInput ? static_cast<double>(inputs[0][offset + frame]) : 0.0;
+    {
+      const double left = numIn > 0 ? static_cast<double>(inputs[0][offset + frame]) : 0.0;
+      const double right =
+        stereoInput ? static_cast<double>(inputs[1][offset + frame]) : left;
+      mInputScratch[0][frame] = left;
+      mInputScratch[1][frame] = right;
+    }
 
     if (graph != nullptr)
     {
-      double* inputChannels[1] = {mInputScratch.data()};
-      double* outputChannels[1] = {mOutputScratch.data()};
-      galah::AudioBlock inputBlock{inputChannels, 1, chunk};
-      galah::AudioBlock outputBlock{outputChannels, 1, chunk};
-      galah::AudioBlock* inputBlocks[1] = {&inputBlock};
-      galah::AudioBlock* outputBlocks[1] = {&outputBlock};
-      graph->Process(galah::ProcessContext{chunk}, inputBlocks, outputBlocks);
+      for (galah::AudioBlock& block : mInputBlocks)
+        block.numFrames = chunk;
+
+      for (galah::AudioBlock& block : mOutputBlocks)
+        block.numFrames = chunk;
+
+      galah::AudioBlock* inputPointers = mInputBlocks.data();
+      galah::AudioBlock* outputPointers = mOutputBlocks.data();
+      graph->Process(galah::ProcessContext{chunk, GetTempo()}, &inputPointers, &outputPointers);
+
+      // A control node or control wire changed a RequiresPrepare parameter:
+      // the main thread rebuilds the graph on its next idle.
+      if (graph->RequiresPrepareChanged())
+        mRuntime.RequestRebuild();
     }
     else
     {
-      std::copy(mInputScratch.begin(), mInputScratch.begin() + chunk, mOutputScratch.begin());
+      std::copy(mInputScratch[0], mInputScratch[0] + chunk, mOutputScratch[0]);
+      std::copy(mInputScratch[1], mInputScratch[1] + chunk, mOutputScratch[1]);
     }
 
-    // Bypass: mix the dry signal in, delayed by the graph's latency so it
-    // stays aligned with the wet path. The ring always advances, bypassed or
-    // not.
-    const int capacity = static_cast<int>(mDryRing.size());
-    const int latency = graph != nullptr ? graph->LatencySamples() : 0;
-    // A rebuild can raise the latency past the ring's headroom; the dry path
-    // is then short (no crash, no reallocation on the audio thread).
-    const int dryOffset = capacity > 0 ? std::min(latency, capacity - 1) : 0;
-
-    for (int frame = 0; frame < chunk; ++frame)
-    {
-      const std::size_t index = static_cast<std::size_t>(frame);
-      const double input = mInputScratch[index];
-      double dry = input;
-
-      if (capacity > 0)
-      {
-        mDryRing[static_cast<std::size_t>(mDryWrite)] = input;
-        mDryWrite = (mDryWrite + 1) % capacity;
-        const int read = (mDryWrite - 1 - dryOffset + capacity) % capacity;
-        dry = mDryRing[static_cast<std::size_t>(read)];
-      }
-
-      const double bypass = mBypassSmoother.Next();
-      mOutputScratch[index] = mOutputScratch[index] * (1.0 - bypass) + dry * bypass;
-    }
-
-    // A guitar pedal is mono: the first input drives every output channel.
     for (int channel = 0; channel < numOut; ++channel)
     {
       for (int frame = 0; frame < chunk; ++frame)
-        outputs[channel][offset + frame] =
-          static_cast<::iplug::sample>(mOutputScratch[static_cast<std::size_t>(frame)]);
+      {
+        double value = mOutputScratch[0][frame];
+
+        if (graph != nullptr && graphHasSecondOutput)
+        {
+          if (numOut <= 1)
+            value = 0.5 * (mOutputScratch[0][frame] + mOutputScratch[1][frame]);
+          else
+            value = mOutputScratch[channel == 0 ? 0 : 1][frame];
+        }
+        else if (graph == nullptr && channel > 0)
+        {
+          value = mOutputScratch[1][frame];
+        }
+
+        outputs[channel][offset + frame] = static_cast<::iplug::sample>(value);
+      }
     }
 
     offset += chunk;
@@ -515,20 +620,31 @@ void ProductPlugin::ProcessBlock(::iplug::sample** inputs, ::iplug::sample** out
 
 void ProductPlugin::OnIdle()
 {
-  // A RequiresPrepare parameter changed (host automation, macro or a
-  // tempo-synced calculation): rebuild off the audio thread and hand the new
-  // graph over. The timer that drives this runs without an editor too.
+  // A RequiresPrepare parameter changed (host automation, macro, a tempo-synced
+  // calculation or a structural switch): rebuild off the audio thread and hand
+  // the new graph over. The timer that drives this runs without an editor too.
   if (mRuntime.RebuildRequested() && GetSampleRate() > 0.0)
   {
     std::string error;
 
-    if (!mRuntime.Rebuild(MakeRegistry(), {GetSampleRate(), kMaxBlockSize}, error))
+    if (!mRuntime.Rebuild(MakeRegistry(), {GetSampleRate(), kMaxBlockFrames}, error))
       DBGMSG("Product rebuild: %s\n", error.c_str());
 
     SetLatency(mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0);
+
+#if IPLUG_DSP
+    PrepareHostBuffers(mRuntime.Graph());
+#endif
+
+#if IPLUG_EDITOR
+    mRefreshUiActive = true;
+#endif
   }
 
 #if IPLUG_EDITOR
+  if (mRefreshUiActive && GetUI() != nullptr)
+    ApplyUiActiveStates();
+
   UpdateMeters();
 #endif
 
@@ -541,11 +657,6 @@ void ProductPlugin::OnIdle()
 
 void ProductPlugin::OnParamChange(int paramIdx)
 {
-  // The footswitch is read per block for the smoothed mix, not written to the
-  // graph.
-  if (paramIdx == FootswitchParameter())
-    return;
-
   mRuntime.SetParameter(paramIdx, GetParam(paramIdx)->Value());
 }
 
@@ -598,7 +709,8 @@ void ProductPlugin::OnRestoreState()
 }
 
 #if defined(APP_API)
-void ProductPlugin::RecordCpuBlock(std::chrono::steady_clock::time_point blockStart){
+void ProductPlugin::RecordCpuBlock(std::chrono::steady_clock::time_point blockStart)
+{
   const std::chrono::steady_clock::time_point blockEnd = std::chrono::steady_clock::now();
 
   // The wall time between block starts is the audio callback period, so the

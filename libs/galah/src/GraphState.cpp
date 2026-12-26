@@ -144,7 +144,7 @@ private:
   std::size_t mPos = 0;
 };
 
-bool ReadEndpoints(Reader& reader, std::vector<GraphEndpoint>& endpoints)
+bool ReadEndpoints(Reader& reader, std::vector<GraphEndpoint>& endpoints, bool readLayout)
 {
   std::uint32_t count = 0;
 
@@ -157,12 +157,22 @@ bool ReadEndpoints(Reader& reader, std::vector<GraphEndpoint>& endpoints)
   {
     if (!reader.I32(endpoint.node) || !reader.I32(endpoint.port))
       return false;
+
+    if (readLayout)
+    {
+      std::uint32_t layout = 1;
+
+      if (!reader.U32(layout))
+        return false;
+
+      endpoint.layout = static_cast<ChannelLayout>(layout);
+    }
   }
 
   return true;
 }
 
-void WriteEndpoints(Writer& writer, const std::vector<GraphEndpoint>& endpoints)
+void WriteEndpoints(Writer& writer, const std::vector<GraphEndpoint>& endpoints, bool writeLayout)
 {
   writer.U32(static_cast<std::uint32_t>(endpoints.size()));
 
@@ -170,6 +180,9 @@ void WriteEndpoints(Writer& writer, const std::vector<GraphEndpoint>& endpoints)
   {
     writer.I32(endpoint.node);
     writer.I32(endpoint.port);
+
+    if (writeLayout)
+      writer.U32(static_cast<std::uint32_t>(endpoint.layout));
   }
 }
 } // namespace
@@ -215,8 +228,19 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
     writer.I32(wire.toPort);
   }
 
-  WriteEndpoints(writer, graph.inputs);
-  WriteEndpoints(writer, graph.outputs);
+  // Version 5: external input layouts, then plain control wires.
+  WriteEndpoints(writer, graph.inputs, true);
+  WriteEndpoints(writer, graph.outputs, false);
+
+  writer.U32(static_cast<std::uint32_t>(graph.controlWires.size()));
+
+  for (const ControlWire& wire : graph.controlWires)
+  {
+    writer.I32(wire.fromNode);
+    writer.String(wire.fromParameter);
+    writer.I32(wire.toNode);
+    writer.String(wire.toParameter);
+  }
 
   std::vector<unsigned char> tail = writer.Take();
   bytes.insert(bytes.end(), tail.begin(), tail.end());
@@ -259,9 +283,10 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Migration hook: version 3 is current. Version 2 has no enabled flag, so
-  // its nodes load as enabled; older chunks are rejected, never reinterpreted.
-  if (version != 2 && version != 3)
+  // Migration hook: version 5 is current. Version 2/3 have no external input
+  // layouts or control wires (defaults: mono, none); older chunks are
+  // rejected, never reinterpreted.
+  if (version != 2 && version != 3 && version != 4 && version != 5)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
                       "chunk version " + std::to_string(version) +
@@ -351,10 +376,49 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     }
   }
 
-  if (!ReadEndpoints(reader, loaded.inputs) || !ReadEndpoints(reader, loaded.outputs))
+  const bool hasLayoutsAndControl = version >= 4;
+
+  if (!ReadEndpoints(reader, loaded.inputs, hasLayoutsAndControl) ||
+      !ReadEndpoints(reader, loaded.outputs, false))
   {
     error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
     return false;
+  }
+
+  if (hasLayoutsAndControl)
+  {
+    std::uint32_t controlCount = 0;
+
+    if (!reader.U32(controlCount) || controlCount > reader.Remaining())
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
+    }
+
+    loaded.controlWires.resize(controlCount);
+
+    for (ControlWire& wire : loaded.controlWires)
+    {
+      if (!reader.I32(wire.fromNode) || !reader.String(wire.fromParameter) ||
+          !reader.I32(wire.toNode) || !reader.String(wire.toParameter))
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+
+      // Version 4 carried per-wire scale/offset; version 5 wires are plain.
+      if (version == 4)
+      {
+        double ignoredScale = 1.0;
+        double ignoredOffset = 0.0;
+
+        if (!reader.F64(ignoredScale) || !reader.F64(ignoredOffset))
+        {
+          error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+          return false;
+        }
+      }
+    }
   }
 
   if (reader.Remaining() != 0)

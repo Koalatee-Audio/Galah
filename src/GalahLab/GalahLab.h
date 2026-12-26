@@ -17,6 +17,7 @@
 #include "galahiplug/GraphDocument.h"
 #include "galahiplug/Modal.h"
 #include "galahiplug/NodeCatalog.h"
+#include "galahiplug/UiElementFactory.h"
 
 namespace galah::iplug
 {
@@ -31,16 +32,16 @@ class UiLayoutControl;
 
 const int kNumPresets = 1;
 
-/** Host parameters reserved for the UI preview: one per exposed parameter plus
- *  the bypass switch the footswitch and LED bind to. */
-constexpr int kPreviewParameterCount = 32;
+/** Host parameters reserved for the UI preview: one per exposed parameter
+ *  plus macro (up to this count). A footswitch/LED binds to one of them like
+ *  every other UI element, so no reserved bypass slot is needed. */
+constexpr int kPreviewParameterCount = 128;
 
 enum EParams
 {
   kOutputGain = 0,
   kPreviewParameter = 1,
   kPreviewParameterEnd = kPreviewParameter + kPreviewParameterCount,
-  kPreviewBypass = kPreviewParameterEnd,
   kNumParams
 };
 
@@ -104,6 +105,10 @@ private:
   void AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& content,
                      const galah::iplug::Theme& theme,
                      const ::iplug::igraphics::IText& smallText);
+  /** Whether an exposed parameter is active in the running graph. */
+  bool PreviewParameterActive(const std::string& id) const;
+  /** Refreshes disabled states of preview controls bound to inactive params. */
+  void UpdatePreviewUiState();
   /** Points the preview host parameters at the exposed parameters and their
    *  live store values. */
   void ConfigurePreviewParameters();
@@ -147,6 +152,7 @@ private:
   {
     galah::iplug::GraphDocument document;
     std::string selectedExposed;
+    std::string selectedParameter;
     std::string selectedUiElement;
   };
 
@@ -194,12 +200,14 @@ private:
   bool mProductDirty = false;
   // Product editor tab: 0 parameters, 1 UI elements, 2 layout editor.
   int mProductTab = 0;
-  // Exposed parameter being edited, by product id.
+  // Exposed parameter being edited, by product id (empty when none is shown).
   std::string mSelectedExposed;
+  // Graph parameter selected in the parameters tab, by graph parameter path.
+  std::string mSelectedParameter;
   // UI element being edited, by element id.
   std::string mSelectedUiElement;
-  // Stand-in host tempo for the lab's calculation preview.
-  double mPreviewTempo = 120.0;
+  // Stand-in host tempo for the lab's logic-node preview.
+  std::atomic<double> mPreviewTempo{120.0};
   // Preview mode: layout boxes for dragging and resizing instead of live controls.
   bool mPreviewLayout = false;
   // Owned theme value so the header toggle can switch modes; controls reference
@@ -237,6 +245,9 @@ private:
     double lastRight = -1.0;
   };
   std::vector<PreviewMeter> mPreviewMeters;
+  // Every control the preview attached, so inactive-parameter states can be
+  // applied after a structural rebuild without rebuilding the layout.
+  std::vector<galah::iplug::AttachedUiElement> mPreviewAttached;
   void UpdatePreviewMeters();
   DocumentHistory mGraphHistory;
   DocumentHistory mProductHistory;
@@ -250,7 +261,8 @@ private:
   std::atomic<int> mFadeRemaining{0};
   int mFadeLength = 0;
   // iPlug's sample type depends on the format, while galah::Sample is double.
-  std::vector<double> mInputScratch;
-  std::vector<double> mOutputScratch;
-  std::vector<double> mFadeScratch;
+  // Two channels each: mono graphs use channel 0, stereo graphs use both.
+  std::vector<double> mInputScratch[2];
+  std::vector<double> mOutputScratch[2];
+  std::vector<double> mFadeScratch[2];
 };

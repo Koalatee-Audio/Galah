@@ -69,6 +69,25 @@ struct GraphEndpoint
 {
   NodeId node = kInvalidNode;
   int port = 0;
+  /** Layout of an external input. Ignored for outputs: an output takes the
+   *  layout of the node port it references. */
+  ChannelLayout layout = ChannelLayout::Mono;
+};
+
+/** One control-rate connection in the graph: the value of a parameter (or an
+ *  output written by a logic node) drives another parameter or logic input.
+ *  Values are passed as-is, clamped to the destination parameter's domain;
+ *  mapping to another range is an explicit `scale_offset` or `math` node. */
+struct ControlWire
+{
+  /** Node owning the source parameter. */
+  NodeId fromNode = kInvalidNode;
+  /** Source parameter id on fromNode. */
+  std::string fromParameter;
+  /** Node owning the destination parameter. */
+  NodeId toNode = kInvalidNode;
+  /** Destination parameter id on toNode. */
+  std::string toParameter;
 };
 
 /**
@@ -81,10 +100,13 @@ struct GraphDesc
 {
   std::vector<NodeDesc> nodes;
   std::vector<Wire> wires;
-  /** External inputs in port order; each feeds one node input port. */
+  /** External inputs in port order; each feeds one node input port. Its
+   *  `layout` is the source layout that flexible nodes inherit. */
   std::vector<GraphEndpoint> inputs;
   /** External outputs in port order; each reads one node output port. */
   std::vector<GraphEndpoint> outputs;
+  /** Control-rate connections between logic nodes and parameters. */
+  std::vector<ControlWire> controlWires;
 };
 
 /** Why a graph description is invalid. */
@@ -98,6 +120,7 @@ enum class GraphErrorCode
   UnknownType,
   LayoutMismatch,
   InvalidParameter,
+  InvalidControl,
 };
 
 /** One diagnostic with enough context to point at the offending element. */

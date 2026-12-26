@@ -156,11 +156,22 @@ chrome and preset browser live in `galahhost`/`galahiplug`.
   reorders them (UP/DOWN; order is draw order) and edits the theme. Undo/redo
   uses separate 100-entry snapshot histories for the graph canvas and the
   product editor (`Ctrl+Z` / `Ctrl+Shift+Z` and header buttons).
-- Product document version 4 (see `GraphDocument.cpp`): graph, positions,
-  product sections, UI spec with custom theme overrides, image `asset` and the
-  meter's `parameterRight`. `UiSpec.h`/`UiSpec.cpp` are compiled headlessly into
-  `galah_tests`, so they must never reference iPlug2 types (colors are stored as
-  plain `UiColor`).
+- Product document version 7 (see `GraphDocument.cpp`): graph, positions,
+  product sections (exposed parameters and product metadata only), UI spec
+  with custom theme overrides, image `asset`, the meter's `parameterRight` and
+  a UI element's named `action` (buttons). Version 7 adds the exposed
+  parameter's `displayScale` (a display-only multiplier; v6 and older documents
+  default it to 1.0) and the product descriptor is version 3. Logic blocks
+  (value, math, scale_offset, clamp, tempo_sync, unit_conversion, select) are
+  graph nodes connected by plain `GraphDesc::controlWires`; exposed parameters
+  are named `value` nodes wired to the parameters they drive, and
+  `ProductDescriptor` no longer has separate macros/calculations lists.
+  Footswitch and LED elements bind to an exposed parameter through their
+  ordinary `parameter` field; there is no implicit host footswitch or bypass
+  parameter. Node channel layouts are derived by `Compile` from external input
+  layouts (stored on `GraphEndpoint`), not from a per-node parameter.
+  `UiSpec.h`/`UiSpec.cpp` are compiled headlessly into `galah_tests`, so they
+  must never reference iPlug2 types (colors are stored as plain `UiColor`).
 - `galah::ParameterFlags::Output` marks parameters written by a processor for
   the UI (the `meter` node's `levelL`/`levelR`); they stay in the flattened
   namespace and the store but are never registered as host parameters
@@ -182,6 +193,10 @@ chrome and preset browser live in `galahhost`/`galahiplug`.
   (`DEFAULT_TEXT_FGCOLOR`). A theme-driven control must build its `IVStyle`
   from the Theme (see `DialKnobControl::ThemedStyle`); otherwise its text is
   invisible in dark mode.
+- iPlug2 gotcha: call `IGraphics::AttachControl()` before `SetDisabled()` on a
+  control. `SetDisabled()` calls `SetDirty()`/`SetValue()`, which needs the
+  control to be attached first; disabling before attaching crashes (this
+  affected the document UI factory's inactive-parameter handling).
 - iPlug2 gotcha: `BundleResourcePath` is only implemented for VST3 on Windows.
   A standalone app gets an empty path and must fall back to `PluginPath`.
 - iPlug2 gotcha: `IControl` values are **normalized** (0..1), even for a
@@ -225,7 +240,8 @@ chrome and preset browser live in `galahhost`/`galahiplug`.
   links to it.
 - Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
   holds the shared geometry (header with the centred preset dropdown in every
-  format; standalone-only footer with the status readout and settings button)
+  format; standalone-only footer with the status readout, the input Mono/Stereo
+  toggle and the settings button)
   and GalahLab's LAYOUT EDITOR draws placeholders with the same functions. Its
   measurements come from `galahiplug::Theme::chrome` (derived from the type
   scale and padding by `Theme::ResetChrome()`); don't hard-code chrome sizes.

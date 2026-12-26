@@ -14,9 +14,8 @@ namespace
 galah::ProcessorRegistry MakeRegistry()
 {
   galah::ProcessorRegistry registry;
-  registry.Register("meter", [](const galah::NodeDesc& node)
-                    { return std::make_unique<galah::MeterProcessor>(
-                      galah::MeterChannelsFromNode(node)); });
+  registry.Register("meter", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::MeterProcessor>(); });
   return registry;
 }
 
@@ -41,10 +40,6 @@ void Process(galah::RuntimeGraph& graph, const std::vector<std::vector<double>>&
   std::vector<std::vector<double>> result(input.size(), std::vector<double>(input.front().size()));
   std::vector<double*> inputChannels;
   std::vector<double*> outputChannels;
-  std::vector<galah::AudioBlock> inputBlocks;
-  std::vector<galah::AudioBlock> outputBlocks;
-  std::vector<galah::AudioBlock*> inputPointers;
-  std::vector<galah::AudioBlock*> outputPointers;
 
   for (int channel = 0; channel < static_cast<int>(input.size()); ++channel)
   {
@@ -52,23 +47,13 @@ void Process(galah::RuntimeGraph& graph, const std::vector<std::vector<double>>&
     outputChannels.push_back(result[static_cast<std::size_t>(channel)].data());
   }
 
-  // Reserve first: the pointers below must survive the pushes.
-  inputBlocks.reserve(input.size());
-  outputBlocks.reserve(input.size());
+  // One external stereo input port and one stereo output port.
+  galah::AudioBlock inputBlock{inputChannels.data(), static_cast<int>(input.size()), frames};
+  galah::AudioBlock outputBlock{outputChannels.data(), static_cast<int>(input.size()), frames};
+  galah::AudioBlock* inputPointers[1] = {&inputBlock};
+  galah::AudioBlock* outputPointers[1] = {&outputBlock};
 
-  for (int channel = 0; channel < static_cast<int>(input.size()); ++channel)
-  {
-    inputBlocks.push_back({&inputChannels[static_cast<std::size_t>(channel)], 1, frames});
-    outputBlocks.push_back({&outputChannels[static_cast<std::size_t>(channel)], 1, frames});
-  }
-
-  for (int channel = 0; channel < static_cast<int>(input.size()); ++channel)
-  {
-    inputPointers.push_back(&inputBlocks[static_cast<std::size_t>(channel)]);
-    outputPointers.push_back(&outputBlocks[static_cast<std::size_t>(channel)]);
-  }
-
-  graph.Process(galah::ProcessContext{frames}, inputPointers.data(), outputPointers.data());
+  graph.Process(galah::ProcessContext{frames}, inputPointers, outputPointers);
   output = std::move(result);
 }
 } // namespace
@@ -136,14 +121,13 @@ void RunMeterChecks()
   }
 
   // In a graph the level entries join the flattened namespace flagged Output,
-  // and the node's channel parameter picks the layout.
+  // and the external input layout gives the meter its stereo layout.
   {
     galah::GraphDesc desc;
     galah::NodeDesc node;
     node.typeId = "meter";
-    node.parameters = {{"channels", 2.0}};
     desc.nodes = {node};
-    desc.inputs = {{0, 0}};
+    desc.inputs = {{0, 0, galah::ChannelLayout::Stereo}};
     desc.outputs = {{0, 0}};
 
     galah::CompileResult compiled = galah::Compile(desc, MakeRegistry());
@@ -157,18 +141,14 @@ void RunMeterChecks()
 
     const int levelL = FindParam(graph, "n0/levelL");
     const int levelR = FindParam(graph, "n0/levelR");
-    const int channels = FindParam(graph, "n0/channels");
     CHECK(levelL >= 0);
     CHECK(levelR >= 0);
-    CHECK(channels >= 0);
 
-    if (levelL < 0 || levelR < 0 || channels < 0)
+    if (levelL < 0 || levelR < 0)
       return;
 
     CHECK(galah::HasFlag(graph.GetParameters()[static_cast<std::size_t>(levelL)].desc.flags,
                          galah::ParameterFlags::Output));
-    CHECK(!galah::HasFlag(graph.GetParameters()[static_cast<std::size_t>(channels)].desc.flags,
-                          galah::ParameterFlags::Output));
 
     std::vector<std::vector<double>> input = {{0.3, -0.6}, {0.1, 0.2}};
     std::vector<std::vector<double>> output;

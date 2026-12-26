@@ -62,6 +62,23 @@ public:
   /** The description this graph was compiled from. */
   const GraphDesc& GetDescription() const;
 
+  /** Effective enabled state of a node after structural switches (a
+   *  switch_structural's unselected outputs disable what is behind them).
+   *  Indexed like GraphDesc::nodes; false when out of range. */
+  bool IsNodeEnabled(int nodeId) const;
+
+  /**
+   * Evaluates the graph's control layer once: logic nodes write their output
+   * parameters, then control wires copy/map values into destination parameters
+   * in dependency order. Allocation free and safe on the audio thread.
+   * Returns true when a RequiresPrepare parameter changed.
+   */
+  bool ProcessControl(const ProcessContext& context);
+
+  /** True when the last Process() or ProcessControl() changed a parameter
+   *  flagged RequiresPrepare, so the host should schedule a graph rebuild. */
+  bool RequiresPrepareChanged() const;
+
   /**
    * The description with the live parameter values written in - what state
    * serialization should save.

@@ -12,7 +12,7 @@ namespace galah::iplug
 /**
  * One editable parameter row: the label on the left, the value drawn as an
  * input field on the right, text entry for numbers and a menu for enumerated
- * (stepped + labelled) values.
+ * (stepped or boolean + labelled) values.
  *
  * It is deliberately not an IControl: a canvas or inspector gives it bounds
  * and forwards text/menu completion, so the same field can be embedded
@@ -28,6 +28,10 @@ public:
   void SetValue(double value) { mValue = value; }
   double Value() const { return mValue; }
   const galah::ParameterDesc& Desc() const { return mDesc; }
+  /** A read-only field is driven by a control wire or written by its processor:
+   *  it still shows the live value but does not open an editor. */
+  void SetReadOnly(bool readOnly) { mReadOnly = readOnly; }
+  bool IsReadOnly() const { return mReadOnly; }
 
   /** Preferred row height in pixels. */
   float Height() const;
@@ -68,6 +72,7 @@ private:
   galah::ParameterDesc mDesc;
   const Theme& mTheme;
   double mValue = 0.0;
+  bool mReadOnly = false;
   // iPlug's popup control keeps a pointer to the menu, so it must outlive it.
   std::unique_ptr<::iplug::igraphics::IPopupMenu> mMenu;
 };

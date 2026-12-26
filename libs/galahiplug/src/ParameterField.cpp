@@ -43,7 +43,12 @@ std::string ParameterField::Format() const
 {
   char text[96] = {};
 
-  if (!mDesc.valueLabels.empty() && mValue >= mDesc.minValue && mValue <= mDesc.maxValue)
+  const bool enumerated =
+    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) ||
+    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Boolean);
+
+  if (enumerated && !mDesc.valueLabels.empty() && mValue >= mDesc.minValue &&
+      mValue <= mDesc.maxValue)
   {
     const int label = static_cast<int>(std::llround(mValue - mDesc.minValue));
 
@@ -55,24 +60,8 @@ std::string ParameterField::Format() const
     }
   }
 
-  // %.6g keeps ordinary audio values out of scientific notation (10000, not
-  // 1e+04) while staying short enough for the field.
-  if (mDesc.displayScale != 1.0)
-  {
-    // Keep the stored value first: it is what the user edits. "1.5 (150%)".
-    std::snprintf(text, sizeof(text), "%.6g (%.6g%s)", mValue, mValue * mDesc.displayScale,
-                  mDesc.unit.c_str());
-  }
-  else if (!mDesc.unit.empty())
-  {
-    std::snprintf(text, sizeof(text), "%.6g %s", mValue, mDesc.unit.c_str());
-  }
-  else
-  {
-    std::snprintf(text, sizeof(text), "%.6g", mValue);
-  }
-
-  return text;
+  // Keep the stored value first: it is what the user edits ("1.5 (150%)").
+  return galah::FormatParameterValue(mValue, mDesc.unit, mDesc.displayScale);
 }
 
 void ParameterField::Draw(IGraphics& g, const IRECT& bounds) const
@@ -108,8 +97,10 @@ void ParameterField::Draw(IGraphics& g, const IRECT& bounds) const
     return;
   }
 
-  g.FillRoundRect(mTheme.background, valueBounds, 3.f);
-  g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
+  g.FillRoundRect(mReadOnly ? mTheme.panel : mTheme.background, valueBounds, 3.f);
+  g.DrawText(IText(mTheme.textSmall, EAlign::Center,
+                   mReadOnly ? mTheme.dimText : mTheme.text)
+               .WithFont(mTheme.fontBody),
              Format().c_str(), valueBounds);
 }
 
@@ -118,8 +109,12 @@ void ParameterField::OpenEditor(::iplug::igraphics::IControl& control, const IRE
   const IRECT valueBounds = ValueBounds(bounds);
 
   // Enumerated parameters pick from a menu; everything else is typed.
-  if (galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) && !mDesc.valueLabels.empty() &&
-      std::isfinite(mDesc.minValue) && std::isfinite(mDesc.maxValue))
+  const bool enumerated =
+    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) ||
+    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Boolean);
+
+  if (enumerated && !mDesc.valueLabels.empty() && std::isfinite(mDesc.minValue) &&
+      std::isfinite(mDesc.maxValue) && mDesc.maxValue >= mDesc.minValue)
   {
     mMenu = std::make_unique<IPopupMenu>();
     const int count = std::min<int>(static_cast<int>(mDesc.valueLabels.size()),
@@ -146,9 +141,13 @@ void ParameterField::OpenEditor(::iplug::igraphics::IControl& control, const IRE
 
 bool ParameterField::IsSegmentField() const
 {
-  return galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) &&
-         !mDesc.valueLabels.empty() && std::isfinite(mDesc.minValue) &&
-         std::isfinite(mDesc.maxValue) && SegmentCount() > 1;
+  const bool enumerated =
+    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) ||
+    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Boolean);
+
+  return enumerated && !mDesc.valueLabels.empty() && std::isfinite(mDesc.minValue) &&
+         std::isfinite(mDesc.maxValue) && mDesc.maxValue >= mDesc.minValue &&
+         SegmentCount() > 1;
 }
 
 bool ParameterField::SegmentsFit(const IRECT& bounds) const
@@ -202,11 +201,7 @@ bool ParameterField::CompleteText(const char* str)
   if (end == str || end == nullptr || *end != '\0' || !std::isfinite(parsed))
     return false;
 
-  double value = std::clamp(parsed, mDesc.minValue, mDesc.maxValue);
-
-  if (galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped))
-    value = std::round(value);
-
+  const double value = galah::SnapToDomain(mDesc, parsed);
   mValue = value;
 
   if (OnChange)

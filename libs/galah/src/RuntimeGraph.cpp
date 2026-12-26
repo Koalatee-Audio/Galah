@@ -4,8 +4,10 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <map>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace galah
 {
@@ -444,7 +446,9 @@ public:
       {
         Sample* ringChannel =
           ring.data() + static_cast<std::size_t>(channel) * static_cast<std::size_t>(capacity);
-        const Sample* source = in.channels[channel];
+        // A mono source feeding a stereo input duplicates its only channel.
+        const int sourceChannel = std::min(channel, in.numChannels - 1);
+        const Sample* source = in.channels[sourceChannel];
         Sample* destination = out.channels[channel];
         int position = writePos;
 
@@ -533,6 +537,7 @@ public:
     auto impl = std::make_unique<Impl>();
     impl->description = graph;
     const int nodeCount = static_cast<int>(graph.nodes.size());
+    impl->nodeEnabled.resize(static_cast<std::size_t>(nodeCount), false);
 
     // Instantiate processors by node id: the schedule needs their feedback
     // declarations before it can order a graph that contains a cycle.
@@ -548,13 +553,235 @@ public:
         errors.push_back(MakeError(GraphErrorCode::UnknownType, nodeId, -1, -1,
                                    "node " + std::to_string(nodeId) + ": unknown processor type '" +
                                      desc.typeId + "'"));
-        continue;
+      }
+    }
+
+    // Resolve channel layouts. Layout-flexible nodes adopt the widest layout
+    // reaching them through wires; fixed-layout nodes keep their declared
+    // layouts and must match their sources exactly (no auto-conversion into a
+    // fixed node). External inputs are the layout sources.
+    std::vector<ChannelLayout> nodeLayouts(static_cast<std::size_t>(nodeCount),
+                                            ChannelLayout::Mono);
+
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+    {
+      Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
+
+      if (node != nullptr && !node->IsLayoutFlexible() && node->NumInputPorts() > 0)
+        nodeLayouts[static_cast<std::size_t>(nodeId)] = node->InputLayout(0);
+    }
+
+    const auto outputLayoutOf = [&processors, &nodeLayouts](int nodeId, int port)
+    {
+      const Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
+
+      if (node == nullptr)
+        return ChannelLayout::Mono;
+
+      return node->IsLayoutFlexible() ? nodeLayouts[static_cast<std::size_t>(nodeId)]
+                                       : node->OutputLayout(port);
+    };
+
+    bool layoutChanged = true;
+
+    while (layoutChanged)
+    {
+      layoutChanged = false;
+
+      for (const GraphEndpoint& endpoint : graph.inputs)
+      {
+        if (endpoint.node < 0 || endpoint.node >= nodeCount)
+          continue;
+
+        const Processor* node = processors[static_cast<std::size_t>(endpoint.node)].get();
+
+        if (node == nullptr || endpoint.port < 0 || endpoint.port >= node->NumInputPorts())
+          continue;
+
+        if (node->IsLayoutFlexible() &&
+            ChannelCount(endpoint.layout) >
+              ChannelCount(nodeLayouts[static_cast<std::size_t>(endpoint.node)]))
+        {
+          nodeLayouts[static_cast<std::size_t>(endpoint.node)] = endpoint.layout;
+          layoutChanged = true;
+        }
       }
 
-      // A disabled node keeps its index, port surface and parameter
-      // declarations but runs as silence: the namespace stays identical so
-      // paths and indices survive a bypass.
-      if (!desc.enabled)
+      for (const Wire& wire : graph.wires)
+      {
+        if (wire.fromNode < 0 || wire.fromNode >= nodeCount || wire.toNode < 0 ||
+            wire.toNode >= nodeCount)
+          continue;
+
+        const Processor* from = processors[static_cast<std::size_t>(wire.fromNode)].get();
+        const Processor* to = processors[static_cast<std::size_t>(wire.toNode)].get();
+
+        if (from == nullptr || to == nullptr || wire.fromPort < 0 ||
+            wire.fromPort >= from->NumOutputPorts() || wire.toPort < 0 ||
+            wire.toPort >= to->NumInputPorts())
+          continue;
+
+        if (!to->IsLayoutFlexible())
+          continue;
+
+        const ChannelLayout fromLayout = outputLayoutOf(wire.fromNode, wire.fromPort);
+
+        if (ChannelCount(fromLayout) >
+            ChannelCount(nodeLayouts[static_cast<std::size_t>(wire.toNode)]))
+        {
+          nodeLayouts[static_cast<std::size_t>(wire.toNode)] = fromLayout;
+          layoutChanged = true;
+        }
+      }
+    }
+
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+    {
+      Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
+
+      if (node != nullptr && node->IsLayoutFlexible())
+        node->SetChannelLayout(nodeLayouts[static_cast<std::size_t>(nodeId)]);
+    }
+
+    // A node is structurally active when its own enabled flag is on and it is
+    // not reachable only from an unselected output of a structural switch.
+    // Start from the graph's external inputs, follow every wire except those
+    // leaving an inactive structural output, and disable only nodes behind
+    // such an output that the active side cannot reach. Nodes unrelated to
+    // structural switches keep their manual state, and a manually disabled
+    // node does not disable what is downstream of it.
+    std::vector<bool> effectiveEnabled(static_cast<std::size_t>(nodeCount), false);
+
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+      effectiveEnabled[static_cast<std::size_t>(nodeId)] =
+        graph.nodes[static_cast<std::size_t>(nodeId)].enabled;
+
+    {
+      // activeOutputs[node] is empty for a non-structural processor; for a
+      // structural switch it has one flag per output port.
+      std::vector<std::vector<bool>> activeOutputs(static_cast<std::size_t>(nodeCount));
+      bool hasStructural = false;
+
+      for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+      {
+        Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
+
+        if (node == nullptr)
+          continue;
+
+        std::vector<bool> mask;
+
+        if (node->StructuralActiveOutputs(mask))
+        {
+          activeOutputs[static_cast<std::size_t>(nodeId)] = std::move(mask);
+          hasStructural = true;
+        }
+      }
+
+      if (hasStructural)
+      {
+        const auto isBlocked = [&activeOutputs](int fromNode, int fromPort)
+        {
+          const std::vector<bool>& mask = activeOutputs[static_cast<std::size_t>(fromNode)];
+
+          if (mask.empty())
+            return false;
+
+          return fromPort < 0 || fromPort >= static_cast<int>(mask.size()) ||
+                 !mask[static_cast<std::size_t>(fromPort)];
+        };
+
+        const auto traverse = [&graph, nodeCount](std::vector<int>& queue,
+                                                   std::vector<bool>& reached)
+        {
+          for (std::size_t head = 0; head < queue.size(); ++head)
+          {
+            const int nodeId = queue[head];
+
+            for (const Wire& wire : graph.wires)
+            {
+              if (wire.fromNode != nodeId || wire.toNode < 0 || wire.toNode >= nodeCount)
+                continue;
+
+              if (!reached[static_cast<std::size_t>(wire.toNode)])
+              {
+                reached[static_cast<std::size_t>(wire.toNode)] = true;
+                queue.push_back(wire.toNode);
+              }
+            }
+          }
+        };
+
+        // Nodes reachable from graph inputs through active switch outputs.
+        std::vector<bool> reachable(static_cast<std::size_t>(nodeCount), false);
+        std::vector<int> queue;
+
+        for (const GraphEndpoint& endpoint : graph.inputs)
+        {
+          if (endpoint.node >= 0 && endpoint.node < nodeCount &&
+              !reachable[static_cast<std::size_t>(endpoint.node)])
+          {
+            reachable[static_cast<std::size_t>(endpoint.node)] = true;
+            queue.push_back(endpoint.node);
+          }
+        }
+
+        for (std::size_t head = 0; head < queue.size(); ++head)
+        {
+          const int nodeId = queue[head];
+
+          for (const Wire& wire : graph.wires)
+          {
+            if (wire.fromNode != nodeId || isBlocked(wire.fromNode, wire.fromPort) ||
+                wire.toNode < 0 || wire.toNode >= nodeCount)
+              continue;
+
+            if (!reachable[static_cast<std::size_t>(wire.toNode)])
+            {
+              reachable[static_cast<std::size_t>(wire.toNode)] = true;
+              queue.push_back(wire.toNode);
+            }
+          }
+        }
+
+        // Nodes behind any inactive structural output.
+        std::vector<bool> behindInactive(static_cast<std::size_t>(nodeCount), false);
+        queue.clear();
+
+        for (const Wire& wire : graph.wires)
+        {
+          if (wire.fromNode < 0 || wire.fromNode >= nodeCount ||
+              !isBlocked(wire.fromNode, wire.fromPort) || wire.toNode < 0 ||
+              wire.toNode >= nodeCount)
+            continue;
+
+          if (!behindInactive[static_cast<std::size_t>(wire.toNode)])
+          {
+            behindInactive[static_cast<std::size_t>(wire.toNode)] = true;
+            queue.push_back(wire.toNode);
+          }
+        }
+
+        traverse(queue, behindInactive);
+
+        for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+        {
+          const std::size_t index = static_cast<std::size_t>(nodeId);
+
+          if (behindInactive[index] && !reachable[index])
+            effectiveEnabled[index] = false;
+        }
+      }
+    }
+
+    impl->nodeEnabled = effectiveEnabled;
+
+    // A disabled node keeps its index, port surface and parameter
+    // declarations but runs as silence: the namespace stays identical so
+    // paths and indices survive a bypass.
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+    {
+      if (!effectiveEnabled[static_cast<std::size_t>(nodeId)])
       {
         Processor& node = *processors[static_cast<std::size_t>(nodeId)];
         std::vector<ChannelLayout> inputs;
@@ -615,8 +842,12 @@ public:
       {
         const ChannelLayout fromLayout = from->OutputLayout(wire.fromPort);
         const ChannelLayout toLayout = to->InputLayout(wire.toPort);
+        // A flexible destination running stereo accepts a mono source
+        // (duplicated at input setup); everything else must match exactly.
+        const bool upmixAllowed =
+          to->IsLayoutFlexible() && ChannelCount(fromLayout) < ChannelCount(toLayout);
 
-        if (fromLayout != toLayout)
+        if (fromLayout != toLayout && !upmixAllowed)
         {
           errors.push_back(MakeError(
             GraphErrorCode::LayoutMismatch, wire.toNode, wire.toPort, index,
@@ -640,6 +871,16 @@ public:
                                      std::to_string(endpoint.port) + " is out of range for node " +
                                      std::to_string(endpoint.node) + " (" +
                                      std::to_string(node->NumInputPorts()) + " input ports)"));
+      }
+      else if (node && !node->IsLayoutFlexible() &&
+               endpoint.layout != node->InputLayout(endpoint.port))
+      {
+        errors.push_back(MakeError(
+          GraphErrorCode::LayoutMismatch, endpoint.node, endpoint.port, -1,
+          "graph input " + std::to_string(index) + ": layout " +
+            ChannelLayoutName(endpoint.layout) + " does not match node " +
+            std::to_string(endpoint.node) + " input port " + std::to_string(endpoint.port) + " (" +
+            ChannelLayoutName(node->InputLayout(endpoint.port)) + ")"));
       }
     }
 
@@ -754,7 +995,7 @@ public:
         info.node = nodeId;
         info.parameter = index;
         info.index = totalParameters;
-        info.active = graph.nodes[static_cast<std::size_t>(nodeId)].enabled;
+        info.active = effectiveEnabled[static_cast<std::size_t>(nodeId)];
         impl->parameters.push_back(std::move(info));
 
         const ParameterValue* value = nullptr;
@@ -811,6 +1052,242 @@ public:
       node.processor = std::move(processors[static_cast<std::size_t>(nodeId)]);
       node.parameterOffset = parameterOffsets[static_cast<std::size_t>(nodeId)];
       node.component = schedule.componentOf[static_cast<std::size_t>(nodeId)];
+    }
+
+    // Control graph: logic nodes compute their Output-flagged parameters, and
+    // control wires map a source parameter onto a destination parameter. Each
+    // destination has at most one writer; dependencies are evaluated in
+    // topological order and a cycle is a compile error.
+    {
+      const int paramCount = static_cast<int>(impl->parameters.size());
+      std::map<std::pair<int, std::string>, int> paramIndex;
+
+      for (int index = 0; index < paramCount; ++index)
+      {
+        const ParameterInfo& info = impl->parameters[static_cast<std::size_t>(index)];
+        paramIndex[{info.node, info.desc.id}] = index;
+      }
+
+      struct PendingUnit
+      {
+        bool isNode = false;
+        int nodeId = -1;
+        int wireIndex = -1;
+        int readIndex = -1;
+        int writeIndex = -1;
+      };
+
+      std::vector<PendingUnit> units;
+      std::vector<int> writer(static_cast<std::size_t>(paramCount), -1);
+
+      // A logic node owns its Output-flagged parameters.
+      for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+      {
+        Processor* processor = impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(nodeId)])]
+                                  .processor.get();
+
+        if (processor == nullptr || !processor->HasControlProcessing())
+          continue;
+
+        const int unitIndex = static_cast<int>(units.size());
+        PendingUnit unit;
+        unit.isNode = true;
+        unit.nodeId = nodeId;
+        units.push_back(unit);
+
+        for (int index = 0; index < paramCount; ++index)
+        {
+          const ParameterInfo& info = impl->parameters[static_cast<std::size_t>(index)];
+
+          if (info.node == nodeId && HasFlag(info.desc.flags, ParameterFlags::Output))
+            writer[static_cast<std::size_t>(index)] = unitIndex;
+        }
+      }
+
+      for (int wireIndex = 0; wireIndex < static_cast<int>(graph.controlWires.size());
+           ++wireIndex)
+      {
+        const ControlWire& wire = graph.controlWires[static_cast<std::size_t>(wireIndex)];
+        const std::string context = "control wire " + std::to_string(wireIndex);
+
+        if (wire.fromNode < 0 || wire.fromNode >= nodeCount ||
+            wire.toNode < 0 || wire.toNode >= nodeCount)
+        {
+          errors.push_back(MakeError(GraphErrorCode::InvalidControl, wire.toNode, -1, -1,
+                                     context + ": node reference does not exist"));
+          continue;
+        }
+
+        const auto fromIt = paramIndex.find({wire.fromNode, wire.fromParameter});
+
+        if (fromIt == paramIndex.end())
+        {
+          errors.push_back(MakeError(GraphErrorCode::InvalidControl, wire.fromNode, -1, -1,
+                                     context + ": source parameter \"" + wire.fromParameter +
+                                       "\" does not exist on node " +
+                                       std::to_string(wire.fromNode)));
+          continue;
+        }
+
+        const auto toIt = paramIndex.find({wire.toNode, wire.toParameter});
+
+        if (toIt == paramIndex.end())
+        {
+          errors.push_back(MakeError(GraphErrorCode::InvalidControl, wire.toNode, -1, -1,
+                                     context + ": destination parameter \"" + wire.toParameter +
+                                       "\" does not exist on node " +
+                                       std::to_string(wire.toNode)));
+          continue;
+        }
+
+        const int readIndex = fromIt->second;
+        const int writeIndex = toIt->second;
+
+        if (HasFlag(impl->parameters[static_cast<std::size_t>(writeIndex)].desc.flags,
+                     ParameterFlags::Output))
+        {
+          errors.push_back(MakeError(GraphErrorCode::InvalidControl, wire.toNode, -1, -1,
+                                     context + ": destination \"" + wire.toParameter +
+                                       "\" is an output parameter"));
+          continue;
+        }
+
+        if (writer[static_cast<std::size_t>(writeIndex)] != -1)
+        {
+          errors.push_back(MakeError(GraphErrorCode::InvalidControl, wire.toNode, -1, -1,
+                                     context + ": destination \"" + wire.toParameter +
+                                       "\" already has a control source"));
+          continue;
+        }
+
+        const int unitIndex = static_cast<int>(units.size());
+        PendingUnit unit;
+        unit.isNode = false;
+        unit.wireIndex = wireIndex;
+        unit.readIndex = readIndex;
+        unit.writeIndex = writeIndex;
+        units.push_back(unit);
+        writer[static_cast<std::size_t>(writeIndex)] = unitIndex;
+      }
+
+      // Dependencies: a unit waits for the unit that writes each parameter it
+      // reads.
+      const int unitCount = static_cast<int>(units.size());
+      std::vector<std::vector<int>> edges(static_cast<std::size_t>(unitCount));
+      std::vector<int> indegree(static_cast<std::size_t>(unitCount), 0);
+
+      for (int unitIndex = 0; unitIndex < unitCount; ++unitIndex)
+      {
+        const PendingUnit& unit = units[static_cast<std::size_t>(unitIndex)];
+        std::vector<int> reads;
+
+        if (unit.isNode)
+        {
+          for (int index = 0; index < paramCount; ++index)
+          {
+            const ParameterInfo& info = impl->parameters[static_cast<std::size_t>(index)];
+
+            if (info.node == unit.nodeId &&
+                !HasFlag(info.desc.flags, ParameterFlags::Output))
+              reads.push_back(index);
+          }
+        }
+        else if (unit.readIndex >= 0)
+        {
+          reads.push_back(unit.readIndex);
+        }
+
+        for (const int readIndex : reads)
+        {
+          const int sourceUnit = writer[static_cast<std::size_t>(readIndex)];
+
+          if (sourceUnit >= 0 && sourceUnit != unitIndex)
+          {
+            edges[static_cast<std::size_t>(sourceUnit)].push_back(unitIndex);
+            ++indegree[static_cast<std::size_t>(unitIndex)];
+          }
+        }
+      }
+
+      std::vector<int> queue;
+
+      for (int unitIndex = 0; unitIndex < unitCount; ++unitIndex)
+      {
+        if (indegree[static_cast<std::size_t>(unitIndex)] == 0)
+          queue.push_back(unitIndex);
+      }
+
+      std::vector<int> order;
+      order.reserve(static_cast<std::size_t>(unitCount));
+
+      for (std::size_t head = 0; head < queue.size(); ++head)
+      {
+        const int unitIndex = queue[head];
+        order.push_back(unitIndex);
+
+        for (const int next : edges[static_cast<std::size_t>(unitIndex)])
+        {
+          if (--indegree[static_cast<std::size_t>(next)] == 0)
+            queue.push_back(next);
+        }
+      }
+
+      if (static_cast<int>(order.size()) != unitCount)
+      {
+        errors.push_back(MakeError(
+          GraphErrorCode::Cycle, -1, -1, -1,
+          "control graph has a cycle (logic nodes and control wires must not depend on themselves)"));
+      }
+
+      impl->controlUnits.reserve(order.size());
+
+      for (const int unitIndex : order)
+      {
+        const PendingUnit& unit = units[static_cast<std::size_t>(unitIndex)];
+        ControlUnit control;
+
+        if (unit.isNode)
+        {
+          control.isNode = true;
+          control.schedulePos = position[static_cast<std::size_t>(unit.nodeId)];
+          control.active = effectiveEnabled[static_cast<std::size_t>(unit.nodeId)];
+        }
+        else
+        {
+          control.isNode = false;
+          control.readIndex = unit.readIndex;
+          control.writeIndex = unit.writeIndex;
+          const int sourceNode =
+            graph.controlWires[static_cast<std::size_t>(unit.wireIndex)].fromNode;
+          control.active = sourceNode >= 0 && sourceNode < nodeCount &&
+                            effectiveEnabled[static_cast<std::size_t>(sourceNode)];
+
+          if (control.writeIndex >= 0 &&
+              control.writeIndex < static_cast<int>(impl->parameters.size()))
+          {
+            const ParameterInfo& target =
+              impl->parameters[static_cast<std::size_t>(control.writeIndex)];
+            control.desc = target.desc;
+
+            if (!control.desc.countParameter.empty() && !control.desc.valueLabels.empty())
+            {
+              for (const ParameterInfo& sibling : impl->parameters)
+              {
+                if (sibling.node == target.node &&
+                    sibling.desc.id == control.desc.countParameter)
+                {
+                  const int count =
+                    static_cast<int>(std::lround(impl->parameterStore.Get(sibling.index)));
+                  control.desc = NarrowParameterDesc(control.desc, count);
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        impl->controlUnits.push_back(control);
+      }
     }
 
     // Per-node input sources: wires first, then the graph's external inputs.
@@ -872,8 +1349,9 @@ public:
       source.kind = InputSource::Kind::ExternalInput;
       source.external = index;
 
-      impl->inputLayouts[static_cast<std::size_t>(index)] =
-        impl->nodes[static_cast<std::size_t>(external.node)].processor->InputLayout(endpoint.port);
+      // The external input's own layout is what the caller supplies; a
+      // flexible node running stereo duplicates it at input setup when needed.
+      impl->inputLayouts[static_cast<std::size_t>(index)] = endpoint.layout;
     }
 
     impl->externalOutputs.resize(graph.outputs.size());
@@ -1231,6 +1709,43 @@ public:
 
   // ---- Audio thread ----
 
+  /** Runs the control layer once for the block. Allocation free. */
+  bool ProcessControl(const ProcessContext& context)
+  {
+    requiresPrepareChanged = false;
+
+    for (const ControlUnit& unit : controlUnits)
+    {
+      if (!unit.active)
+        continue;
+
+      if (unit.isNode)
+      {
+        Processor* processor = nodes[static_cast<std::size_t>(unit.schedulePos)].processor.get();
+
+        if (processor != nullptr && processor->ProcessControl(context))
+          requiresPrepareChanged = true;
+
+        continue;
+      }
+
+      if (unit.readIndex < 0 || unit.writeIndex < 0)
+        continue;
+
+      const double source = parameterStore.Get(unit.readIndex);
+      const ParameterDesc& desc = unit.desc;
+      const double value = SnapToDomain(desc, source);
+      const double previous = parameterStore.Get(unit.writeIndex);
+
+      if (HasFlag(desc.flags, ParameterFlags::RequiresPrepare) && previous != value)
+        requiresPrepareChanged = true;
+
+      parameterStore.Set(unit.writeIndex, value);
+    }
+
+    return requiresPrepareChanged;
+  }
+
   void Process(const ProcessContext& context, AudioBlock* const* inputs, AudioBlock* const* outputs)
   {
     assert(prepared);
@@ -1240,6 +1755,10 @@ public:
 
     // Pick up live changes from the parent graph once per block.
     SyncFromParent();
+
+    // The control layer runs before the audio nodes so they see this block's
+    // derived values in the parameter store.
+    ProcessControl(context);
 
     int offset = 0;
 
@@ -1288,7 +1807,10 @@ public:
           else
           {
             for (int channel = 0; channel < block.numChannels; ++channel)
-              base[static_cast<std::size_t>(channel)] = sourceBlock.channels[channel];
+            {
+              const int sourceChannel = std::min(channel, sourceBlock.numChannels - 1);
+              base[static_cast<std::size_t>(channel)] = sourceBlock.channels[sourceChannel];
+            }
           }
 
           break;
@@ -1298,7 +1820,8 @@ public:
         {
           AudioBlock sourceBlock;
           sourceBlock.channels = externalInputChannels[static_cast<std::size_t>(source.external)].data();
-          sourceBlock.numChannels = block.numChannels;
+          sourceBlock.numChannels =
+            static_cast<int>(externalInputChannels[static_cast<std::size_t>(source.external)].size());
           sourceBlock.numFrames = frames;
 
           if (source.delayLine >= 0)
@@ -1313,7 +1836,10 @@ public:
           else
           {
             for (int channel = 0; channel < block.numChannels; ++channel)
-              base[static_cast<std::size_t>(channel)] = sourceBlock.channels[channel];
+            {
+              const int sourceChannel = std::min(channel, sourceBlock.numChannels - 1);
+              base[static_cast<std::size_t>(channel)] = sourceBlock.channels[sourceChannel];
+            }
           }
 
           break;
@@ -1331,8 +1857,11 @@ public:
       for (int channel = 0; channel < static_cast<int>(externalInputChannels[static_cast<std::size_t>(index)].size());
            ++channel)
       {
+        // A caller with fewer connected channels (a mono input into a stereo
+        // graph) duplicates its last available channel.
+        const int sourceChannel = std::min(channel, inputs[index]->numChannels - 1);
         externalInputChannels[static_cast<std::size_t>(index)][static_cast<std::size_t>(channel)] =
-          inputs[index]->channels[channel] + offset;
+          inputs[index]->channels[sourceChannel] + offset;
       }
     }
 
@@ -1450,8 +1979,9 @@ public:
       for (int channel = 0; channel < static_cast<int>(externalOutputChannels[static_cast<std::size_t>(index)].size());
            ++channel)
       {
+        const int targetChannel = std::min(channel, outputs[index]->numChannels - 1);
         externalOutputChannels[static_cast<std::size_t>(index)][static_cast<std::size_t>(channel)] =
-          outputs[index]->channels[channel] + offset;
+          outputs[index]->channels[targetChannel] + offset;
       }
 
       AudioBlock outputBlock;
@@ -1503,6 +2033,22 @@ public:
   // Set when this graph runs as a node inside a parent graph.
   const std::atomic<double>* parentValues = nullptr;
   GraphDesc description;
+  // Effective per-node enabled state after structural switches.
+  std::vector<bool> nodeEnabled;
+  // Control pass units in dependency order (logic nodes and control wires).
+  struct ControlUnit
+  {
+    bool isNode = false;
+    bool active = true;
+    int schedulePos = -1;
+    int readIndex = -1;
+    int writeIndex = -1;
+    // Destination domain narrowed by a sibling count (for example a switch's
+    // select follows its outputs), precomputed for the audio thread.
+    ParameterDesc desc;
+  };
+  std::vector<ControlUnit> controlUnits;
+  bool requiresPrepareChanged = false;
   ProcessSetup setup;
   bool prepared = false;
   int latencySamples = 0;
@@ -1637,6 +2183,24 @@ void RuntimeGraph::SetParameter(int index, double value)
 const GraphDesc& RuntimeGraph::GetDescription() const
 {
   return mImpl->description;
+}
+
+bool RuntimeGraph::ProcessControl(const ProcessContext& context)
+{
+  return mImpl->ProcessControl(context);
+}
+
+bool RuntimeGraph::RequiresPrepareChanged() const
+{
+  return mImpl->requiresPrepareChanged;
+}
+
+bool RuntimeGraph::IsNodeEnabled(int nodeId) const
+{
+  if (nodeId < 0 || nodeId >= static_cast<int>(mImpl->nodeEnabled.size()))
+    return false;
+
+  return mImpl->nodeEnabled[static_cast<std::size_t>(nodeId)];
 }
 
 GraphDesc RuntimeGraph::CaptureState() const

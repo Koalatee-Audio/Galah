@@ -44,30 +44,64 @@ reports `mixer2`/`mixer4` for its configured input count.
 
 | Processor | `TypeId()` | Ports | Parameters | Notes |
 |---|---|---|---|---|
-| `LinearGainProcessor` | `gain` | 1 in, 1 out (mono or stereo at construction) | `gain` - linear amplitude, shown as % | 10 ms smoothing |
+| `LinearGainProcessor` | `gain` | 1 in, 1 out (layout derived: mono or stereo) | `gain` - linear amplitude, shown as % | 10 ms smoothing |
 | `DecibelGainProcessor` | `gain_db` | same | `gain` - dB | 10 ms smoothing |
-| `SvfProcessor` | `svf` | mono 1 in, 1 out | `mode` (stepped: LP, HP, BP, notch, peak, bell, LP shelf, HP shelf), `frequency` (Hz), `q`, `gain` (dB) | one filter stage; a band-pass is an HP -> LP composite |
-| `WaveshaperProcessor` | `waveshaper` | mono 1 in, 1 out | `mode` (stepped: Soft, Hard, Cubic, Fold), `oversample` (stepped: 1x, 2x, 4x; `RequiresPrepare`) | curve as data; reports 16 or 24 samples of latency at 2x/4x |
-| `BiasProcessor` | `bias` | mono 1 in, 1 out | `bias` - DC offset, unbounded | 10 ms smoothing; pair with `dc_block` after a nonlinearity |
-| `DcBlockerProcessor` | `dc_block` | mono 1 in, 1 out | `frequency` (Hz, default 10) | one-pole high-pass |
-| `SampleDelayProcessor` | `delay` | mono 1 in, 1 out | `delay` (samples, stepped, `RequiresPrepare`; max at construction) | reports its delay as latency and as a feedback break |
-| `MillisecondDelayProcessor` | `delay_ms` | mono 1 in, 1 out | `delay` (ms, `RequiresPrepare`; max at construction) | converted at the project sample rate |
-| `EchoProcessor` | `echo` | mono 1 in, 1 out | `time` (ms, max at construction), `feedback` (%), `mix` (%) | musical delay: reports zero latency, crossfades a time change instead of clicking or shifting pitch |
-| `SwitchProcessor` | `switch` | 1 mono in, N mono out | `select` (stepped: A..), `outputs` (2..8, `RequiresPrepare`: N at construction) | gates the input into one output; paired with `router` it is bypass or A/B |
-| `RouterProcessor` | `router` | N mono in, 1 mono out | `select` (stepped: A..), `inputs` (2..8, `RequiresPrepare`: N at construction) | chooses one input; PDC aligns all |
-| `MixerProcessor` | `mixer2`/`mixer4` | N mono in, 1 mono out | `gain0`..`gain<N-1>` - linear amplitude, % | port count fixed at construction |
+| `SvfProcessor` | `svf` | 1 in, 1 out (layout derived) | `mode` (stepped: LP, HP, BP, notch, peak, bell, LP shelf, HP shelf), `frequency` (Hz), `q`, `gain` (dB) | one filter stage; a band-pass is an HP -> LP composite |
+| `WaveshaperProcessor` | `waveshaper` | 1 in, 1 out (layout derived) | `mode` (stepped: Soft, Hard, Cubic, Fold), `oversample` (stepped: 1x, 2x, 4x; `RequiresPrepare`) | curve as data; reports 16 or 24 samples of latency at 2x/4x |
+| `BiasProcessor` | `bias` | 1 in, 1 out (layout derived) | `bias` - DC offset, unbounded | 10 ms smoothing; pair with `dc_block` after a nonlinearity |
+| `DcBlockerProcessor` | `dc_block` | 1 in, 1 out (layout derived) | `frequency` (Hz, default 10) | one-pole high-pass |
+| `NoiseGateProcessor` | `noise_gate` | 1 in, 1 out (layout derived) | `enabled` (boolean), `threshold` (dB, -90..0), `attack` (ms), `close_fade` (ms), `detect_smooth` (ms), `hold` (ms), `hysteresis` (dB) | downward-expander gate; linked detector across channels; zero latency |
+| `CompressorProcessor` | `compressor` | 1 in, 1 out (layout derived) | `amount` (%), `attack` (ms), `release` (ms), `ratio`, `mix` (%) | feed-forward RMS compressor with soft knee and coupled makeup; zero latency |
+| `ReverbProcessor` | `reverb` | 1 in, 1 out (layout derived) | `mode` (stepped: Spring, Hall, Plate, Room, Chamber), `reverb` (%) | 4 damped combs + 2 allpasses adding wet on top of dry; zero latency |
+| `SampleDelayProcessor` | `delay` | 1 in, 1 out (layout derived) | `delay` (samples, stepped, `RequiresPrepare`; max at construction) | reports its delay as latency and as a feedback break |
+| `MillisecondDelayProcessor` | `delay_ms` | 1 in, 1 out (layout derived) | `delay` (ms, `RequiresPrepare`; max at construction) | converted at the project sample rate |
+| `EchoProcessor` | `echo` | 1 in, 1 out (layout derived) | `time` (ms, max at construction), `feedback` (%), `mix` (%) | musical delay: reports zero latency, crossfades a time change instead of clicking or shifting pitch |
+| `SwitchProcessor` | `switch` | 1 in, N out (N = 2..8, layout derived) | `select` (stepped: A..), `outputs` (2..8, `RequiresPrepare`: N at construction) | parameter switch: gates the input into one output, all outputs stay live; paired with `router` it is bypass or A/B |
+| `SwitchProcessor` | `switch_structural` | 1 in, N out (N = 2..8, layout derived) | `select` (stepped: A.., `RequiresPrepare`), `outputs` (2..8, `RequiresPrepare`) | like `switch`, and nodes reachable only from unselected outputs compile to silence with inactive parameters |
+| `RouterProcessor` | `router` | N in, 1 out (N = 2..8, layout derived) | `select` (stepped: A..), `inputs` (2..8, `RequiresPrepare`: N at construction) | chooses one input; PDC aligns all |
+| `MixerProcessor` | `mixer2`/`mixer3`/`mixer4` | N in, 1 out (layout derived) | `gain0`..`gain<N-1>` - linear amplitude, % | port count fixed at construction |
+| `BandSplitterProcessor` | `band_splitter` | 1 in, 3 out (Low, Mid, High; layout derived) | `split_mode` (stepped: 1/2/3 bands), `alignment` (stepped: BW2, LR2, LR4), `low_hz`, `high_hz` (all `RequiresPrepare`) | composite node: internally a compiled `RuntimeGraph` of `svf`/`gain` nodes from `MakeBandSplitterGraph`; zero latency |
 | `DownmixProcessor` | `downmix` | stereo in, mono out | none | averages the channels |
 | `UpmixProcessor` | `upmix` | mono in, stereo out | none | duplicates into both channels |
-| `NamModelProcessor` | `nam_model` | mono 1 in, 1 out | none | opaque node state for the model file; latency from the model |
+| `NamModelProcessor` | `nam_model` | mono 1 in, 1 out | `lite` (stepped: Off/On; `RequiresPrepare`) | opaque node state for the model file; latency from the model |
 | `IrProcessor` | `ir` | mono 1 in, 1 out | none | opaque node state for the IR file; convolution latency |
-| `StereoIrProcessor` | `ir_stereo` | mono in, 2 mono out (L, R) | none | stereo IRs only |
+| `StereoIrProcessor` | `ir_stereo` | mono in, 2 mono out (L, R) | none | stereo IRs only; registered in the lab and standard registries alongside `ir`/`nam_model` when NAM is available |
+| `ValueNode` | `value` | no audio ports | `value` - a number | exposes a host/UI control value (an exposed parameter node in the lab); wire `value` to any parameter |
+| `ScaleOffsetNode` | `scale_offset` | no audio ports | `input`, `scale`, `offset`, `out` (`Output`) | out = offset + scale * input |
+| `MathNode` | `math` | no audio ports | `operation` (Add/Subtract/Multiply/Divide), `a`, `b`, `out` (`Output`) | arithmetic control node |
+| `ClampNode` | `clamp` | no audio ports | `input`, `min`, `max`, `out` (`Output`) | limits a value between two bounds |
+| `TempoSyncNode` | `tempo_sync` | no audio ports | `division` (stepped 1/4..1/32), `out` (`Output`, ms) | turns a note division into ms from `ProcessContext::tempoBpm` |
+| `UnitConversionNode` | `unit_conversion` | no audio ports | `input`, `from`, `to`, `out` (`Output`) | percent/linear/dB/Hz/kHz/samples/ms conversions |
+| `SelectNode` | `select` | no audio ports | `select` (stepped A/B), `a`, `b`, `out` (`Output`) | chooses A or B |
 | `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor |
 
-The band splitter and its post filter are graph builders
-(`MakeBandSplitterGraph`, `MakeBandPostFilterGraph`), not node types: each
-returns a composite graph of `svf` and `gain` nodes. File-backed processors
-interpret their opaque state keys themselves; Galah only stores the key/value
-pairs.
+**Channel layout is derived, not a node parameter.** Each `GraphDesc` external
+input carries a `ChannelLayout` in its `GraphEndpoint` (the lab's "in" node
+toggles Mono/Stereo). `Compile` propagates layouts along wires: layout-flexible
+processors (`IsLayoutFlexible()`, nearly all processors) adopt the widest layout
+reaching their inputs, and a mono wire feeding a stereo flexible node is
+duplicated at input setup. Fixed-layout processors (`downmix`, `upmix`,
+`nam_model`, `ir`, `ir_stereo`) must match their declared layouts exactly;
+mismatches are compile errors. Processors keep independent DSP state per
+channel. `switch_structural` is the only type whose
+`StructuralActiveOutputs()` marks output ports active.
+
+**Structural switches.** `switch_structural` is the only type whose
+`StructuralActiveOutputs()` marks output ports active. `Compile` derives an
+effective per-node enabled mask: starting from the graph's external inputs it
+follows wires except those leaving inactive structural outputs, and disables
+nodes reachable only from an inactive output (never nodes that manual
+`NodeDesc::enabled` alone turned off, and nodes unrelated to structural
+switches keep their manual state). Disabled nodes keep their namespace entries
+with `ParameterInfo::active` false; `RuntimeGraph::IsNodeEnabled(index)` exposes
+the effective mask. Changing `select` carries `RequiresPrepare`, so the host or
+lab rebuilds and hands over a new graph; latency follows the rebuild.
+
+The band splitter is also available as graph builders
+(`MakeBandSplitterGraph`, `MakeBandPostFilterGraph`), which return the
+underlying `svf`/`gain` composite for callers that want to own the topology.
+File-backed processors interpret their opaque state keys themselves; Galah only
+stores the key/value pairs.
 
 Adding a node type: register it in the lab (`src/GalahLab/LabRegistry.cpp`) and
 in the standard registry (`libs/galahhost`), add a row to this table, declare
@@ -108,6 +142,10 @@ Implemented in `galah/Parameter.h` and `RuntimeGraph`:
   `RequiresPrepare` marks a value read in `Prepare()` (a delay length, an
   oversampling factor): changing it must rebuild and re-prepare the graph and
   update the reported latency, not just write the store.
+  `NarrowParameterDesc(desc, count)` gives the counted slice used by editors
+  and control units, and `SnapToDomain(desc, value)` enforces a domain
+  (Boolean snaps to 0/1, Stepped rounds, values clamp to min/max; a non-finite
+  input falls back to the default).
 - `NodeDesc` values are named (`{id, value}`): a missing id takes the declared
   default, while an unknown id, a duplicate, a non-finite value or one outside
   the declared domain is an `InvalidParameter` error from `Compile`.
@@ -139,18 +177,48 @@ Implemented in `galah/GraphState.h`:
   endpoints. `RuntimeGraph::CaptureState()` snapshots the live parameter
   values into it.
 - `SaveGraphState`/`LoadGraphState` encode it as a versioned little-endian
-  binary chunk. Version 3 adds the per-node enabled flag; version 2 stores each
-  node's stable id, named parameter values and opaque state and loads as
-  all-enabled. A newer version is rejected and an older one is migrated, never
-  reinterpreted. Version 1 (positional values, no ids) is rejected: the project
-  is pre-release and has no v1 documents.
+  binary chunk. Version 5 adds external input layouts and plain control wires;
+  version 3 adds the per-node enabled flag; version 2 stores each node's stable
+  id, named parameter values and opaque state and loads as all-enabled. A newer
+  version is rejected and an older one is migrated, never reinterpreted. Version
+  1 (positional values, no ids) is rejected: the project is pre-release and has
+  no v1 documents.
 - A disabled node stays in the document with its parameters and wiring, but
   `Compile` runs it as a port-matched silence: the real processor is never
   executed, so a switched-off branch costs nothing on the audio thread. Its
   parameter declarations stay in the flattened namespace with
   `ParameterInfo::active` false, so paths and indices survive a bypass; the
   values are still validated and saved, and re-enabling the node reuses the
-  same entries.
+  same entries. The same effective mask includes branches disabled by a
+  `switch_structural`'s unselected outputs (see the processor table).
+
+## Control layer
+
+Logic blocks are ordinary graph nodes with no audio ports and a block-rate
+control pass (`Processor::HasControlProcessing()` / `ProcessControl()`).
+`GraphDesc::controlWires` connects a parameter output socket of one node to a
+parameter input socket of another:
+
+- A logic node reads its input parameters and writes its `ParameterFlags::Output`
+  parameters each block.
+- A control wire reads its source parameter and writes it unchanged, snapped
+  to the destination parameter's declared domain (Boolean to 0/1, Stepped
+  rounded, clamped; a sibling `countParameter` narrows the range used by the
+  control unit). One incoming wire per destination parameter. Range mapping is
+  an explicit `scale_offset` or `math` node, so a wire never hides a transform.
+- `Compile` validates the wires, rejects cycles and evaluates the control layer
+  in dependency order before the audio nodes each block
+  (`RuntimeGraph::ProcessControl`, called from `RuntimeGraph::Process`). It is
+  allocation free and safe on the audio thread.
+- Disabling a logic node (or its source node) makes its units inactive: its
+  writes and outgoing wires are skipped, so its effect is bypassed.
+- `RuntimeGraph::RequiresPrepareChanged()` reports when a control write changed
+  a `RequiresPrepare` parameter, so `galahhost` / the lab can rebuild the graph
+  off the audio thread.
+- In the lab canvas audio wires attach to ports on a node's top (inputs) and
+  bottom (outputs) edges; control sockets sit on the left and right edges of
+  each parameter row. Parameter fields show live values from the running graph
+  (written parameters are read-only).
 - `SaveGraphJson`/`LoadGraphJson` carry the same model as versioned JSON
   (nlohmann/json, MIT) for the graph editor and hand edits. The binary chunk
   remains the product state format.

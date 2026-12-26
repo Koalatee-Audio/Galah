@@ -157,6 +157,7 @@ bool ReadElements(const nlohmann::json& entry, UiElement& element, std::string& 
   if (!ReadString(entry, "parameter", element.parameter, false, error, context) ||
       !ReadString(entry, "parameterRight", element.parameterRight, false, error, context) ||
       !ReadString(entry, "asset", element.asset, false, error, context) ||
+      !ReadString(entry, "action", element.action, false, error, context) ||
       !ReadString(entry, "text", element.text, false, error, context))
     return false;
 
@@ -273,6 +274,7 @@ const char* const* StyleList(UiElementType type, int& count)
   static const char* const kLabel[] = {"Body", "Display", "Caption"};
   static const char* const kPanel[] = {"Filled", "Recessed"};
   static const char* const kImage[] = {"Fit", "Stretch", "Fill", "Tile"};
+  static const char* const kLed[] = {"On When High", "On When Low"};
 
   switch (type)
   {
@@ -285,6 +287,9 @@ const char* const* StyleList(UiElementType type, int& count)
     case UiElementType::Image:
       count = 4;
       return kImage;
+    case UiElementType::Led:
+      count = 2;
+      return kLed;
     default:
       count = 1;
       return kDefault;
@@ -392,6 +397,9 @@ std::string SaveUiJson(const UiSpec& spec)
     if (!element.asset.empty())
       entry["asset"] = element.asset;
 
+    if (!element.action.empty())
+      entry["action"] = element.action;
+
     elements.push_back(std::move(entry));
   }
 
@@ -472,9 +480,6 @@ bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
   for (const galah::ExposedParameter& parameter : product.parameters)
     bindable.insert(parameter.id);
 
-  for (const galah::Macro& macro : product.macros)
-    bindable.insert(macro.id);
-
   int index = 0;
 
   for (const UiElement& element : spec.elements)
@@ -492,10 +497,13 @@ bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
     if (!element.parameter.empty() && bindable.find(element.parameter) == bindable.end())
       add(context + ": parameter \"" + element.parameter +
           "\" is not an exposed parameter or macro");
+    else if (element.parameter.empty() && element.type == UiElementType::Button &&
+             element.action.empty())
+      add(context + ": no parameter or action bound");
     else if (element.parameter.empty() &&
              (element.type == UiElementType::Knob || element.type == UiElementType::Slider ||
-              element.type == UiElementType::Button || element.type == UiElementType::Toggle ||
-              element.type == UiElementType::Meter))
+              element.type == UiElementType::Toggle || element.type == UiElementType::Meter ||
+              element.type == UiElementType::Footswitch || element.type == UiElementType::Led))
       add(context + ": no parameter bound");
 
     if (!element.parameterRight.empty() &&

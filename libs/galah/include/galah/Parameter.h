@@ -1,8 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <limits>
 #include <memory>
 #include <string>
@@ -40,6 +43,11 @@ inline constexpr ParameterFlags operator&(ParameterFlags left, ParameterFlags ri
   return static_cast<ParameterFlags>(static_cast<unsigned>(left) & static_cast<unsigned>(right));
 }
 
+inline constexpr ParameterFlags operator~(ParameterFlags value)
+{
+  return static_cast<ParameterFlags>(~static_cast<unsigned>(value));
+}
+
 inline constexpr bool HasFlag(ParameterFlags value, ParameterFlags flag)
 {
   return (value & flag) != ParameterFlags::None;
@@ -72,6 +80,84 @@ struct ParameterDesc
   /** One-line plain-language explanation for info panels; may be empty. */
   std::string description;
 };
+
+/**
+ * Narrow a stepped parameter that follows a sibling count (a switch's `select`
+ * follows its `outputs`) to the valid part of its declared range. The count is
+ * clamped to the labelled values; parameters without a count or labels are
+ * returned unchanged.
+ */
+inline ParameterDesc NarrowParameterDesc(const ParameterDesc& desc, int count)
+{
+  if (desc.countParameter.empty() || desc.valueLabels.empty())
+    return desc;
+
+  ParameterDesc narrowed = desc;
+  const int validLabels = std::clamp(count, 1, static_cast<int>(desc.valueLabels.size()));
+  narrowed.valueLabels.resize(static_cast<std::size_t>(validLabels));
+
+  if (std::isfinite(desc.minValue))
+  {
+    const double last = desc.minValue + static_cast<double>(validLabels - 1);
+
+    if (!std::isfinite(narrowed.maxValue) || last < narrowed.maxValue)
+      narrowed.maxValue = last;
+  }
+
+  return narrowed;
+}
+
+/**
+ * Formats a numeric parameter value the same way in canvas fields, the
+ * preview and host readouts: the stored value first, then the scaled value
+ * with its unit when a display scale applies ("0.5 (50%)"), or the value with
+ * its unit when it does not ("440 Hz"). A unit without a scale stays plain.
+ */
+inline std::string FormatParameterValue(double value, const std::string& unit,
+                                        double displayScale)
+{
+  char text[96] = {};
+
+  if (std::isfinite(displayScale) && displayScale > 0.0 && displayScale != 1.0)
+  {
+    std::snprintf(text, sizeof(text), "%.6g (%.6g%s)", value, value * displayScale,
+                  unit.c_str());
+  }
+  else if (!unit.empty())
+  {
+    std::snprintf(text, sizeof(text), "%.6g %s", value, unit.c_str());
+  }
+  else
+  {
+    std::snprintf(text, sizeof(text), "%.6g", value);
+  }
+
+  return text;
+}
+
+/**
+ * Constrain a value to a parameter's declared domain: Boolean snaps to 0/1,
+ * Stepped rounds, and every value clamps to min/max. Non-finite input falls
+ * back to the default (or 0 when that is non-finite too).
+ */
+inline double SnapToDomain(const ParameterDesc& desc, double value)
+{
+  if (!std::isfinite(value))
+    value = desc.defaultValue;
+
+  if (!std::isfinite(value))
+    value = 0.0;
+
+  if (HasFlag(desc.flags, ParameterFlags::Boolean))
+    value = value >= 0.5 ? 1.0 : 0.0;
+  else if (HasFlag(desc.flags, ParameterFlags::Stepped))
+    value = std::round(value);
+
+  if (!(desc.minValue <= desc.maxValue))
+    return value;
+
+  return std::clamp(value, desc.minValue, desc.maxValue);
+}
 
 /** One parameter in a graph's flattened namespace. */
 struct ParameterInfo
