@@ -90,6 +90,37 @@ std::filesystem::path FindResourceFile(const std::filesystem::path& documentPath
 
   return {};
 }
+
+/** A graph parameter the processor writes (a meter level) is display-only:
+ *  the host must not automate it, so it occupies no host/preview slot. */
+bool IsOutputOnly(const galah::ExposedParameter& parameter)
+{
+  return galah::HasFlag(parameter.flags, galah::ParameterFlags::Output);
+}
+
+/** The exposed parameter occupying a host/preview slot (document order with
+ *  output-only entries skipped), or null past the registered entries. */
+const galah::ExposedParameter* HostExposedAt(
+  const std::vector<galah::ExposedParameter>& parameters, int hostIndex)
+{
+  if (hostIndex < 0)
+    return nullptr;
+
+  int registered = 0;
+
+  for (const galah::ExposedParameter& parameter : parameters)
+  {
+    if (IsOutputOnly(parameter))
+      continue;
+
+    if (registered == hostIndex)
+      return &parameter;
+
+    ++registered;
+  }
+
+  return nullptr;
+}
 } // namespace
 
 GalahLab::GalahLab(const InstanceInfo& info)
@@ -822,15 +853,13 @@ void GalahLab::OnParamChange(int paramIdx)
     if (mActiveGraph == nullptr)
       return;
 
-    const int index = paramIdx - kPreviewParameter;
-    const std::vector<galah::ExposedParameter>& parameters =
-      mDocument.Product().parameters;
+    const galah::ExposedParameter* parameter = HostExposedAt(
+      mDocument.Product().parameters, paramIdx - kPreviewParameter);
 
-    if (index >= static_cast<int>(parameters.size()))
+    if (parameter == nullptr)
       return;
 
-    const galah::ExposedParameter& parameter = parameters[static_cast<std::size_t>(index)];
-    const int store = galah::FindParameterIndex(*mActiveGraph, parameter.path);
+    const int store = galah::FindParameterIndex(*mActiveGraph, parameter->path);
 
     if (store < 0)
       return;
@@ -1498,15 +1527,16 @@ double SnapExposedParameter(const galah::ExposedParameter& parameter, double val
   return galah::SnapToDomain(desc, value);
 }
 
-/** Host-style readout for a scaled continuous exposed parameter: the raw
- *  stored value first, then the scaled value and unit ("0.5 (50%)"). */
+/** Shared continuous-parameter readout: the stored value first, then the
+ *  scaled value and unit when a scale applies ("0.5 (50%)"), or the value and
+ *  its unit ("18 dB", "0.2"). The unit is part of the text, so the caller
+ *  leaves the host parameter label empty to avoid duplicating it. */
 IParam::DisplayFunc ExposedDisplayFunc(const galah::ExposedParameter& parameter)
 {
-  if (!std::isfinite(parameter.displayScale) || parameter.displayScale <= 0.0 ||
-      parameter.displayScale == 1.0)
-    return nullptr;
-
-  const double scale = parameter.displayScale;
+  const double scale =
+    std::isfinite(parameter.displayScale) && parameter.displayScale > 0.0
+      ? parameter.displayScale
+      : 1.0;
   const std::string unit = parameter.unit;
   return [scale, unit](double value, WDL_String& display)
   {
@@ -2709,8 +2739,10 @@ void GalahLab::ConfigurePreviewParameters()
   for (int index = 0; index < kPreviewParameterCount; ++index)
   {
     IParam* param = GetParam(kPreviewParameter + index);
+    const galah::ExposedParameter* parameter =
+      HostExposedAt(exposed, index);
 
-    if (index >= static_cast<int>(exposed.size()))
+    if (parameter == nullptr)
     {
       IParam definition;
       definition.InitDouble("Preview", 0.0, 0.0, 1.0, 0.001, "");
@@ -2718,15 +2750,14 @@ void GalahLab::ConfigurePreviewParameters()
       continue;
     }
 
-    const galah::ExposedParameter& parameter = exposed[static_cast<std::size_t>(index)];
     const galah::HostParameterDomain domain =
-      galah::HostParameterDomainOf(parameter);
+      galah::HostParameterDomainOf(*parameter);
     IParam definition;
 
     if (domain.kind == galah::HostParameterDomain::Kind::Toggle)
     {
-      definition.InitBool(parameter.name.c_str(), domain.defaultValue >= 0.5,
-                          parameter.unit.c_str(), 0, parameter.group.c_str(),
+      definition.InitBool(parameter->name.c_str(), domain.defaultValue >= 0.5,
+                          parameter->unit.c_str(), 0, parameter->group.c_str(),
                           domain.valueLabels[0].c_str(), domain.valueLabels[1].c_str());
     }
     else if (domain.kind == galah::HostParameterDomain::Kind::Choice)
@@ -2737,11 +2768,11 @@ void GalahLab::ConfigurePreviewParameters()
       const int count = static_cast<int>(domain.valueLabels.size());
 
       if (minValue == 0)
-        definition.InitEnum(parameter.name.c_str(), defaultValue, count,
-                            parameter.unit.c_str(), 0, parameter.group.c_str());
+        definition.InitEnum(parameter->name.c_str(), defaultValue, count,
+                            parameter->unit.c_str(), 0, parameter->group.c_str());
       else
-        definition.InitInt(parameter.name.c_str(), defaultValue, minValue, maxValue,
-                           parameter.unit.c_str(), 0, parameter.group.c_str());
+        definition.InitInt(parameter->name.c_str(), defaultValue, minValue, maxValue,
+                           parameter->unit.c_str(), 0, parameter->group.c_str());
 
       for (int item = 0; item < count; ++item)
         definition.SetDisplayText(
@@ -2750,14 +2781,13 @@ void GalahLab::ConfigurePreviewParameters()
     else
     {
       const double skew =
-        std::isfinite(parameter.skew) && parameter.skew > 0.0 ? parameter.skew : 1.0;
-      const IParam::DisplayFunc display = ExposedDisplayFunc(parameter);
+        std::isfinite(parameter->skew) && parameter->skew > 0.0 ? parameter->skew : 1.0;
+      const IParam::DisplayFunc display = ExposedDisplayFunc(*parameter);
       const double step =
         std::max((domain.maxValue - domain.minValue) / 1000.0, 1e-6);
-      definition.InitDouble(parameter.name.c_str(), domain.defaultValue, domain.minValue,
-                            domain.maxValue, step, display ? "" : parameter.unit.c_str(), 0,
-                            parameter.group.c_str(), IParam::ShapePowCurve(skew),
-                            IParam::kUnitCustom, display);
+      definition.InitDouble(parameter->name.c_str(), domain.defaultValue, domain.minValue,
+                            domain.maxValue, step, "", 0, parameter->group.c_str(),
+                            IParam::ShapePowCurve(skew), IParam::kUnitCustom, display);
     }
 
     // Start from the live graph value, not the document default.
@@ -2765,7 +2795,7 @@ void GalahLab::ConfigurePreviewParameters()
 
     if (mActiveGraph != nullptr)
     {
-      const int store = galah::FindParameterIndex(*mActiveGraph, parameter.path);
+      const int store = galah::FindParameterIndex(*mActiveGraph, parameter->path);
 
       if (store >= 0)
         value = mActiveGraph->GetParameter(store);
@@ -3076,13 +3106,20 @@ void GalahLab::AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const I
   {
     const std::vector<galah::ExposedParameter>& parameters =
       mDocument.Product().parameters;
+    int hostIndex = 0;
 
-    for (int index = 0;
-         index < static_cast<int>(parameters.size()) && index < kPreviewParameterCount;
-         ++index)
+    for (const galah::ExposedParameter& parameter : parameters)
     {
-      if (parameters[static_cast<std::size_t>(index)].id == id)
-        return kPreviewParameter + index;
+      if (IsOutputOnly(parameter))
+        continue;
+
+      if (hostIndex >= kPreviewParameterCount)
+        break;
+
+      if (parameter.id == id)
+        return kPreviewParameter + hostIndex;
+
+      ++hostIndex;
     }
 
     return -1;
@@ -3400,6 +3437,7 @@ void GalahLab::ExposeParameter(const std::string& path)
     // another value node would only add a pointless anonymous chain.
     const bool isValueSource =
       owner != nullptr && owner->typeId == "value" && info.desc.id == "value";
+    const bool isOutput = galah::HasFlag(info.desc.flags, galah::ParameterFlags::Output);
     const std::uint64_t ownerId = owner != nullptr ? owner->id : 0;
 
     // Start from the node's current value, so the exposed default and its
@@ -3425,6 +3463,11 @@ void GalahLab::ExposeParameter(const std::string& path)
       if (store >= 0)
         current = mActiveGraph->GetParameter(store);
     }
+
+    // An output parameter carries the processor's instantaneous reading (a
+    // fading meter peak); its default stays the declared neutral value.
+    if (isOutput)
+      current = info.desc.defaultValue;
 
     galah::ParameterDesc domain = resolveDomain(info);
 
@@ -3506,8 +3549,9 @@ void GalahLab::ExposeParameter(const std::string& path)
     parameter.unit = std::move(unit);
     parameter.displayScale = displayScale;
     parameter.flags =
-      domain.flags &
-      (galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean);
+      (domain.flags &
+       (galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean)) |
+      (isOutput ? galah::ParameterFlags::Output : galah::ParameterFlags::None);
     parameter.valueLabels =
       (galah::HasFlag(parameter.flags, galah::ParameterFlags::Stepped) ||
        galah::HasFlag(parameter.flags, galah::ParameterFlags::Boolean))
@@ -3545,8 +3589,6 @@ void GalahLab::ExposeParameter(const std::string& path)
 
     parameter.id = id;
     PushUndo();
-
-    const bool isOutput = galah::HasFlag(info.desc.flags, galah::ParameterFlags::Output);
 
     if (isOutput)
     {

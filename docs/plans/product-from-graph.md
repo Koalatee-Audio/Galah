@@ -1175,6 +1175,45 @@ product proves it needs the CPU or the topology difference.
         Scale `100`. Not verified interactively: a DAW host's automation
         readout for a scaled/skewed parameter (host code mirrors the preview
         path and compiles; Bin Chicken exposes only unscaled dB/Hz values).
+    - **2026-12-26 (Roam follow-up: shared readout and output exposure,
+      branch G11-P8):** driving the committed build found two more metadata
+      mismatches of the same family.
+      - **Unscaled continuous readouts disagreed across views.** The
+        Parameters-tab/formatter showed `18 dB`, but GalahLab's preview used
+        IParam's range-derived precision (`18.000 dB`, `0.200`, `120.00 Hz`)
+        and the host used step-derived precision (`18.00 dB`, `0.20`,
+        `120.00 Hz`). Continuous host and preview parameters now always use
+        the shared `galah::FormatParameterValue` display function, not only
+        when `displayScale != 1`, so canvas fields, preview controls and host
+        readouts agree (`18 dB`, `0.2`, `120 Hz`, `0.5 (50%)`). The unit is
+        part of the formatted text, so the host/preview parameter label stays
+        empty and is not duplicated.
+      - **Output-only exposed parameters lost their `Output` flag.** Exposing
+        a meter or logic output in the Parameters tab bound its path directly
+        but stripped `ParameterFlags::Output` from the exposed entry (saved
+        JSON had `flags: []`), so host registration treated it as an
+        automatable input. `ExposeParameter` now preserves `Output`, keeps
+        the declared neutral default instead of the live meter reading, and
+        the GalahLab preview skips output-only entries when assigning
+        host-style preview slots, matching `galahhost`'s host-index order.
+        Meter elements still read exposed outputs by store index.
+      - **Verified:** full `release` build; `ctest --preset release`;
+        `galah_tests` 4050 checks, 0 failures; `clap_state_check` on
+        `BinChicken.clap`; VST3 validator on `BinChicken.vst3` 47/47. Roam
+        checks with real input: Bin Chicken's GalahLab preview now shows
+        `18 dB`, `0.2`, `120 Hz`, `6000 Hz`, `4 dB`, `-20 dB`, `0.5`, `0.25`;
+        dragging DRIVE moved it to `48 dB` and the graph canvas value node
+        and driven `gain_db.gain` both showed `48 dB`; the Bin Chicken
+        standalone app (galahhost ProductParameters path) showed the same
+        formatted values and dragging DRIVE updated it to `48 dB` live. On
+        `.agent/temp/G11-P8/meter-order-demo.galahlab.json`, exposing
+        `meter.levelL` then `gain.gain` saved `levelL` with `flags:
+        ["output"]` and default `0`, ordered before `gain`; the preview knob
+        displayed `0.5 (50%)`, dragged to `9.67345 (967.345%)`, and the meter
+        element rendered; reloading the saved document reported `product ok`.
+        Not verified: a native DAW host's parameter display for output-only or
+        scaled/skewed entries (standalone uses the same galahhost registration
+        path; DAW hosts were not driven).
 
 ## Open questions
 

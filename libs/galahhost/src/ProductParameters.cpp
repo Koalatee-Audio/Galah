@@ -15,17 +15,16 @@ bool IsOutputOnly(const ExposedParameter& parameter)
   return HasFlag(parameter.flags, ParameterFlags::Output);
 }
 
-/** A scaled continuous parameter keeps its stored graph value while the host
- *  readout shows the raw value first and its scaled form in parentheses, the
- *  same way canvas fields do ("0.5 (50%)"). The unit is part of that text, so
- *  the caller leaves the host label empty to avoid duplicating it. */
+/** Continuous parameters use the shared readout: the stored value first, then
+ *  the scaled value and unit when a scale applies ("0.5 (50%)"), or the value
+ *  and its unit ("18 dB", "0.2"). The unit is part of that text, so the caller
+ *  leaves the host label empty to avoid duplicating it. */
 ::iplug::IParam::DisplayFunc ParameterDisplayFunc(const ExposedParameter& parameter)
 {
-  if (!std::isfinite(parameter.displayScale) || parameter.displayScale <= 0.0 ||
-      parameter.displayScale == 1.0)
-    return nullptr;
-
-  const double scale = parameter.displayScale;
+  const double scale =
+    std::isfinite(parameter.displayScale) && parameter.displayScale > 0.0
+      ? parameter.displayScale
+      : 1.0;
   const std::string unit = parameter.unit;
   return [scale, unit](double value, WDL_String& display)
   {
@@ -78,9 +77,7 @@ void InitializeHostParameter(::iplug::IParam& hostParameter,
 
   const ::iplug::IParam::DisplayFunc display = ParameterDisplayFunc(parameter);
   hostParameter.InitDouble(parameter.name.c_str(), domain.defaultValue, domain.minValue,
-                           domain.maxValue, 0.01,
-                           display ? "" : parameter.unit.c_str(), 0,
-                           parameter.group.c_str(),
+                           domain.maxValue, 0.01, "", 0, parameter.group.c_str(),
                            ::iplug::IParam::ShapePowCurve(ValidSkew(parameter)),
                            ::iplug::IParam::kUnitCustom, display);
 }
