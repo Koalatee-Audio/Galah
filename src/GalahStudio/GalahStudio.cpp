@@ -27,6 +27,7 @@
 #include "galahiplug/FileDialogPath.h"
 #include "galahiplug/MenuFieldControl.h"
 #include "galahiplug/ProductChrome.h"
+#include "galahiplug/TextHelpers.h"
 #include "galahiplug/ThemeModal.h"
 #include "galahiplug/UiElementFactory.h"
 #include "galahiplug/WindowChrome.h"
@@ -91,6 +92,79 @@ bool CollectSubgraphLabs(const std::filesystem::path& root, const std::string& c
       return false;
   }
 
+  return true;
+}
+
+/**
+ * Loads one main lab file into a fresh studio project: the graph, every
+ * referenced lab file (relative to the lab), and the resources/ folder next
+ * to the lab. Product metadata and the UI spec stay blank.
+ */
+bool ImportLabProject(const std::filesystem::path& file,
+                      galah::iplug::StudioProject& project, std::string& error)
+{
+  project = {};
+  std::ifstream input(file, std::ios::binary);
+
+  if (!input)
+  {
+    error = "cannot read " + file.string();
+    return false;
+  }
+
+  const std::string json{std::istreambuf_iterator<char>(input),
+                         std::istreambuf_iterator<char>()};
+  galah::iplug::GraphDocument graph;
+
+  if (!graph.LoadGraphDocumentJson(json, error))
+    return false;
+
+  galah::iplug::StudioProject loaded;
+  loaded.Graph() = std::move(graph);
+
+  std::vector<std::string> stack;
+  stack.push_back(file.filename().generic_string());
+
+  if (!CollectSubgraphLabs(file.parent_path(), file.filename().generic_string(),
+                           loaded.Graph().Description(), loaded.Labs(), stack, error))
+    return false;
+
+  // Bring the resources folder next to the lab file into the archive project.
+  std::error_code filesystemError;
+  const std::filesystem::path resources = file.parent_path() / "resources";
+
+  if (std::filesystem::is_directory(resources, filesystemError))
+  {
+    for (const std::filesystem::directory_entry& entry :
+         std::filesystem::recursive_directory_iterator(resources, filesystemError))
+    {
+      if (filesystemError)
+        break;
+
+      if (!entry.is_regular_file(filesystemError))
+        continue;
+
+      std::string extension = entry.path().extension().string();
+
+      for (char& character : extension)
+        character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+
+      if (extension != ".ttf" && extension != ".otf" && extension != ".png" &&
+          extension != ".jpg" && extension != ".jpeg")
+        continue;
+
+      std::ifstream asset(entry.path(), std::ios::binary);
+      const std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(asset),
+                                             std::istreambuf_iterator<char>()};
+      const std::filesystem::path relative =
+        std::filesystem::relative(entry.path(), resources, filesystemError);
+
+      if (!filesystemError)
+        loaded.Resources()[relative.generic_string()] = bytes;
+    }
+  }
+
+  project = std::move(loaded);
   return true;
 }
 
@@ -789,6 +863,450 @@ private:
   TextEntryControl* mHEntry = nullptr;
   ActionButtonControl* mConfirmButton = nullptr;
 };
+
+/** File card used by the New Project dialog: shows the chosen lab file and
+ *  asks the host to open the picker when clicked. */
+class LabFilePickerControl final : public IControl
+{
+public:
+  LabFilePickerControl(const IRECT& bounds, const Theme& theme)
+  : IControl(bounds)
+  , mTheme(theme)
+  {
+  }
+
+  void SetFile(const std::filesystem::path& file)
+  {
+    mFile = file;
+    SetDirty(false);
+  }
+
+  std::function<void()> OnClick;
+
+  void Draw(IGraphics& g) override
+  {
+    const bool hasFile = !mFile.empty();
+    g.FillRoundRect(mTheme.background, mRECT, 4.f);
+    g.DrawRoundRect(mMouseIsOver ? mTheme.accent : mTheme.panelBorder, mRECT, 4.f, nullptr,
+                    mMouseIsOver ? 2.f : 1.f);
+
+    const IRECT icon(mRECT.L + 8.f, mRECT.T, mRECT.L + 44.f, mRECT.B);
+    g.DrawText(IText(mTheme.textLarge, EAlign::Center,
+                     hasFile ? mTheme.accent : mTheme.dimText)
+                 .WithFont(kRemixIconFont),
+               kIconRiFolderOpenLine, icon);
+
+    const IRECT text(mRECT.L + 50.f, mRECT.T + 8.f, mRECT.R - 12.f, mRECT.B - 8.f);
+
+    if (!hasFile)
+    {
+      g.DrawText(IText(mTheme.textNormal, EAlign::Near, mTheme.dimText)
+                   .WithFont(mTheme.fontBody),
+                 "Choose a .galahlab.json graph file...", text);
+      return;
+    }
+
+    const IText nameStyle =
+      IText(mTheme.textNormal, EAlign::Near, mTheme.text).WithFont(mTheme.fontBody);
+    const IText pathStyle =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+    const IRECT nameRect(text.L, text.T, text.R, text.T + 20.f);
+    const IRECT pathRect(text.L, text.T + 22.f, text.R, text.B);
+    const std::string name = mFile.filename().string();
+    const std::string folder = mFile.parent_path().string();
+    g.DrawText(nameStyle, FitText(g, name.c_str(), nameStyle, nameRect.W()).Get(), nameRect);
+    g.DrawText(pathStyle, FitText(g, folder.c_str(), pathStyle, pathRect.W()).Get(), pathRect);
+  }
+
+  void OnMouseDown(float x, float y, const IMouseMod& mod) override
+  {
+    if (!mod.L || !mRECT.Contains(x, y))
+      return;
+
+    if (OnClick)
+      OnClick();
+  }
+
+  void OnMouseOver(float x, float y, const IMouseMod& mod) override
+  {
+    IControl::OnMouseOver(x, y, mod);
+    SetDirty(false);
+  }
+
+  void OnMouseOut() override
+  {
+    IControl::OnMouseOut();
+    SetDirty(false);
+  }
+
+private:
+  const Theme& mTheme;
+  std::filesystem::path mFile;
+};
+
+/**
+ * Initializes a studio project from a GalahLab graph: the user picks the main
+ * `.galahlab.json` file, its referenced lab files and adjacent resources/
+ * folder are imported, and the product metadata is seeded before CREATE.
+ */
+class NewProjectModal final : public ModalPopupControl
+{
+public:
+  using CreateFunc =
+    std::function<void(galah::iplug::StudioProject, const std::filesystem::path&)>;
+
+  NewProjectModal(const IRECT& bounds, const IRECT& panelBounds, const Theme& theme)
+  : ModalPopupControl(bounds, panelBounds, theme)
+  , mTheme(theme)
+  {
+    SetIgnoreMouse(false);
+    SetEscapeAction([this]() { Hide(true); });
+    SetDefaultAction([this]()
+    {
+      if (mValid)
+        Confirm();
+    });
+    SetAttachFunc([this](IContainerBase*, const IRECT&)
+    {
+      mPicker = new LabFilePickerControl(PickerBounds(), mTheme);
+      mPicker->OnClick = [this]() { Browse(); };
+      AddChildControl(mPicker);
+
+      mNameEntry = new TextEntryControl(FieldBounds(0), "", mTheme);
+      mNameEntry->OnChange = [this](const char* text)
+      {
+        mDraft.Product().name = text != nullptr ? text : "";
+        SyncValidity();
+      };
+      AddChildControl(mNameEntry);
+
+      mMfrEntry = new TextEntryControl(FieldBounds(1), "", mTheme);
+      mMfrEntry->OnChange = [this](const char* text)
+      {
+        mDraft.Product().manufacturer = text != nullptr ? text : "";
+        SyncValidity();
+      };
+      AddChildControl(mMfrEntry);
+
+      mIdEntry = new TextEntryControl(FieldBounds(2), "", mTheme);
+      mIdEntry->OnChange = [this](const char* text)
+      {
+        mDraft.Product().uniqueId =
+          std::string(text != nullptr ? text : "").substr(0, 4);
+        SyncValidity();
+      };
+      AddChildControl(mIdEntry);
+
+      const IRECT buttonRow = ButtonRowBounds();
+      constexpr float kButtonWidth = 112.f;
+      const IRECT confirmBounds(buttonRow.R - 2.f * kButtonWidth - 8.f, buttonRow.T,
+                                buttonRow.R - kButtonWidth - 8.f, buttonRow.B);
+      const IRECT cancelBounds(buttonRow.R - kButtonWidth, buttonRow.T, buttonRow.R,
+                               buttonRow.B);
+      mConfirmButton = new ActionButtonControl(
+        confirmBounds, [this](IControl*) { Confirm(); }, "CREATE", mTheme, mTheme.accent,
+        IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody));
+      AddChildControl(mConfirmButton);
+      AddChildControl(new ActionButtonControl(
+        cancelBounds, [this](IControl*) { Hide(true); }, "CANCEL", mTheme, mTheme.panel,
+        IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody)));
+    });
+  }
+
+  void Show(CreateFunc onConfirm, const std::string& initialLab = {})
+  {
+    mOnConfirm = onConfirm;
+    mFile.clear();
+    mImportOk = false;
+    mValid = false;
+    mError.clear();
+    mDraft = {};
+    mDraft.Product().name = "Product";
+    mDraft.Product().manufacturer = "Koalatee Audio";
+    mDraft.Product().uniqueId = "Prdt";
+
+    if (mPicker != nullptr)
+      mPicker->SetFile({});
+
+    SyncFields();
+    SetFieldsEnabled(false);
+
+    if (!initialLab.empty())
+      LoadLab(std::filesystem::path(initialLab));
+
+    SyncValidity();
+    SetDirty(false);
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    DrawChrome(g);
+    const IText titleText =
+      IText(mTheme.textLarge, EAlign::Center, mTheme.text).WithFont(mTheme.fontDisplay);
+    const IText bodyText =
+      IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody);
+    const IText sectionText =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+    const IText labelText =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+    g.DrawText(titleText, "NEW PROJECT",
+               IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 16.f, mPanelBounds.R - 20.f,
+                     mPanelBounds.T + 44.f));
+    g.DrawText(bodyText,
+               "Start a product from a GalahLab graph; its referenced labs and resources are included.",
+               IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 44.f, mPanelBounds.R - 20.f,
+                     mPanelBounds.T + 60.f));
+
+    const IRECT inner = InnerBounds();
+    g.DrawText(sectionText, "LAB FILE",
+               IRECT(inner.L + 4.f, mPanelBounds.T + 78.f, inner.R, mPanelBounds.T + 94.f));
+    g.DrawText(sectionText, "PRODUCT",
+               IRECT(inner.L + 4.f, mPanelBounds.T + 262.f, inner.R, mPanelBounds.T + 278.f));
+
+    static const char* const kFieldLabels[] = {"Name", "Manufacturer", "ID"};
+
+    for (int row = 0; row < 3; ++row)
+    {
+      const IRECT bounds = FieldBounds(row);
+      g.DrawText(labelText, kFieldLabels[row],
+                 IRECT(inner.L, bounds.T, bounds.L - 10.f, bounds.B));
+    }
+
+    const IText summaryStyle =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.text).WithFont(mTheme.fontBody);
+    const IText detailStyle =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+    const float summaryTop = mPanelBounds.T + 168.f;
+
+    if (mFile.empty())
+    {
+      g.DrawText(summaryStyle, "No lab file selected.",
+                 IRECT(inner.L, summaryTop, inner.R, summaryTop + 20.f));
+      g.DrawText(detailStyle,
+                 "Pick a .galahlab.json graph; referenced lab files and the adjacent resources/ folder are imported automatically.",
+                 IRECT(inner.L, summaryTop + 22.f, inner.R, summaryTop + 42.f));
+    }
+    else if (!mImportOk)
+    {
+      const std::string failed = "Could not import " + mFile.filename().string() + ".";
+      g.DrawText(summaryStyle, failed.c_str(),
+                 IRECT(inner.L, summaryTop, inner.R, summaryTop + 20.f));
+    }
+    else
+    {
+      const galah::GraphDesc& graph = mDraft.Graph().Description();
+      const std::size_t exposed = mDraft.Graph().ExposedParameters().size();
+      const std::string summary = std::to_string(graph.nodes.size()) + " nodes, " +
+                                  std::to_string(exposed) + " exposed parameters";
+      g.DrawText(summaryStyle, FitText(g, summary.c_str(), summaryStyle, inner.W()).Get(),
+                 IRECT(inner.L, summaryTop, inner.R, summaryTop + 20.f));
+
+      std::string labsText = "Referenced labs: none";
+
+      if (!mDraft.Labs().empty())
+      {
+        labsText = "Referenced labs (" + std::to_string(mDraft.Labs().size()) + "): ";
+
+        for (const auto& [path, bytes] : mDraft.Labs())
+        {
+          (void)bytes;
+
+          if (labsText.back() != ':' && labsText.back() != ' ')
+            labsText += ", ";
+
+          labsText += path;
+        }
+      }
+
+      g.DrawText(detailStyle, FitText(g, labsText.c_str(), detailStyle, inner.W()).Get(),
+                 IRECT(inner.L, summaryTop + 22.f, inner.R, summaryTop + 42.f));
+
+      const std::string resourcesText =
+        mDraft.Resources().empty()
+          ? std::string("Resources: none")
+          : "Resources (" + std::to_string(mDraft.Resources().size()) +
+              " files): imported from resources/";
+      g.DrawText(detailStyle, FitText(g, resourcesText.c_str(), detailStyle, inner.W()).Get(),
+                 IRECT(inner.L, summaryTop + 44.f, inner.R, summaryTop + 64.f));
+    }
+
+    if (!mError.empty())
+    {
+      const IText errorStyle =
+        IText(mTheme.textSmall, EAlign::Near, mTheme.danger).WithFont(mTheme.fontBody);
+      g.DrawText(errorStyle, FitText(g, mError.c_str(), errorStyle, inner.W()).Get(),
+                 IRECT(inner.L, summaryTop + 68.f, inner.R, summaryTop + 88.f));
+    }
+  }
+
+private:
+  IRECT InnerBounds() const
+  {
+    return IRECT(mPanelBounds.L + 28.f, mPanelBounds.T, mPanelBounds.R - 28.f,
+                 mPanelBounds.B);
+  }
+
+  IRECT PickerBounds() const
+  {
+    const IRECT inner = InnerBounds();
+    return IRECT(inner.L, mPanelBounds.T + 98.f, inner.R, mPanelBounds.T + 158.f);
+  }
+
+  IRECT FieldBounds(int row) const
+  {
+    const IRECT inner = InnerBounds();
+    const float top = mPanelBounds.T + 284.f + 30.f * static_cast<float>(row);
+    return IRECT(inner.L + 108.f, top, inner.R, top + 26.f);
+  }
+
+  IRECT ButtonRowBounds() const
+  {
+    return IRECT(mPanelBounds.L + 28.f, mPanelBounds.B - 42.f, mPanelBounds.R - 28.f,
+                 mPanelBounds.B - 12.f);
+  }
+
+  void SetFieldsEnabled(bool enabled)
+  {
+    for (TextEntryControl* entry : {mNameEntry, mMfrEntry, mIdEntry})
+    {
+      if (entry != nullptr)
+        entry->SetDisabled(!enabled);
+    }
+  }
+
+  void SyncFields()
+  {
+    if (mNameEntry != nullptr)
+      mNameEntry->SetText(mDraft.Product().name.c_str());
+
+    if (mMfrEntry != nullptr)
+      mMfrEntry->SetText(mDraft.Product().manufacturer.c_str());
+
+    if (mIdEntry != nullptr)
+      mIdEntry->SetText(mDraft.Product().uniqueId.c_str());
+  }
+
+  void Browse()
+  {
+    IGraphics* ui = GetUI();
+
+    if (ui == nullptr)
+      return;
+
+    WDL_String fileName("graph.galahlab.json");
+    WDL_String path;
+
+    if (!mFile.empty())
+    {
+      fileName.Set(mFile.filename().string().c_str());
+      path.Set(mFile.parent_path().string().c_str());
+    }
+
+    ui->PromptForFile(
+      fileName, path, EFileAction::Open, "json",
+      [this](const WDL_String& chosenName, const WDL_String& chosenPath)
+      {
+        if (chosenName.GetLength() == 0)
+          return;
+
+        LoadLab(galah::iplug::ResolveDialogPath(chosenName, chosenPath));
+      });
+  }
+
+  void LoadLab(const std::filesystem::path& file)
+  {
+    mFile = file;
+    mImportOk = false;
+    mError.clear();
+
+    galah::iplug::StudioProject loaded;
+    std::string error;
+
+    if (!ImportLabProject(file, loaded, error))
+    {
+      mDraft = {};
+      mDraft.Product().name = "Product";
+      mDraft.Product().manufacturer = "Koalatee Audio";
+      mDraft.Product().uniqueId = "Prdt";
+      mError = error;
+      if (mPicker != nullptr)
+        mPicker->SetFile(file);
+      SetFieldsEnabled(false);
+      SyncFields();
+      SyncValidity();
+      return;
+    }
+
+    loaded.Product().name = file.stem().stem().string();
+    loaded.Product().manufacturer = "Koalatee Audio";
+    loaded.Product().uniqueId = "Prdt";
+    mDraft = std::move(loaded);
+    mImportOk = true;
+
+    if (mPicker != nullptr)
+      mPicker->SetFile(file);
+
+    SetFieldsEnabled(true);
+    SyncFields();
+    SyncValidity();
+  }
+
+  void SyncValidity()
+  {
+    std::vector<galah::ProductError> errors;
+
+    if (!mImportOk)
+    {
+      // LoadLab records an import error; the untouched blank state stays calm.
+    }
+    else if (!galah::ValidateProductMetadata(mDraft.Product(), errors))
+    {
+      mError = errors.empty() ? "invalid product metadata" : errors.front().message;
+    }
+    else
+    {
+      mError.clear();
+    }
+
+    mValid = mImportOk && mError.empty();
+
+    if (mConfirmButton != nullptr)
+    {
+      mConfirmButton->SetDisabled(!mValid);
+      mConfirmButton->SetColor(mValid ? mTheme.accent : mTheme.header);
+    }
+
+    SetDirty(false);
+  }
+
+  void Confirm()
+  {
+    if (!mValid)
+      return;
+
+    galah::iplug::StudioProject result = std::move(mDraft);
+    const std::filesystem::path file = mFile;
+    mValid = false;
+
+    if (mOnConfirm)
+      mOnConfirm(std::move(result), file);
+
+    Hide(true);
+  }
+
+  const Theme& mTheme;
+  CreateFunc mOnConfirm;
+  galah::iplug::StudioProject mDraft;
+  std::filesystem::path mFile;
+  std::string mError;
+  bool mImportOk = false;
+  bool mValid = false;
+  LabFilePickerControl* mPicker = nullptr;
+  TextEntryControl* mNameEntry = nullptr;
+  TextEntryControl* mMfrEntry = nullptr;
+  TextEntryControl* mIdEntry = nullptr;
+  ActionButtonControl* mConfirmButton = nullptr;
+};
 } // namespace galah::iplug
 
 GalahStudio::GalahStudio(const InstanceInfo& info)
@@ -880,6 +1398,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     mModalStack.Clear();
     mConfirm = nullptr;
     mThemeModal = nullptr;
+    mNewProjectModal = nullptr;
     mElementEditor = nullptr;
     mUiElementList = nullptr;
     mPreviewMeters.clear();
@@ -1024,32 +1543,16 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       {
         if (mDirty)
         {
-          mConfirm->Show("Start a new project?", "The current graph has unsaved changes.",
-                         "DISCARD", [this]() { NewDocument(); });
+          mConfirm->Show("Start a new project?", "The current project has unsaved changes.",
+                         "DISCARD", [this]() { OpenNewProjectModal(); });
           mModalStack.Open(mConfirm);
         }
         else
         {
-          NewDocument();
+          OpenNewProjectModal();
         }
       },
       galah::iplug::kIconRiFileAddLine, iconText, theme.text));
-    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(),
-      [this](IControl*)
-      {
-        if (mDirty)
-        {
-          mConfirm->Show("Open a lab file?", "The current project has unsaved changes.",
-                         "DISCARD", [this]() { LoadLabDocument(); });
-          mModalStack.Open(mConfirm);
-        }
-        else
-        {
-          LoadLabDocument();
-        }
-      },
-      galah::iplug::kIconRiFileUploadLine, iconText, theme.text));
     pGraphics->AttachControl(new galah::iplug::IconButtonControl(
       nextIcon(), [this](IControl*) { SaveDocument(); }, galah::iplug::kIconRiSave3Line, iconText,
       theme.text));
@@ -1142,15 +1645,35 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       mElementEditor->Hide(true);
     };
 
+    const auto attachNewProject = [&]()
+    {
+      const IRECT panelBounds(bounds.MW() - 350.f, bounds.MH() - 225.f,
+                              bounds.MW() + 350.f, bounds.MH() + 225.f);
+      mNewProjectModal = new galah::iplug::NewProjectModal(bounds, panelBounds, theme);
+      pGraphics->AttachControl(mNewProjectModal);
+      mNewProjectModal->SetModalStack(&mModalStack);
+      mNewProjectModal->Hide(true);
+    };
+
     AttachDesigner(pGraphics, sidebar, canvas, theme);
     attachSidebarDivider();
     attachConfirm();
     attachElementPicker();
+    attachNewProject();
     attachTheme();
 
     // Capture hook: open the add-element modal without a click.
     if (std::getenv("GALAH_STUDIO_ADD_ELEMENT") != nullptr && mElementEditor != nullptr)
       OpenAddElementModal();
+
+    // Capture hook: open the new-project modal once, optionally preloaded with a lab.
+    if (!mStartupNewProjectHandled && std::getenv("GALAH_STUDIO_NEW_PROJECT") != nullptr &&
+        mNewProjectModal != nullptr)
+    {
+      mStartupNewProjectHandled = true;
+      const char* lab = std::getenv("GALAH_STUDIO_NEW_PROJECT_LAB");
+      OpenNewProjectModal(lab != nullptr ? lab : "");
+    }
 
     // Capture hook: open the theme editor without a click.
     if (std::getenv("GALAH_STUDIO_THEME") != nullptr)
@@ -1535,31 +2058,30 @@ void GalahStudio::ApplyOutputGain()
                     std::memory_order_relaxed);
 }
 
-void GalahStudio::NewDocument()
+void GalahStudio::OpenNewProjectModal(const std::string& initialLab)
 {
-  ClearHistories();
-  mRequiresPrepareSync.store(false, std::memory_order_release);
-  mDocumentPath.clear();
-  mLoadedFonts.clear();
-  mBitmaps.clear();
-  mSelectedUiElement.clear();
-  mUiElementListScroll = 0.f;
-  mProject = galah::iplug::StudioProject{};
-  mProject.Product().name = "Product";
-  mProject.Product().manufacturer = "Koalatee Audio";
-  mProject.Product().uniqueId = "Prdt";
+  if (mNewProjectModal == nullptr)
+    return;
 
-  const std::uint64_t node = mDocument.AddNode("gain", {180.f, 120.f});
-  mDocument.SetParameter(node, "gain", 1.0);
-  mDocument.SetGraphInput(node, 0);
-  mDocument.SetGraphOutput(node, 0);
-  mDocument.Select(node);
-
-  mDirty = false;
-  RequestProductLayout();
-  RebuildGraph(false);
-  mStatus = "new project";
-  RefreshStatus();
+  mModalStack.Open(mNewProjectModal);
+  mNewProjectModal->Show(
+    [this](galah::iplug::StudioProject project, const std::filesystem::path& labFile)
+    {
+      ClearHistories();
+      mRequiresPrepareSync.store(false, std::memory_order_release);
+      mProject = std::move(project);
+      mDocumentPath = labFile;
+      mLoadedFonts.clear();
+      mBitmaps.clear();
+      mSelectedUiElement.clear();
+      mUiElementListScroll = 0.f;
+      mGraphDirty = true;
+      RequestProductLayout();
+      mDirty = false;
+      mStatus = "new project: " + labFile.filename().string();
+      RefreshStatus();
+    },
+    initialLab);
 }
 
 void GalahStudio::SaveDocument()
@@ -1659,110 +2181,16 @@ void GalahStudio::LoadDocument()
 
 bool GalahStudio::LoadLabFile(const std::filesystem::path& file, std::string& error)
 {
-  std::ifstream input(file, std::ios::binary);
-
-  if (!input)
-  {
-    error = "cannot read " + file.string();
-    return false;
-  }
-
-  const std::string json{std::istreambuf_iterator<char>(input),
-                         std::istreambuf_iterator<char>()};
-  galah::iplug::GraphDocument graph;
-
-  if (!graph.LoadGraphDocumentJson(json, error))
-    return false;
-
   galah::iplug::StudioProject loaded;
-  loaded.Graph() = std::move(graph);
+
+  if (!ImportLabProject(file, loaded, error))
+    return false;
+
   loaded.Product().name = "Product";
   loaded.Product().manufacturer = "Koalatee Audio";
   loaded.Product().uniqueId = "Prdt";
-
-  std::vector<std::string> stack;
-  stack.push_back(file.filename().generic_string());
-
-  if (!CollectSubgraphLabs(file.parent_path(), file.filename().generic_string(),
-                           loaded.Graph().Description(), loaded.Labs(), stack, error))
-    return false;
-
-  // Bring the resources folder next to the lab file into the archive project.
-  std::error_code filesystemError;
-  const std::filesystem::path resources = file.parent_path() / "resources";
-
-  if (std::filesystem::is_directory(resources, filesystemError))
-  {
-    for (const std::filesystem::directory_entry& entry :
-         std::filesystem::recursive_directory_iterator(resources, filesystemError))
-    {
-      if (filesystemError)
-        break;
-
-      if (!entry.is_regular_file(filesystemError))
-        continue;
-
-      std::ifstream asset(entry.path(), std::ios::binary);
-      const std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(asset),
-                                             std::istreambuf_iterator<char>()};
-      const std::filesystem::path relative =
-        std::filesystem::relative(entry.path(), resources, filesystemError);
-
-      if (!filesystemError)
-        loaded.Resources()[relative.generic_string()] = bytes;
-    }
-  }
-
   mProject = std::move(loaded);
   return true;
-}
-
-void GalahStudio::LoadLabDocument()
-{
-#if IPLUG_EDITOR
-  IGraphics* pGraphics = GetUI();
-
-  if (pGraphics == nullptr)
-    return;
-
-  WDL_String fileName;
-  WDL_String path;
-
-  if (!mDocumentPath.empty())
-    path.Set(mDocumentPath.parent_path().string().c_str());
-
-  pGraphics->PromptForFile(
-    fileName, path, EFileAction::Open, "json",
-    [this](const WDL_String& chosenName, const WDL_String& chosenPath)
-    {
-      if (chosenName.GetLength() == 0)
-        return;
-
-      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
-      std::string error;
-
-      if (LoadLabFile(file, error))
-      {
-        ClearHistories();
-        mRequiresPrepareSync.store(false, std::memory_order_release);
-        mDocumentPath = file;
-        mLoadedFonts.clear();
-        mBitmaps.clear();
-        mSelectedUiElement.clear();
-        mUiElementListScroll = 0.f;
-        mGraphDirty = true;
-        RequestProductLayout();
-        mDirty = false;
-        mStatus = "loaded lab " + file.filename().string();
-      }
-      else
-      {
-        mStatus = "load failed: " + error;
-      }
-
-      RefreshStatus();
-    });
-#endif
 }
 
 galah::SubgraphLoader GalahStudio::MakeSubgraphLoader()

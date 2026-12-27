@@ -25,6 +25,7 @@ class ConfirmModal;
 class ElementEditorModal;
 class GainMeterControl;
 class ListControl;
+class NewProjectModal;
 class ThemeModal;
 class UiLayoutControl;
 }
@@ -71,12 +72,11 @@ public:
 
 private:
   void ApplyOutputGain();
-  /** Resets the project to a default graph and blank product metadata. */
-  void NewDocument();
+  /** Opens the new-project modal to pick a lab file and initialize the project. */
+  void OpenNewProjectModal(const std::string& initialLab = {});
   void SaveDocument();
   void LoadDocument();
   /** Imports a main `.galahlab.json` graph and its resources folder. */
-  void LoadLabDocument();
   bool LoadLabFile(const std::filesystem::path& file, std::string& error);
   galah::SubgraphLoader MakeSubgraphLoader();
   /** Sends the current graph to the DSP module (split Wasm builds). */
@@ -166,6 +166,8 @@ private:
   galah::iplug::ConfirmModal* mConfirm = nullptr;
   // Owned by IGraphics; the theme editor opened from the designer.
   galah::iplug::ThemeModal* mThemeModal = nullptr;
+  // Owned by IGraphics; the new-project initialization modal.
+  galah::iplug::NewProjectModal* mNewProjectModal = nullptr;
   // Owned by IGraphics; the add/edit element modal.
   galah::iplug::ElementEditorModal* mElementEditor = nullptr;
   // Unsaved document edits since the last save, load or new project.
@@ -199,6 +201,8 @@ private:
   // A theme edit rebuilds the preview on the next idle; the theme modal is
   // reopened afterwards so the design flow is not interrupted.
   bool mReopenThemeModal = false;
+  // The new-project startup hook opens once, not after every layout rebuild.
+  bool mStartupNewProjectHandled = false;
   // Font family names already loaded into the UI, so repeated layouts do not
   // re-map the font files.
   std::vector<std::string> mLoadedFonts;

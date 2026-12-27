@@ -194,9 +194,11 @@ are implemented. See `docs/plans/lab-studio-split.md` and
   `GALAH_LAB_DOCUMENT` (open a pure `.galahlab.json` graph). GalahStudio
   startup hooks: `GALAH_STUDIO_ARCHIVE` (open a `.galahstudio.zip`),
   `GALAH_STUDIO_LAB` (import a main `.galahlab.json` plus its `resources/`
-  folder), `GALAH_STUDIO_LAYOUT` (start in box-drag mode), `GALAH_STUDIO_LIVE`
-  (start in the interactive live preview), `GALAH_STUDIO_ADD_ELEMENT` (open
-  the add-element modal) and `GALAH_STUDIO_THEME` (open the theme editor).
+  folder), `GALAH_STUDIO_NEW_PROJECT` (open the new-project modal;
+  `GALAH_STUDIO_NEW_PROJECT_LAB` preloads a lab path), `GALAH_STUDIO_LAYOUT`
+  (start in box-drag mode), `GALAH_STUDIO_LIVE` (start in the interactive live
+  preview), `GALAH_STUDIO_ADD_ELEMENT` (open the add-element modal) and
+  `GALAH_STUDIO_THEME` (open the theme editor).
   Synthetic mouse/keyboard input is only allowed in Roam mode; put scratch
   driver scripts under `.agent/temp/<branch>/`.
 - GalahLab is the pure graph editor (`.galahlab.json`); exposed parameters are
