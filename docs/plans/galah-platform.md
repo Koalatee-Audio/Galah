@@ -511,6 +511,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   canvas-editing check (not possible in Den mode). Formats are listed in
   `docs/design/state-versions.md`.
 
+The processor, logic and UI vocabulary gaps for covering guitar/bass pedal
+families, with staged additions and acceptance, are planned in
+[`docs/plans/pedal-vocabulary.md`](pedal-vocabulary.md).
+
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
 ## Open questions

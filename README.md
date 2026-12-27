@@ -47,7 +47,7 @@ product documents and descriptors are not supported.
 | `examples/ControlGallery` | Visual reference gallery for the `galahiplug` control kit |
 | `examples/std-effects/BinChicken` | First Standard Line product: a pure lab graph plus a studio archive built as APP, VST3 and CLAP |
 | `tests` | Headless unit tests for the libraries, graph formats, studio projects and host runtime |
-| `docs/plans` | Platform plan and backlog |
+| `docs/plans` | Platform plan, pedal vocabulary plan and backlog |
 | `docs/design` | State formats (`state-versions.md`) and processor contract (`processor-contract.md`) |
 | `installer` + `scripts` | Inno Setup script, capture/validation helpers and installer build script |
 
@@ -102,8 +102,10 @@ The full format registry and migration/rejection rules are in
 processor/node contract is in
 [`docs/design/processor-contract.md`](docs/design/processor-contract.md). The
 platform plan lives in
-[`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), with deferred
-ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md).
+[`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), the processor,
+logic and UI vocabulary plan for guitar/bass pedals in
+[`docs/plans/pedal-vocabulary.md`](docs/plans/pedal-vocabulary.md), and
+deferred ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md).
 
 ## Installer (Windows)
 

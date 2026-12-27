@@ -306,7 +306,9 @@ are implemented. See `docs/design/state-versions.md` for the formats and
   "Record ...", "Fix ..."), with no type prefixes.
 - The split formats above are the current tree and are documented in
   `docs/design/state-versions.md`; `docs/plans/galah-platform.md` tracks the
-  remaining phases and `docs/plans/backlog.md` holds deferred work.
+  remaining phases, `docs/plans/pedal-vocabulary.md` covers the processor,
+  logic and UI vocabulary for guitar/bass pedals, and `docs/plans/backlog.md`
+  holds deferred work.
 - Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
   holds the shared geometry (header with the centred preset dropdown in every
   format; standalone-only footer with the status readout, the input Mono/Stereo

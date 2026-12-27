@@ -3,6 +3,7 @@
 **Status:** 2026-12-21. Reflects the implemented core (through feedback cycles,
 G6) and the current processor vocabulary.
 **Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
+**Vocabulary plan:** [`docs/plans/pedal-vocabulary.md`](../plans/pedal-vocabulary.md).
 
 ## Scope
 
