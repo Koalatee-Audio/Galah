@@ -23,9 +23,9 @@ $pedal.graph.outputs = @([pscustomobject]@{ node = 28; port = 0 })
 
 $positions = @{}
 $pedal.positions.PSObject.Properties | ForEach-Object { $positions[$_.Name] = $_.Value }
-$positions['2'] = @{ x = 1144; y = 1180 }
-$positions['30'] = @{ x = 584; y = 1180 }
-$positions['31'] = @{ x = 864; y = 1180 }
+$positions['2'] = @{ x = 5000; y = 277 }
+$positions['30'] = @{ x = 4370; y = 258 }
+$positions['31'] = @{ x = 4670; y = 258 }
 $pedal.positions = $positions
 
 $pedal | ConvertTo-Json -Depth 100 | Set-Content $auditionPath
