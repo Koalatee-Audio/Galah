@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "galah/Parameter.h"
 #include "galah/Port.h"
 
 namespace galah
@@ -20,6 +21,41 @@ struct ParameterValue
   /** ParameterDesc::id of the processor type. */
   std::string id;
   double value = 0.0;
+};
+
+/** True for the two explicit exposure node types. */
+inline bool IsExposedNodeType(const std::string& typeId)
+{
+  return typeId == "exposed_value" || typeId == "exposed_output";
+}
+
+/**
+ * Typed exposure metadata carried inline by an exposed graph node. The node's
+ * `value` parameter is the default/live value (or the display sink for an
+ * `exposed_output`); `flags` carries the UI display flags and the Output bit
+ * is implied by `exposed_output`.
+ */
+struct ExposureConfig
+{
+  /** Stable product/UI id ("drive"); must be unique in the graph. */
+  std::string id;
+  /** Display name. */
+  std::string name;
+  /** Grouping label for the UI and host ("Amp"); may be empty. */
+  std::string group;
+  double minValue = 0.0;
+  double maxValue = 1.0;
+  /** Display skew (1 = linear); must be positive. */
+  double skew = 1.0;
+  /** Display unit ("dB", "Hz"); may be empty. */
+  std::string unit;
+  /** Multiplier applied when the value is displayed; the stored and host
+   *  values stay unscaled. */
+  double displayScale = 1.0;
+  /** UI display flags (Stepped, Boolean, Hidden). */
+  ParameterFlags flags = ParameterFlags::None;
+  /** Optional display names for stepped values. */
+  std::vector<std::string> valueLabels;
 };
 
 /** One processor instance in a graph description. */
@@ -41,6 +77,9 @@ struct NodeDesc
    * Galah only stores and versions it; it never reads the keys.
    */
   std::map<std::string, std::string> state;
+  /** Inline exposure configuration for `exposed_value`/`exposed_output`
+   *  nodes; empty/default for ordinary nodes. */
+  ExposureConfig exposure;
   /**
    * Disabled nodes stay in the document with their parameters and wiring, but
    * compile to silence: the processor is never run, so a switched-off branch

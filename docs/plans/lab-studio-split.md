@@ -122,14 +122,17 @@ current file; only the current file is editable.
 
 ### Core schema and exposure
 
-- [ ] Add the typed exposure configuration block to `NodeDesc` in `Graph.h`.
-- [ ] Add `exposed_value` and `exposed_output` processor types (same
+- [x] Add the typed exposure configuration block to `NodeDesc` in `Graph.h`.
+- [x] Add `exposed_value` and `exposed_output` processor types (same
   control-rate value behaviour as `value`, plus exposure metadata); keep
   `value` internal; register them in the lab and standard registries.
-- [ ] Bump the graph state chunk to v6 with the exposure configuration codec
-  (and subgraph reference representation); reject v5 where appropriate with
-  the split formats.
-- [ ] Update graph validation/serialization and unit tests for exposed nodes.
+- [x] Bump the graph state chunk to v6 with the exposure configuration codec;
+  reject pre-split chunks/documents as a whole.
+- [x] Update graph validation/serialization and unit tests for exposed nodes
+  (`DeriveExposedParameters`, `ValidateExposedParameters`,
+  `ValidateProductMetadata` added; graph JSON/state v6 tests pass).
+- [ ] Add the subgraph/component reference representation to the graph schema
+  and codecs once its exact schema is settled (see Open details).
 
 ### GalahLab
 
@@ -193,6 +196,18 @@ current file; only the current file is editable.
   in addition to an exposed output id.
 - Product state and preset format bump or replacement once the archive runtime
   is in place.
+
+## Progress log
+
+- **2026-12-27 (core exposure schema):** `NodeDesc` now carries
+  `ExposureConfig`; `exposed_value`/`exposed_output` node types are implemented
+  and registered in the lab and standard registries; `ValueNode` stays
+  internal; graph state chunk and graph JSON are v6 and reject pre-split
+  versions; `DeriveExposedParameters`, `ValidateExposedParameters` and
+  `ValidateProductMetadata` are in `galah/Product.h`. Verified with a
+  `galah_core`/`galah_tests` release build and `galah_tests` (4149 checks,
+  0 failures). The pre-split document/host/UI code still uses the old
+  product-level list until the next implementation step.
 
 ## Risks
 

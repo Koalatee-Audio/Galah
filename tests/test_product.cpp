@@ -9,6 +9,7 @@
 
 #include "galah/Gain.h"
 #include "galah/GraphJson.h"
+#include "galah/Logic.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
 #include "galah/SvfProcessor.h"
@@ -386,5 +387,89 @@ void RunProductChecks()
       CHECK_EQ(loaded.parameters[0].valueLabels.size(), std::size_t{2});
       CHECK_EQ(loaded.parameters[0].valueLabels[1], std::string("On"));
     }
+  }
+
+  // The exposed parameter view is derived from explicit exposed graph nodes in
+  // node order, with the default coming from the node's value parameter.
+  {
+    galah::GraphDesc graph;
+    galah::NodeDesc mix;
+    mix.typeId = "exposed_value";
+    mix.id = 3;
+    mix.parameters = {{"value", 0.25}};
+    mix.exposure.id = "mix";
+    mix.exposure.name = "Mix";
+    mix.exposure.group = "Amp";
+    mix.exposure.minValue = 0.0;
+    mix.exposure.maxValue = 1.0;
+    mix.exposure.skew = 2.0;
+    mix.exposure.unit = "%";
+    mix.exposure.displayScale = 100.0;
+    mix.exposure.flags = galah::ParameterFlags::Stepped;
+    mix.exposure.valueLabels = {"Dry", "Wet"};
+
+    galah::NodeDesc level;
+    level.typeId = "exposed_output";
+    level.id = 4;
+    level.exposure.id = "level";
+    level.exposure.name = "Level";
+    level.exposure.minValue = 0.0;
+    level.exposure.maxValue = 1.0;
+    level.exposure.flags = galah::ParameterFlags::Output;
+
+    galah::NodeDesc internal;
+    internal.typeId = "value";
+    internal.id = 5;
+    internal.parameters = {{"value", 0.5}};
+    internal.exposure.id = "ignored";
+
+    graph.nodes = {mix, level, internal};
+
+    const std::vector<galah::ExposedParameter> parameters =
+      galah::DeriveExposedParameters(graph);
+    CHECK_EQ(parameters.size(), std::size_t{2});
+
+    if (parameters.size() == 2)
+    {
+      CHECK_EQ(parameters[0].id, std::string("mix"));
+      CHECK_EQ(parameters[0].path, std::string("n0/value"));
+      CHECK_EQ(parameters[0].defaultValue, 0.25);
+      CHECK_EQ(parameters[0].displayScale, 100.0);
+      CHECK_EQ(parameters[0].valueLabels.size(), std::size_t{2});
+      CHECK(!galah::HasFlag(parameters[0].flags, galah::ParameterFlags::Output));
+      CHECK_EQ(parameters[1].id, std::string("level"));
+      CHECK_EQ(parameters[1].path, std::string("n1/value"));
+      CHECK(galah::HasFlag(parameters[1].flags, galah::ParameterFlags::Output));
+    }
+
+    std::vector<galah::ProductError> errors;
+    CHECK(galah::ValidateExposedParameters(graph, nullptr, errors));
+    CHECK_EQ(errors.size(), std::size_t{0});
+
+    graph.nodes[0].exposure.id = "level";
+    graph.nodes[0].exposure.name.clear();
+    graph.nodes[0].exposure.skew = 0.0;
+    graph.nodes[0].parameters[0].value = 2.0;
+    CHECK(!galah::ValidateExposedParameters(graph, nullptr, errors));
+    CHECK_EQ(errors.size(), std::size_t{4});
+  }
+
+  // Metadata validation checks the name and four-character id.
+  {
+    galah::ProductMetadata metadata;
+    std::vector<galah::ProductError> errors;
+    CHECK(!galah::ValidateProductMetadata(metadata, errors));
+    CHECK_EQ(errors.size(), std::size_t{1});
+
+    metadata.name = "Product";
+    metadata.uniqueId = "TooLong";
+    errors.clear();
+    CHECK(!galah::ValidateProductMetadata(metadata, errors));
+    CHECK_EQ(errors.size(), std::size_t{1});
+
+    metadata.uniqueId = "Prdt";
+    errors.clear();
+    CHECK(galah::ValidateProductMetadata(metadata, errors));
+    CHECK_EQ(errors.size(), std::size_t{0});
   }
 }

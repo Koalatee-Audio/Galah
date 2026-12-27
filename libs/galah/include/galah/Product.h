@@ -81,6 +81,32 @@ struct ProductMetadata
   std::vector<std::string> formats;
 };
 
+/** One problem found in a descriptor; message names the field and entry. */
+struct ProductError
+{
+  std::string message;
+};
+
+/**
+ * Derives the exposed parameter view from a graph's explicit exposed nodes, in
+ * graph node order. `exposed_value` nodes expose their `value` input;
+ * `exposed_output` nodes expose a display-only output (always Output-flagged).
+ * The default value comes from the node's `value` parameter.
+ */
+std::vector<ExposedParameter> DeriveExposedParameters(const GraphDesc& graph);
+
+/**
+ * Checks the exposure configuration on exposed nodes: unique product ids,
+ * names, valid ranges/defaults, positive skew/display scale and (when graph is
+ * non-null) resolution of each node's value path in the compiled namespace.
+ */
+bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compiled,
+                               std::vector<ProductError>& errors);
+
+/** Checks product metadata (name, four-character unique id). */
+bool ValidateProductMetadata(const ProductMetadata& product,
+                             std::vector<ProductError>& errors);
+
 /**
  * The headless half of a product document: the graph plus the exposed
  * parameter policy and metadata that a host and the runtime need. The editor
@@ -98,12 +124,6 @@ struct ProductDescriptor
   GraphDesc graph;
   std::vector<ExposedParameter> parameters;
   ProductMetadata product;
-};
-
-/** One problem found in a descriptor; message names the field and entry. */
-struct ProductError
-{
-  std::string message;
 };
 
 /** Serializes the descriptor as versioned JSON (the graph uses its own codec). */

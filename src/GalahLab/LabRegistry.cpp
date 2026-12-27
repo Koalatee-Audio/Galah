@@ -71,6 +71,10 @@ ProcessorRegistry MakeLabRegistry()
                         BandSplitterSettingsFromNode(node)); });
   registry.Register("value", [](const NodeDesc&)
                     { return std::make_unique<ValueNode>(); });
+  registry.Register("exposed_value", [](const NodeDesc&)
+                    { return std::make_unique<ExposedValueNode>(); });
+  registry.Register("exposed_output", [](const NodeDesc&)
+                    { return std::make_unique<ExposedOutputNode>(); });
   registry.Register("scale_offset", [](const NodeDesc&)
                     { return std::make_unique<ScaleOffsetNode>(); });
   registry.Register("math", [](const NodeDesc&)
@@ -169,7 +173,14 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"router", "", "", "Routing",
      "Picks one of N inputs to pass on - the other half of a selector switch."},
     {"value", "", "", "Logic",
-     "A control value: expose its value to the host or UI and wire it to parameters or other logic."},
+     "An internal control value: wire it to parameters or other logic. Add an exposed value node "
+     "to show a value to the host or UI."},
+    {"exposed_value", "", "", "Logic",
+     "A control value exposed to the host and product UI. Configure its name and range on the "
+     "node; deleting it removes the exposure."},
+    {"exposed_output", "", "", "Logic",
+     "A display-only output exposed to the product UI. Drive it from a control wire such as a "
+     "meter level; it is never a host parameter."},
     {"scale_offset", "", "", "Logic",
      "Maps a value linearly: offset + scale * input."},
     {"math", "", "", "Logic",

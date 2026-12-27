@@ -60,7 +60,7 @@ void RunGraphJsonChecks()
     galah::GraphDesc loaded;
     loaded.nodes.resize(1);
     galah::GraphStateError error;
-    CHECK(!galah::LoadGraphJson("{\"version\": 2,", loaded, error));
+    CHECK(!galah::LoadGraphJson("{\"version\": 6,", loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
     CHECK_EQ(loaded.nodes.size(), 1u);
   }
@@ -73,11 +73,20 @@ void RunGraphJsonChecks()
     CHECK(error.code == galah::GraphStateErrorCode::UnknownVersion);
   }
 
+  // Pre-split graph JSON versions are rejected.
+  {
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(!galah::LoadGraphJson("{\"version\": 5, \"nodes\": []}", loaded, error));
+    CHECK(error.code == galah::GraphStateErrorCode::UnknownVersion);
+    CHECK(error.message.find("pre-split") != std::string::npos);
+  }
+
   // A node without a type is invalid.
   {
     galah::GraphDesc loaded;
     galah::GraphStateError error;
-    CHECK(!galah::LoadGraphJson("{\"version\": 2, \"nodes\": [{\"id\": 1}]}", loaded, error));
+    CHECK(!galah::LoadGraphJson("{\"version\": 6, \"nodes\": [{\"id\": 1}]}", loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
   }
 
@@ -86,7 +95,7 @@ void RunGraphJsonChecks()
     galah::GraphDesc loaded;
     galah::GraphStateError error;
     CHECK(!galah::LoadGraphJson(
-      "{\"version\": 2, \"nodes\": [{\"id\": 1, \"type\": \"gain\", "
+      "{\"version\": 6, \"nodes\": [{\"id\": 1, \"type\": \"gain\", "
       "\"parameters\": {\"gain\": \"loud\"}}]}",
       loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
@@ -98,7 +107,68 @@ void RunGraphJsonChecks()
     galah::GraphDesc loaded;
     galah::GraphStateError error;
     CHECK(!galah::LoadGraphJson(
-      "{\"version\": 2, \"nodes\": [], \"wires\": [{\"fromNode\": 0}]}", loaded, error));
+      "{\"version\": 6, \"nodes\": [], \"wires\": [{\"fromNode\": 0}]}", loaded, error));
+    CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
+  }
+
+  // The inline exposure block round-trips on explicit exposed nodes.
+  {
+    galah::GraphDesc graph;
+    graph.nodes.resize(2);
+    graph.nodes[0].id = 3;
+    graph.nodes[0].typeId = "exposed_value";
+    graph.nodes[0].parameters = {{"value", 0.5}};
+    graph.nodes[0].exposure.id = "mix";
+    graph.nodes[0].exposure.name = "Mix";
+    graph.nodes[0].exposure.group = "Amp";
+    graph.nodes[0].exposure.minValue = 0.0;
+    graph.nodes[0].exposure.maxValue = 1.0;
+    graph.nodes[0].exposure.skew = 1.5;
+    graph.nodes[0].exposure.unit = "%";
+    graph.nodes[0].exposure.displayScale = 100.0;
+    graph.nodes[0].exposure.flags = galah::ParameterFlags::Stepped;
+    graph.nodes[0].exposure.valueLabels = {"Dry", "Wet"};
+    graph.nodes[1].id = 4;
+    graph.nodes[1].typeId = "exposed_output";
+    graph.nodes[1].exposure.id = "level";
+    graph.nodes[1].exposure.name = "Level";
+    graph.nodes[1].exposure.flags = galah::ParameterFlags::Output;
+
+    const std::string json = galah::SaveGraphJson(graph);
+    CHECK(json.find("\"id\": \"mix\"") != std::string::npos);
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson(json, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 2u);
+
+    if (loaded.nodes.size() == 2)
+    {
+      const galah::ExposureConfig& config = loaded.nodes[0].exposure;
+      CHECK_EQ(config.id, std::string("mix"));
+      CHECK_EQ(config.name, std::string("Mix"));
+      CHECK_EQ(config.group, std::string("Amp"));
+      CHECK_EQ(config.minValue, 0.0);
+      CHECK_EQ(config.maxValue, 1.0);
+      CHECK_EQ(config.skew, 1.5);
+      CHECK_EQ(config.unit, std::string("%"));
+      CHECK_EQ(config.displayScale, 100.0);
+      CHECK(galah::HasFlag(config.flags, galah::ParameterFlags::Stepped));
+      CHECK_EQ(config.valueLabels.size(), std::size_t{2});
+      CHECK_EQ(loaded.nodes[1].exposure.name, std::string("Level"));
+      CHECK(galah::HasFlag(loaded.nodes[1].exposure.flags,
+                           galah::ParameterFlags::Output));
+    }
+  }
+
+  // An unknown exposure flag is rejected, not silently dropped.
+  {
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(!galah::LoadGraphJson(
+      "{\"version\": 6, \"nodes\": [{\"id\": 1, \"type\": \"exposed_value\", "
+      "\"exposure\": {\"id\": \"x\", \"flags\": [\"nope\"]}}]}",
+      loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
   }
 }

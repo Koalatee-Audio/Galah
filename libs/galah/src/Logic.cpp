@@ -63,8 +63,26 @@ bool LogicNodeBase::ProcessControl(const ProcessContext& context)
 std::vector<ParameterDesc> ValueNode::GetParameterDescs() const
 {
   return {MakeParam("value", "Value",
-                      "A number; expose it to the host or UI and wire it to parameters or "
-                      "other logic.",
+                      "An internal number; wire it to parameters or other logic. Add an "
+                      "exposed value node to show a value to the host or UI.",
+                      -std::numeric_limits<double>::infinity(),
+                      std::numeric_limits<double>::infinity(), 0.0)};
+}
+
+std::vector<ParameterDesc> ExposedValueNode::GetParameterDescs() const
+{
+  return {MakeParam("value", "Value",
+                      "A control value exposed to the host and UI. Wire it to parameters "
+                      "or other logic.",
+                      -std::numeric_limits<double>::infinity(),
+                      std::numeric_limits<double>::infinity(), 0.0)};
+}
+
+std::vector<ParameterDesc> ExposedOutputNode::GetParameterDescs() const
+{
+  return {MakeParam("value", "Value",
+                      "A display-only output exposed to the product UI. Drive it from a "
+                      "control wire such as a meter level.",
                       -std::numeric_limits<double>::infinity(),
                       std::numeric_limits<double>::infinity(), 0.0)};
 }

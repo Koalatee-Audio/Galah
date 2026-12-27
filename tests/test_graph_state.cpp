@@ -95,65 +95,67 @@ void RunGraphStateChecks()
     CHECK_EQ(loaded.nodes.size(), 1u);
   }
 
-  // Version 1 (positional parameters, no ids) is rejected with a clear
-  // message: the project is pre-release and has no v1 documents.
+  // Pre-split versions (v1-v5) are rejected as a whole; the split format
+  // starts at v6 and never reinterprets old chunks.
   {
-    std::vector<unsigned char> chunk = galah::SaveGraphState(galah::GraphDesc{});
-    chunk[4] = 1;
+    for (int oldVersion : {1, 2, 5})
+    {
+      std::vector<unsigned char> chunk = galah::SaveGraphState(galah::GraphDesc{});
+      chunk[4] = static_cast<unsigned char>(oldVersion);
 
-    galah::GraphDesc loaded;
-    galah::GraphStateError error;
-    CHECK(!galah::LoadGraphState(chunk, loaded, error));
-    CHECK(error.code == galah::GraphStateErrorCode::UnknownVersion);
-    CHECK(error.message.find("v1") != std::string::npos);
+      galah::GraphDesc loaded;
+      galah::GraphStateError error;
+      CHECK(!galah::LoadGraphState(chunk, loaded, error));
+      CHECK(error.code == galah::GraphStateErrorCode::UnknownVersion);
+      CHECK(error.message.find("pre-split") != std::string::npos);
+    }
   }
 
-  // Version 2 has no enabled flag: its nodes load as all-enabled.
+  // The typed exposure block round-trips on explicit exposed nodes.
   {
-    std::vector<unsigned char> chunk = {'G', 'L', 'S', 'G'};
+    galah::GraphDesc graph;
+    graph.nodes = {Node("exposed_value", {{"value", 0.25}}),
+                   Node("exposed_output", {{"value", 0.0}})};
+    galah::NodeDesc& value = graph.nodes[0];
+    value.exposure.id = "drive";
+    value.exposure.name = "Drive";
+    value.exposure.group = "Gain";
+    value.exposure.minValue = -24.0;
+    value.exposure.maxValue = 24.0;
+    value.exposure.skew = 0.5;
+    value.exposure.unit = "dB";
+    value.exposure.displayScale = 2.0;
+    value.exposure.flags = galah::ParameterFlags::Stepped | galah::ParameterFlags::Hidden;
+    value.exposure.valueLabels = {"Low", "High"};
 
-    const auto u32 = [&chunk](std::uint32_t value)
-    {
-      for (int shift = 0; shift < 32; shift += 8)
-        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
-    };
-    const auto u64 = [&chunk](std::uint64_t value)
-    {
-      for (int shift = 0; shift < 64; shift += 8)
-        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
-    };
-    const auto f64 = [&u64](double value)
-    {
-      std::uint64_t bits = 0;
-      std::memcpy(&bits, &value, sizeof(bits));
-      u64(bits);
-    };
-    const auto text = [&u32, &chunk](const std::string& value)
-    {
-      u32(static_cast<std::uint32_t>(value.size()));
-      chunk.insert(chunk.end(), value.begin(), value.end());
-    };
-
-    u32(2);   // version
-    u32(1);   // one node
-    u64(7);   // stable id
-    text("gain");
-    // No enabled flag in v2.
-    u32(1);   // one parameter
-    text("gain");
-    f64(0.5);
-    u32(0);   // no opaque state
-    u32(0);   // no wires
-    u32(0);   // no inputs
-    u32(0);   // no outputs
+    galah::NodeDesc& output = graph.nodes[1];
+    output.exposure.id = "level";
+    output.exposure.name = "Level";
+    output.exposure.flags = galah::ParameterFlags::Output;
 
     galah::GraphDesc loaded;
     galah::GraphStateError error;
-    CHECK(galah::LoadGraphState(chunk, loaded, error));
-    CHECK_EQ(loaded.nodes.size(), 1u);
-    CHECK_EQ(loaded.nodes[0].id, 7u);
-    CHECK(loaded.nodes[0].enabled);
-    CHECK_EQ(loaded.nodes[0].parameters[0].value, 0.5);
+    CHECK(galah::LoadGraphState(galah::SaveGraphState(graph), loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 2u);
+
+    if (loaded.nodes.size() == 2)
+    {
+      const galah::ExposureConfig& config = loaded.nodes[0].exposure;
+      CHECK_EQ(config.id, std::string("drive"));
+      CHECK_EQ(config.name, std::string("Drive"));
+      CHECK_EQ(config.group, std::string("Gain"));
+      CHECK_EQ(config.minValue, -24.0);
+      CHECK_EQ(config.maxValue, 24.0);
+      CHECK_EQ(config.skew, 0.5);
+      CHECK_EQ(config.unit, std::string("dB"));
+      CHECK_EQ(config.displayScale, 2.0);
+      CHECK_EQ(config.flags,
+               galah::ParameterFlags::Stepped | galah::ParameterFlags::Hidden);
+      CHECK_EQ(config.valueLabels.size(), std::size_t{2});
+      CHECK_EQ(loaded.nodes[1].exposure.id, std::string("level"));
+      CHECK(galah::HasFlag(loaded.nodes[1].exposure.flags,
+                           galah::ParameterFlags::Output));
+    }
   }
 
   // A truncated chunk is rejected without touching the target.

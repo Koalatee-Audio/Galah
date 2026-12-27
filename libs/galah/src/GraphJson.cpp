@@ -1,5 +1,6 @@
 #include "galah/GraphJson.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -19,6 +20,188 @@ GraphStateError MakeError(GraphStateErrorCode code, std::string message)
   error.code = code;
   error.message = std::move(message);
   return error;
+}
+
+struct FlagName
+{
+  ParameterFlags flag;
+  const char* name;
+};
+
+constexpr FlagName kFlagNames[] = {
+  {ParameterFlags::Stepped, "stepped"},
+  {ParameterFlags::Boolean, "boolean"},
+  {ParameterFlags::Hidden, "hidden"},
+  {ParameterFlags::RequiresPrepare, "requiresPrepare"},
+  {ParameterFlags::Output, "output"},
+};
+
+Json FlagsToJson(ParameterFlags flags)
+{
+  Json list = Json::array();
+
+  for (const FlagName& entry : kFlagNames)
+  {
+    if (HasFlag(flags, entry.flag))
+      list.push_back(entry.name);
+  }
+
+  return list;
+}
+
+bool HasExposureConfig(const NodeDesc& node)
+{
+  const ExposureConfig& config = node.exposure;
+  return IsExposedNodeType(node.typeId) || !config.id.empty() || !config.name.empty() ||
+         !config.group.empty() || !config.unit.empty() || !config.valueLabels.empty() ||
+         config.minValue != ExposureConfig{}.minValue ||
+         config.maxValue != ExposureConfig{}.maxValue ||
+         config.skew != ExposureConfig{}.skew ||
+         config.displayScale != ExposureConfig{}.displayScale ||
+         config.flags != ExposureConfig{}.flags;
+}
+
+Json WriteExposureJson(const ExposureConfig& config)
+{
+  return Json{{"id", config.id},
+              {"name", config.name},
+              {"group", config.group},
+              {"min", config.minValue},
+              {"max", config.maxValue},
+              {"skew", config.skew},
+              {"unit", config.unit},
+              {"displayScale", config.displayScale},
+              {"flags", FlagsToJson(config.flags)},
+              {"valueLabels", config.valueLabels}};
+}
+
+bool ReadExposureJson(const Json& entry, ExposureConfig& config, int nodeIndex,
+                      GraphStateError& error)
+{
+  const std::string context = "nodes[" + std::to_string(nodeIndex) + "].exposure";
+
+  if (!entry.is_object())
+  {
+    error = MakeError(GraphStateErrorCode::InvalidData, context + " must be an object");
+    return false;
+  }
+
+  const auto readString = [&](const char* key, std::string& target, bool required)
+  {
+    const auto it = entry.find(key);
+
+    if (it == entry.end())
+    {
+      if (required)
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          context + " is missing " + key);
+        return false;
+      }
+
+      return true;
+    }
+
+    if (!it->is_string())
+    {
+      error = MakeError(GraphStateErrorCode::InvalidData,
+                        context + "." + key + " must be a string");
+      return false;
+    }
+
+    target = it->get<std::string>();
+    return true;
+  };
+
+  const auto readNumber = [&](const char* key, double& target)
+  {
+    const auto it = entry.find(key);
+
+    if (it == entry.end())
+      return true;
+
+    if (!it->is_number())
+    {
+      error = MakeError(GraphStateErrorCode::InvalidData,
+                        context + "." + key + " must be a number");
+      return false;
+    }
+
+    target = it->get<double>();
+    return true;
+  };
+
+  if (!readString("id", config.id, false) || !readString("name", config.name, false) ||
+      !readString("group", config.group, false) || !readString("unit", config.unit, false) ||
+      !readNumber("min", config.minValue) || !readNumber("max", config.maxValue) ||
+      !readNumber("skew", config.skew) || !readNumber("displayScale", config.displayScale))
+    return false;
+
+  const auto flagsIt = entry.find("flags");
+
+  if (flagsIt != entry.end())
+  {
+    if (!flagsIt->is_array())
+    {
+      error = MakeError(GraphStateErrorCode::InvalidData,
+                        context + ".flags must be an array");
+      return false;
+    }
+
+    config.flags = ParameterFlags::None;
+
+    for (const Json& item : *flagsIt)
+    {
+      if (!item.is_string())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          context + ".flags must hold strings");
+        return false;
+      }
+
+      const std::string name = item.get<std::string>();
+      const auto match = std::find_if(std::begin(kFlagNames), std::end(kFlagNames),
+                                     [&name](const FlagName& candidate)
+                                     { return name == candidate.name; });
+
+      if (match == std::end(kFlagNames))
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          context + ": unknown flag \"" + name + "\"");
+        return false;
+      }
+
+      config.flags = config.flags | match->flag;
+    }
+  }
+
+  const auto labelsIt = entry.find("valueLabels");
+
+  if (labelsIt != entry.end())
+  {
+    if (!labelsIt->is_array())
+    {
+      error = MakeError(GraphStateErrorCode::InvalidData,
+                        context + ".valueLabels must be an array");
+      return false;
+    }
+
+    config.valueLabels.clear();
+
+    for (const Json& item : *labelsIt)
+    {
+      if (!item.is_string())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          context + ".valueLabels must hold strings");
+        return false;
+      }
+
+      config.valueLabels.push_back(item.get<std::string>());
+    }
+  }
+
+  return true;
 }
 
 Json WriteEndpoints(const std::vector<GraphEndpoint>& endpoints, bool writeLayout)
@@ -144,6 +327,9 @@ std::string SaveGraphJson(const GraphDesc& graph)
     if (!node.enabled)
       entry["enabled"] = false;
 
+    if (HasExposureConfig(node))
+      entry["exposure"] = WriteExposureJson(node.exposure);
+
     nodes.push_back(std::move(entry));
   }
 
@@ -206,11 +392,13 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     return false;
   }
 
-  // Migration hook: version 2 has no enabled flag, so its nodes load enabled.
-  if (version < 2 || version > kGraphStateVersion)
+  // Version 6 is the current split graph format. Older documents belong to
+  // the pre-split product format and are deliberately rejected.
+  if (version != kGraphStateVersion)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
-                      "document version " + std::to_string(version) + " is not supported");
+                      "document version " + std::to_string(version) +
+                        " is not supported (pre-split graph documents are rejected)");
     return false;
   }
 
@@ -332,6 +520,12 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
 
       node.enabled = enabledIt->get<bool>();
     }
+
+    const auto exposureIt = entry.find("exposure");
+
+    if (exposureIt != entry.end() &&
+        !ReadExposureJson(*exposureIt, node.exposure, index, error))
+      return false;
   }
 
   const auto wiresIt = root.find("wires");

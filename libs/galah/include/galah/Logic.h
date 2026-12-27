@@ -50,17 +50,53 @@ protected:
 };
 
 /**
- * A plain value node: its `value` parameter is the source.
- * Expose that parameter to the host/UI (an exposed parameter node in the lab)
- * and wire it to any parameter or logic input with a control wire. Mapping to
- * another range is an explicit `scale_offset` or `math` node.
+ * A plain internal value node: its `value` parameter is a number that can be
+ * wired to parameters or other logic. It is never exposed to a host or UI;
+ * add an `exposed_value` node when a value must be exposed.
  */
 class ValueNode final : public LogicNodeBase
 {
 public:
   std::string_view TypeId() const override { return "value"; }
   std::vector<ParameterDesc> GetParameterDescs() const override;
+  // Nothing to compute: the value parameter is written by the UI or wired in.
+  bool HasControlProcessing() const override { return false; }
+  bool ProcessControl(const ProcessContext& /*context*/) override { return false; }
+
+protected:
+  void Evaluate(const ProcessContext& /*context*/) override {}
+};
+
+/**
+ * An explicit exposed input value: behaves like `value` but its NodeDesc
+ * carries the inline ExposureConfig that names the host/UI parameter. Deleting
+ * the node removes the exposure.
+ */
+class ExposedValueNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "exposed_value"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
   // Nothing to compute: the value parameter is written by the host/UI.
+  bool HasControlProcessing() const override { return false; }
+  bool ProcessControl(const ProcessContext& /*context*/) override { return false; }
+
+protected:
+  void Evaluate(const ProcessContext& /*context*/) override {}
+};
+
+/**
+ * An explicit exposed display output: a zero-audio-port node whose `value`
+ * parameter is driven by a control wire (for example a meter level) and read
+ * by the product UI through the node's ExposureConfig. It is display-only and
+ * never registered as a host parameter.
+ */
+class ExposedOutputNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "exposed_output"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  // Nothing to compute: the control wire writes the value parameter.
   bool HasControlProcessing() const override { return false; }
   bool ProcessControl(const ProcessContext& /*context*/) override { return false; }
 

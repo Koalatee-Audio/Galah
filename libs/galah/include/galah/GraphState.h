@@ -8,9 +8,9 @@
 namespace galah
 {
 /** Version of the graph state chunk written by SaveGraphState(). */
-// Version 5 adds external input layouts and plain control wires; version 3
-// adds the per-node enabled flag; version 2 loads as all-enabled and mono.
-inline constexpr int kGraphStateVersion = 5;
+// Version 6 adds the typed inline exposure configuration on exposed nodes.
+// The pre-split versions (v5 and older) are rejected with the split formats.
+inline constexpr int kGraphStateVersion = 6;
 
 /**
  * Serializes a graph description into the versioned binary graph chunk. Node

@@ -451,6 +451,155 @@ HostParameterDomain HostParameterDomainOf(const ExposedParameter& parameter)
   return domain;
 }
 
+std::vector<ExposedParameter> DeriveExposedParameters(const GraphDesc& graph)
+{
+  std::vector<ExposedParameter> parameters;
+
+  for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+  {
+    const NodeDesc& node = graph.nodes[index];
+
+    if (!IsExposedNodeType(node.typeId))
+      continue;
+
+    ExposedParameter parameter;
+    parameter.id = node.exposure.id;
+    parameter.path = "n" + std::to_string(index) + "/value";
+    parameter.name = node.exposure.name;
+    parameter.group = node.exposure.group;
+    parameter.minValue = node.exposure.minValue;
+    parameter.maxValue = node.exposure.maxValue;
+    parameter.skew = node.exposure.skew;
+    parameter.unit = node.exposure.unit;
+    parameter.displayScale = node.exposure.displayScale;
+    parameter.flags = node.exposure.flags;
+    parameter.valueLabels = node.exposure.valueLabels;
+
+    if (node.typeId == "exposed_output")
+      parameter.flags = parameter.flags | ParameterFlags::Output;
+    else
+      parameter.flags = parameter.flags & ~ParameterFlags::Output;
+
+    for (const ParameterValue& value : node.parameters)
+    {
+      if (value.id == "value")
+      {
+        parameter.defaultValue = value.value;
+        break;
+      }
+    }
+
+    parameters.push_back(std::move(parameter));
+  }
+
+  return parameters;
+}
+
+bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compiled,
+                               std::vector<ProductError>& errors)
+{
+  const std::size_t before = errors.size();
+  const auto add = [&errors](std::string message) { errors.push_back({std::move(message)}); };
+
+  std::set<std::string> ids;
+  std::set<std::string> paths;
+
+  for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+  {
+    const NodeDesc& node = graph.nodes[index];
+
+    if (!IsExposedNodeType(node.typeId))
+      continue;
+
+    const ExposureConfig& config = node.exposure;
+    const std::string path = "n" + std::to_string(index) + "/value";
+    const std::string context =
+      "exposed node " + std::to_string(index) + " (\"" + config.id + "\")";
+
+    double defaultValue = 0.0;
+
+    for (const ParameterValue& value : node.parameters)
+    {
+      if (value.id == "value")
+      {
+        defaultValue = value.value;
+        break;
+      }
+    }
+
+    if (config.id.empty())
+      add("exposed node " + std::to_string(index) + ": empty id");
+    else if (!ids.insert(config.id).second)
+      add(context + ": duplicate exposed id");
+
+    if (!paths.insert(path).second)
+      add(context + ": value path exposed twice");
+
+    if (config.name.empty())
+      add(context + ": empty name");
+
+    if (config.minValue > config.maxValue)
+      add(context + ": min is above max");
+
+    if (defaultValue < config.minValue || defaultValue > config.maxValue)
+      add(context + ": default is outside the exposed range");
+
+    if (!(config.skew > 0.0))
+      add(context + ": skew must be positive");
+
+    if (!std::isfinite(config.displayScale) || !(config.displayScale > 0.0))
+      add(context + ": display scale must be positive");
+  }
+
+  if (compiled != nullptr)
+  {
+    std::map<std::string, const ParameterInfo*> byPath;
+
+    for (const ParameterInfo& info : compiled->GetParameters())
+      byPath.emplace(info.path, &info);
+
+    for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+    {
+      const NodeDesc& node = graph.nodes[index];
+
+      if (!IsExposedNodeType(node.typeId))
+        continue;
+
+      const std::string path = "n" + std::to_string(index) + "/value";
+      const auto it = byPath.find(path);
+
+      if (it == byPath.end())
+      {
+        add("exposed node " + std::to_string(index) + " (\"" + node.exposure.id +
+            "\"): path \"" + path + "\" does not resolve in the graph");
+        continue;
+      }
+
+      const ParameterDesc& domain = it->second->desc;
+
+      if (node.exposure.minValue < domain.minValue ||
+          node.exposure.maxValue > domain.maxValue)
+        add("exposed node " + std::to_string(index) + " (\"" + node.exposure.id +
+            "\"): range widens the graph parameter's domain");
+    }
+  }
+
+  return errors.size() == before;
+}
+
+bool ValidateProductMetadata(const ProductMetadata& product, std::vector<ProductError>& errors)
+{
+  const std::size_t before = errors.size();
+
+  if (product.name.empty())
+    errors.push_back({"product: empty name"});
+
+  if (!product.uniqueId.empty() && product.uniqueId.size() != 4)
+    errors.push_back({"product: uniqueId must be four characters"});
+
+  return errors.size() == before;
+}
+
 int FindParameterIndex(const RuntimeGraph& graph, const std::string& path)
 {
   const std::vector<ParameterInfo>& parameters = graph.GetParameters();

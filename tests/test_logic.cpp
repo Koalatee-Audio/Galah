@@ -79,6 +79,10 @@ galah::ProcessorRegistry MakeRegistry()
                     { return std::make_unique<galah::MixerProcessor>(2); });
   registry.Register("value", [](const galah::NodeDesc&)
                     { return std::make_unique<galah::ValueNode>(); });
+  registry.Register("exposed_value", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::ExposedValueNode>(); });
+  registry.Register("exposed_output", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::ExposedOutputNode>(); });
   registry.Register("scale_offset", [](const galah::NodeDesc&)
                     { return std::make_unique<galah::ScaleOffsetNode>(); });
   return registry;
@@ -411,5 +415,50 @@ void RunLogicChecks()
     CHECK(fromState.inputs[0].layout == galah::ChannelLayout::Stereo);
     CHECK_EQ(fromState.controlWires.size(), std::size_t{1});
     CHECK_EQ(fromState.controlWires[0].toParameter, std::string("gain"));
+  }
+
+  // Exposed value and output node types are explicit zero-port logic nodes.
+  {
+    galah::ExposedValueNode exposedValue;
+    CHECK_EQ(exposedValue.TypeId(), std::string_view("exposed_value"));
+    CHECK_EQ(exposedValue.GetParameterDescs().size(), std::size_t{1});
+    CHECK(!exposedValue.HasControlProcessing());
+
+    galah::ExposedOutputNode exposedOutput;
+    CHECK_EQ(exposedOutput.TypeId(), std::string_view("exposed_output"));
+    CHECK_EQ(exposedOutput.GetParameterDescs().size(), std::size_t{1});
+    CHECK_EQ(exposedOutput.GetParameterDescs()[0].id, std::string("value"));
+    CHECK(!galah::HasFlag(exposedOutput.GetParameterDescs()[0].flags,
+                          galah::ParameterFlags::Output));
+    CHECK(!exposedOutput.HasControlProcessing());
+  }
+
+  // A display output is driven by a control wire, never a host parameter.
+  {
+    galah::GraphDesc desc;
+    galah::NodeDesc mixer;
+    mixer.typeId = "mixer2";
+    mixer.parameters = {{"gain0", 1.0}, {"gain1", 0.0}};
+    galah::NodeDesc exposedValue;
+    exposedValue.typeId = "exposed_value";
+    exposedValue.parameters = {{"value", 0.25}};
+    galah::NodeDesc exposedOutput;
+    exposedOutput.typeId = "exposed_output";
+    desc.nodes = {mixer, exposedValue, exposedOutput};
+    desc.inputs = {{0, 0}};
+    desc.outputs = {{0, 0}};
+    desc.controlWires = {{1, "value", 2, "value"}};
+
+    galah::CompileResult compiled = galah::Compile(desc, MakeRegistry());
+    CHECK(compiled.Succeeded());
+
+    if (compiled.graph)
+    {
+      compiled.graph->Prepare({48000.0, 4});
+      const int displayed = FindPath(*compiled.graph, "n2/value");
+      CHECK(displayed >= 0);
+      compiled.graph->ProcessControl(galah::ProcessContext{0});
+      CHECK_NEAR(compiled.graph->GetParameter(displayed), 0.25, 1e-12);
+    }
   }
 }

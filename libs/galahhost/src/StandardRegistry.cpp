@@ -76,6 +76,10 @@ ProcessorRegistry MakeStandardRegistry()
                         BandSplitterSettingsFromNode(node)); });
   registry.Register("value", [](const NodeDesc&)
                     { return std::make_unique<ValueNode>(); });
+  registry.Register("exposed_value", [](const NodeDesc&)
+                    { return std::make_unique<ExposedValueNode>(); });
+  registry.Register("exposed_output", [](const NodeDesc&)
+                    { return std::make_unique<ExposedOutputNode>(); });
   registry.Register("scale_offset", [](const NodeDesc&)
                     { return std::make_unique<ScaleOffsetNode>(); });
   registry.Register("math", [](const NodeDesc&)

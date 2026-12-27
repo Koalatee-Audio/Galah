@@ -185,6 +185,59 @@ void WriteEndpoints(Writer& writer, const std::vector<GraphEndpoint>& endpoints,
       writer.U32(static_cast<std::uint32_t>(endpoint.layout));
   }
 }
+
+bool HasExposureConfig(const NodeDesc& node)
+{
+  const ExposureConfig& config = node.exposure;
+  return IsExposedNodeType(node.typeId) || !config.id.empty() || !config.name.empty() ||
+         !config.group.empty() || !config.unit.empty() || !config.valueLabels.empty() ||
+         config.minValue != ExposureConfig{}.minValue ||
+         config.maxValue != ExposureConfig{}.maxValue ||
+         config.skew != ExposureConfig{}.skew ||
+         config.displayScale != ExposureConfig{}.displayScale ||
+         config.flags != ExposureConfig{}.flags;
+}
+
+void WriteExposure(Writer& writer, const ExposureConfig& config)
+{
+  writer.String(config.id);
+  writer.String(config.name);
+  writer.String(config.group);
+  writer.String(config.unit);
+  writer.F64(config.minValue);
+  writer.F64(config.maxValue);
+  writer.F64(config.skew);
+  writer.F64(config.displayScale);
+  writer.U32(static_cast<std::uint32_t>(config.flags));
+  writer.U32(static_cast<std::uint32_t>(config.valueLabels.size()));
+
+  for (const std::string& label : config.valueLabels)
+    writer.String(label);
+}
+
+bool ReadExposure(Reader& reader, ExposureConfig& config)
+{
+  std::uint32_t flags = 0;
+  std::uint32_t labelCount = 0;
+
+  if (!reader.String(config.id) || !reader.String(config.name) ||
+      !reader.String(config.group) || !reader.String(config.unit) ||
+      !reader.F64(config.minValue) || !reader.F64(config.maxValue) ||
+      !reader.F64(config.skew) || !reader.F64(config.displayScale) ||
+      !reader.U32(flags) || !reader.U32(labelCount) || labelCount > reader.Remaining())
+    return false;
+
+  config.flags = static_cast<ParameterFlags>(flags);
+  config.valueLabels.resize(labelCount);
+
+  for (std::string& label : config.valueLabels)
+  {
+    if (!reader.String(label))
+      return false;
+  }
+
+  return true;
+}
 } // namespace
 
 std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
@@ -216,6 +269,13 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
       writer.String(key);
       writer.String(value);
     }
+
+    // Version 6: typed inline exposure config, written when present.
+    const bool hasExposure = HasExposureConfig(node);
+    writer.U32(hasExposure ? 1u : 0u);
+
+    if (hasExposure)
+      WriteExposure(writer, node.exposure);
   }
 
   writer.U32(static_cast<std::uint32_t>(graph.wires.size()));
@@ -283,15 +343,14 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Migration hook: version 5 is current. Version 2/3 have no external input
-  // layouts or control wires (defaults: mono, none); older chunks are
-  // rejected, never reinterpreted.
-  if (version != 2 && version != 3 && version != 4 && version != 5)
+  // Version 6 is the current split format. Older graph chunks belong to
+  // pre-split product documents and are deliberately rejected, not
+  // reinterpreted.
+  if (version != 6)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
                       "chunk version " + std::to_string(version) +
-                        " is not supported (v1 documents are gone with the blank-slate "
-                        "v2 format)");
+                        " is not supported (pre-split graph chunks are rejected)");
     return false;
   }
 
@@ -312,9 +371,8 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     std::uint32_t enabled = 1;
     std::uint32_t parameterCount = 0;
 
-    if (!reader.U64(node.id) || !reader.String(node.typeId) ||
-        (version >= 3 && !reader.U32(enabled)) || !reader.U32(parameterCount) ||
-        parameterCount > reader.Remaining())
+    if (!reader.U64(node.id) || !reader.String(node.typeId) || !reader.U32(enabled) ||
+        !reader.U32(parameterCount) || parameterCount > reader.Remaining())
     {
       error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
       return false;
@@ -354,6 +412,20 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
 
       node.state[key] = std::move(value);
     }
+
+    std::uint32_t hasExposure = 0;
+
+    if (!reader.U32(hasExposure) || hasExposure > 1)
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
+    }
+
+    if (hasExposure != 0 && !ReadExposure(reader, node.exposure))
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
+    }
   }
 
   std::uint32_t wireCount = 0;
@@ -376,16 +448,13 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     }
   }
 
-  const bool hasLayoutsAndControl = version >= 4;
-
-  if (!ReadEndpoints(reader, loaded.inputs, hasLayoutsAndControl) ||
+  if (!ReadEndpoints(reader, loaded.inputs, true) ||
       !ReadEndpoints(reader, loaded.outputs, false))
   {
     error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
     return false;
   }
 
-  if (hasLayoutsAndControl)
   {
     std::uint32_t controlCount = 0;
 
@@ -404,19 +473,6 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
       {
         error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
         return false;
-      }
-
-      // Version 4 carried per-wire scale/offset; version 5 wires are plain.
-      if (version == 4)
-      {
-        double ignoredScale = 1.0;
-        double ignoredOffset = 0.0;
-
-        if (!reader.F64(ignoredScale) || !reader.F64(ignoredOffset))
-        {
-          error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
-          return false;
-        }
       }
     }
   }
