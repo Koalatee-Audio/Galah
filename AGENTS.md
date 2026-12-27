@@ -66,8 +66,8 @@ chrome and preset browser live in `galahhost`/`galahiplug`.
 The single-document product builder is split into three parts: GalahLab,
 GalahStudio and GalahHost. The exposure schema, pure lab document, subgraph
 node, studio archive, host loading, legacy cleanup and BinChicken conversion
-are implemented. See `docs/plans/lab-studio-split.md` and
-`docs/design/state-versions.md` for the formats.
+are implemented. See `docs/design/state-versions.md` for the formats and
+`docs/plans/galah-platform.md` for the remaining phase work.
 
 - **GalahLab** edits a reusable pure graph document saved as
   `.galahlab.json`: graph, node positions, wires and inline exposure
@@ -304,10 +304,9 @@ are implemented. See `docs/plans/lab-studio-split.md` and
   7/6; the version defaults to the root `CMakeLists.txt` project version.
 - Commit messages are one imperative sentence about the change ("Add ...",
   "Record ...", "Fix ..."), with no type prefixes.
-- G11's details live in `docs/plans/product-from-graph.md`; the platform plan
-  links to it. That single-document model is superseded by the 2026-12-27 tool
-  split in `docs/plans/lab-studio-split.md`; the split formats above are the
-  current tree.
+- The split formats above are the current tree and are documented in
+  `docs/design/state-versions.md`; `docs/plans/galah-platform.md` tracks the
+  remaining phases and `docs/plans/backlog.md` holds deferred work.
 - Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
   holds the shared geometry (header with the centred preset dropdown in every
   format; standalone-only footer with the status readout, the input Mono/Stereo

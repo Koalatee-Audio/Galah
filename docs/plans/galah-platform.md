@@ -1,11 +1,10 @@
 # Galah platform plan
 
-**Status:** in progress (G0-G7, G9-G10 and G11's P0-P8 done; G8 has the
-pedal-board view deferred to G12; G11 is the first product, its final listening
-acceptance is still a manual check; G13's GalahLab/GalahStudio/GalahHost split
-is implemented - core exposure, pure lab documents, subgraph/component nodes,
-studio archives, host loading, the UI app split, legacy cleanup and the
-BinChicken conversion are done; final verification remains).
+**Status:** in progress (G0-G7, G9-G10 and G13's GalahLab/GalahStudio/GalahHost
+split are implemented, with the split formats merged; G8 has the pedal-board
+view deferred to G12; G11 is the first product - P0-P8 done, final listening
+acceptance is still a manual check; G12 is not started; G13's only open item
+is a manual interactive canvas-editing check).
 **Created:** 2026-12-16.
 **Updated:** 2026-12-27.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
@@ -358,8 +357,9 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - [x] **Header actions:** native iPlug menu bar removed; a settings icon
     button opens the preferences dialog (the accelerator table stays for the
     debug shortcuts).
-  - [ ] **Search field:** make it a themed galahiplug input - the text entry
+  - [x] **Search field:** make it a themed galahiplug input - the text entry
     currently turns white because its colors are not taken from the Theme.
+    (`TextEntryControl` now styles both the field and the entry from the Theme.)
   - [x] **List component:** `galahiplug/ListControl.h` - grouped, vertically
     scrollable list with optional filtering and a selection callback.
   - [x] **List look:** flat text rows with a hover highlight and group
@@ -410,8 +410,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
 - [ ] **G11 - The first product.** (Was G10, G9, and G7 before that.)
   Build one complete product instead of a pedal library: a boutique
   black-metal distortion pedal, packaged by `galahhost`. It proves the
-  lab-file-to-product design in `docs/plans/product-from-graph.md`; the wider
-  pedal library comes once one product ships.
+  lab-file-to-product design in the G13 split formats; the wider pedal
+  library comes once one product ships.
   - Named "Bin Chicken" (the ibis), with a boutique black-metal look.
   - DSP: a cold, high-gain distortion assembled from small nodes, not one
     distortion node: `in -> gain_db (Drive) -> bias -> waveshaper -> dc_block
@@ -462,15 +462,15 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     the graph document plus every host parameter, is restored into the runtime
     and re-prepared on `OnRestoreState`. Loading the VST3 in a host and
     confirming the state round-trip is still to be done.
-  - **2026-12-22:** Continued in `docs/plans/product-from-graph.md`: the lab
-    product editor (parameters, UI spec, live preview with layout editing),
-    the pedal controls, tempo-synced calculations for the Fat slapback, and
-    the logic-block primitives (`switch`/`router`, structural switches through
-    `NodeDesc::enabled` with graph state v3). P0-P4 are done there; P5's
-    state round-trip is verified with the VST3 SDK validator and the CLAP
-    state host.
-  - **2026-12-24:** P5 and P6 of `docs/plans/product-from-graph.md` are done:
-    the generic `ProductPlugin`, the versioned state, the descriptor/asset
+  - **2026-12-22:** Product-builder work (P0-P4): the lab product editor
+    (parameters, UI spec, live preview with layout editing), the pedal
+    controls, tempo-synced calculations for the Fat slapback, and the
+    logic-block primitives (`switch`/`router`, structural switches through
+    `NodeDesc::enabled` with graph state v3). P0-P4 are done; P5's state
+    round-trip is verified with the VST3 SDK validator and the CLAP state
+    host.
+  - **2026-12-24:** P5 and P6 of the product-builder work are done: the
+    generic `ProductPlugin`, the versioned state, the descriptor/asset
     embedding, the shared UI element factory, theme editing, meter output
     parameters and designer undo/redo. P7 and P8 remain.
   - **2026-12-24 (P7):** P7 is done. Every product format now has a header with
@@ -491,23 +491,24 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     plumbing. `BinChicken` now derives from it and keeps only its document,
     theme and editor extras. The VST3 validator (47 tests, including state
     transitions) runs from the new `scripts/vst3-validator.ps1`.
-  - **2026-12-24 (P8):** P8 is done: `switch_structural` drives structural branch disabling; document-driven bypass/on-off via graph branches and bound footswitch/LED elements; inactive UI controls disable themselves; new `noise_gate`, `compressor`, `reverb` and `band_splitter` composite nodes plus `ir_stereo`/NAM `lite` registration; canvas structural state. See `docs/plans/product-from-graph.md` for details and verification.
-  - **2026-12-25 (P8 usability rework):** channel layouts are now derived from the graph (external input layout on the lab "in" node; flexible processors inherit along wires; no per-node `channels` toggle). Logic blocks are graph nodes connected by `GraphDesc::controlWires` through parameter input/output sockets (`macro`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select`); the product-level macros/calculations lists were removed (document v6 migrates them). See `docs/plans/product-from-graph.md`.
+  - **2026-12-24 (P8):** P8 is done: `switch_structural` drives structural branch disabling; document-driven bypass/on-off via graph branches and bound footswitch/LED elements; inactive UI controls disable themselves; new `noise_gate`, `compressor`, `reverb` and `band_splitter` composite nodes plus `ir_stereo`/NAM `lite` registration; canvas structural state. Verified with tests and the VST3/CLAP validators.
+  - **2026-12-25 (P8 usability rework):** channel layouts are now derived from the graph (external input layout on the lab "in" node; flexible processors inherit along wires; no per-node `channels` toggle). Logic blocks are graph nodes connected by `GraphDesc::controlWires` through parameter input/output sockets (`macro`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select`); the product-level macros/calculations lists were removed (document v6 migrates them).
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and
   acceptance to be filled in with the product adoption.
-- [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** (In progress; see
-  `docs/plans/lab-studio-split.md`.) Split product
-  authoring into a reusable pure-graph lab (`.galahlab.json`), a product UI
-  studio (`.galahstudio.zip`) and a host library that embeds the archive.
-  Exposed parameters become explicit `exposed_value`/`exposed_output` graph
-  nodes with inline typed configuration on `NodeDesc`; the Parameters tab and
-  separate product descriptor go away; subgraph/component nodes reference
-  other lab files by relative path and can be exploded/flattened. This is a
-  deliberate format break: old v7 product documents, descriptors, state and
-  presets are not migrated. Detailed decisions, checklist and acceptance are
-  in `docs/plans/lab-studio-split.md`; formats are listed in
+- [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** Implemented and
+  merged (2026-12-27): split product authoring into a reusable pure-graph lab
+  (`.galahlab.json`, v9), a product UI studio (`.galahstudio.zip`, archive v1
+  / project v2) and a host library that embeds the archive. Exposed parameters
+  are explicit `exposed_value`/`exposed_output` graph nodes with inline typed
+  configuration on `NodeDesc`; the Parameters tab and separate product
+  descriptor are gone; subgraph/component nodes reference other lab files by
+  relative path and can be exploded/flattened. This is a deliberate format
+  break: old v7 product documents, descriptors, state and presets are
+  rejected, not migrated. Full release build, tests, CLAP/VST3 validators and
+  off-screen captures passed. Remaining: manual/interactive GalahLab
+  canvas-editing check (not possible in Den mode). Formats are listed in
   `docs/design/state-versions.md`.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
@@ -528,11 +529,11 @@ None right now.
   and `resources/`); GalahHost embeds and hosts the archive. Exposed values and
   outputs are explicit graph nodes configured inline on `NodeDesc`; the
   Parameters tab, product descriptor and old v7 formats are dropped rather than
-  migrated. See `docs/plans/lab-studio-split.md`.
+  migrated; see `docs/design/state-versions.md` for the current formats.
 - `Processor` is the public name (`Transform` was only a short form).
 - Host parameter surface: iPlug2 parameter counts are runtime ints, so a
   product registers a curated list of exposed parameters and maps them onto the
-  graph's flattened namespace (see `docs/plans/product-from-graph.md`).
+  graph's flattened namespace.
 
 ## Risks
 
@@ -586,4 +587,4 @@ None right now.
 | 2026-12-19 | G8 (partial) | In progress | Graph editor stack moved to `galahiplug` (`GraphDocument`, `NodeCatalog`, `GraphCanvasControl`) plus `ThemePopupMenu`, `ApplyDarkTitleBar` and `ResolveDialogPath`; first Dropbear-driven kit (`Modal`/`ModalStack`, `DialKnobControl`, `OuterRoundedTabSwitchControl`, draw/text helpers) adapted to `Theme`. GalahLab-app builds in Release and `galah_tests` passes; product adoption and the remaining product controls are still open |
 | 2026-12-19 | Control gallery | Done | `examples/ControlGallery` previews the `galahiplug` kit (theme palette, chrome, parameter fields, dial knobs, tab switch, modal stack, graph canvas) as a standalone APP; builds and runs, `galah_tests` passes |
 | 2026-12-19 | Theme fonts + gallery | Done | `Theme::fontBody`/`fontDisplay`; IBM Plex Sans Medium and Space Grotesk bundled in the gallery with a root `THIRD_PARTY_NOTICES.md` and `LICENSES/`; the palette panel height now derives from the theme so the type samples never clip |
-| 2026-12-27 | G13 tool split | Decided | Split GalahLab / GalahStudio / GalahHost; pure `.galahlab.json` graphs with `exposed_value`/`exposed_output` nodes configured inline on `NodeDesc`, subgraph/component nodes for reusable lab files, `.galahstudio.zip` product archive and embedded host loading; old v7 formats rejected. Documented in `docs/plans/lab-studio-split.md`, `docs/design/state-versions.md` and `docs/design/processor-contract.md`; implemented with legacy formats removed and BinChicken converted |
+| 2026-12-27 | G13 tool split | Decided | Split GalahLab / GalahStudio / GalahHost; pure `.galahlab.json` graphs with `exposed_value`/`exposed_output` nodes configured inline on `NodeDesc`, subgraph/component nodes for reusable lab files, `.galahstudio.zip` product archive and embedded host loading; old v7 formats rejected. Documented in `docs/design/state-versions.md` and `docs/design/processor-contract.md`; implemented and merged with legacy formats removed and BinChicken converted |
