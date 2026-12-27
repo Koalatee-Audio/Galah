@@ -793,6 +793,9 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
   if (std::getenv("GALAH_STUDIO_LAYOUT") != nullptr)
     mPreviewLayout = true;
 
+  if (std::getenv("GALAH_STUDIO_LIVE") != nullptr)
+    mPreviewLayout = false;
+
   CreateTimer();
 
 #if IPLUG_EDITOR
