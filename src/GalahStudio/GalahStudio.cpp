@@ -703,7 +703,7 @@ private:
       const IRECT labelBounds(row.L, row.T, row.L + 74.f, row.T + 22.f);
       const IRECT controlBounds(row.L + 78.f, row.T, row.R, row.T + 24.f);
       mLabels.push_back({label, labelBounds});
-      control->SetRECT(controlBounds);
+      control->SetTargetAndDrawRECTs(controlBounds);
       control->Hide(false);
       row = row.GetReducedFromTop(28.f);
     };
@@ -746,8 +746,10 @@ private:
       mLabels.push_back({"Position", labelBounds});
       const float controlLeft = row.L + 78.f;
       const float width = (row.R - controlLeft - 6.f) * 0.5f;
-      mXEntry->SetRECT(IRECT(controlLeft, row.T, controlLeft + width, row.T + 24.f));
-      mYEntry->SetRECT(IRECT(controlLeft + width + 6.f, row.T, row.R, row.T + 24.f));
+      mXEntry->SetTargetAndDrawRECTs(
+        IRECT(controlLeft, row.T, controlLeft + width, row.T + 24.f));
+      mYEntry->SetTargetAndDrawRECTs(
+        IRECT(controlLeft + width + 6.f, row.T, row.R, row.T + 24.f));
       mXEntry->Hide(false);
       mYEntry->Hide(false);
       row = row.GetReducedFromTop(28.f);
@@ -759,8 +761,10 @@ private:
       mLabels.push_back({"Size", labelBounds});
       const float controlLeft = row.L + 78.f;
       const float width = (row.R - controlLeft - 6.f) * 0.5f;
-      mWEntry->SetRECT(IRECT(controlLeft, row.T, controlLeft + width, row.T + 24.f));
-      mHEntry->SetRECT(IRECT(controlLeft + width + 6.f, row.T, row.R, row.T + 24.f));
+      mWEntry->SetTargetAndDrawRECTs(
+        IRECT(controlLeft, row.T, controlLeft + width, row.T + 24.f));
+      mHEntry->SetTargetAndDrawRECTs(
+        IRECT(controlLeft + width + 6.f, row.T, row.R, row.T + 24.f));
       mWEntry->Hide(false);
       mHEntry->Hide(false);
     }
@@ -1130,8 +1134,8 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
 
     const auto attachElementPicker = [&]()
     {
-      const IRECT panelBounds(bounds.MW() - 210.f, bounds.MH() - 180.f,
-                              bounds.MW() + 210.f, bounds.MH() + 180.f);
+      const IRECT panelBounds(bounds.MW() - 330.f, bounds.MH() - 200.f,
+                              bounds.MW() + 330.f, bounds.MH() + 200.f);
       mElementEditor = new galah::iplug::ElementEditorModal(bounds, panelBounds, theme);
       pGraphics->AttachControl(mElementEditor);
       mElementEditor->SetModalStack(&mModalStack);
