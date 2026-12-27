@@ -997,6 +997,14 @@ public:
       };
       AddChildControl(mIdEntry);
 
+      mVersionEntry = new TextEntryControl(FieldBounds(3), "", mTheme);
+      mVersionEntry->OnChange = [this](const char* text)
+      {
+        mDraft.Product().version = text != nullptr ? text : "";
+        SyncValidity();
+      };
+      AddChildControl(mVersionEntry);
+
       const IRECT buttonRow = ButtonRowBounds();
       constexpr float kButtonWidth = 112.f;
       const IRECT confirmBounds(buttonRow.R - 2.f * kButtonWidth - 8.f, buttonRow.T,
@@ -1024,6 +1032,7 @@ public:
     mDraft.Product().name = "Product";
     mDraft.Product().manufacturer = "Koalatee Audio";
     mDraft.Product().uniqueId = "Prdt";
+    mDraft.Product().version = "0.1.0";
 
     if (mPicker != nullptr)
       mPicker->SetFile({});
@@ -1063,9 +1072,9 @@ public:
     g.DrawText(sectionText, "PRODUCT",
                IRECT(inner.L + 4.f, mPanelBounds.T + 262.f, inner.R, mPanelBounds.T + 278.f));
 
-    static const char* const kFieldLabels[] = {"Name", "Manufacturer", "ID"};
+    static const char* const kFieldLabels[] = {"Name", "Manufacturer", "ID", "Version"};
 
-    for (int row = 0; row < 3; ++row)
+    for (int row = 0; row < 4; ++row)
     {
       const IRECT bounds = FieldBounds(row);
       g.DrawText(labelText, kFieldLabels[row],
@@ -1167,7 +1176,7 @@ private:
 
   void SetFieldsEnabled(bool enabled)
   {
-    for (TextEntryControl* entry : {mNameEntry, mMfrEntry, mIdEntry})
+    for (TextEntryControl* entry : {mNameEntry, mMfrEntry, mIdEntry, mVersionEntry})
     {
       if (entry != nullptr)
         entry->SetDisabled(!enabled);
@@ -1184,6 +1193,9 @@ private:
 
     if (mIdEntry != nullptr)
       mIdEntry->SetText(mDraft.Product().uniqueId.c_str());
+
+    if (mVersionEntry != nullptr)
+      mVersionEntry->SetText(mDraft.Product().version.c_str());
   }
 
   void Browse()
@@ -1228,6 +1240,7 @@ private:
       mDraft.Product().name = "Product";
       mDraft.Product().manufacturer = "Koalatee Audio";
       mDraft.Product().uniqueId = "Prdt";
+      mDraft.Product().version = "0.1.0";
       mError = error;
       if (mPicker != nullptr)
         mPicker->SetFile(file);
@@ -1240,6 +1253,7 @@ private:
     loaded.Product().name = file.stem().stem().string();
     loaded.Product().manufacturer = "Koalatee Audio";
     loaded.Product().uniqueId = "Prdt";
+    loaded.Product().version = "0.1.0";
     mDraft = std::move(loaded);
     mImportOk = true;
 
@@ -1305,6 +1319,7 @@ private:
   TextEntryControl* mNameEntry = nullptr;
   TextEntryControl* mMfrEntry = nullptr;
   TextEntryControl* mIdEntry = nullptr;
+  TextEntryControl* mVersionEntry = nullptr;
   ActionButtonControl* mConfirmButton = nullptr;
 };
 } // namespace galah::iplug
@@ -1647,8 +1662,8 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
 
     const auto attachNewProject = [&]()
     {
-      const IRECT panelBounds(bounds.MW() - 350.f, bounds.MH() - 225.f,
-                              bounds.MW() + 350.f, bounds.MH() + 225.f);
+      const IRECT panelBounds(bounds.MW() - 350.f, bounds.MH() - 240.f,
+                              bounds.MW() + 350.f, bounds.MH() + 240.f);
       mNewProjectModal = new galah::iplug::NewProjectModal(bounds, panelBounds, theme);
       pGraphics->AttachControl(mNewProjectModal);
       mNewProjectModal->SetModalStack(&mModalStack);
@@ -2849,9 +2864,9 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
   {
     const IRECT row = metaRows.GetFromTop(22.f);
     metaRows = metaRows.GetReducedFromTop(26.f);
-    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(44.f), label, smallText));
+    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(56.f), label, smallText));
     auto* entry =
-      new galah::iplug::TextEntryControl(row.GetReducedFromLeft(48.f), value.c_str(), theme);
+      new galah::iplug::TextEntryControl(row.GetReducedFromLeft(60.f), value.c_str(), theme);
     entry->OnChange = std::move(onChange);
     pGraphics->AttachControl(entry);
   };
@@ -2874,6 +2889,13 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
   {
     PushUndo("product.uniqueId");
     mProject.Product().uniqueId = std::string(text != nullptr ? text : "").substr(0, 4);
+    mDirty = true;
+    ReportProductStatus();
+  });
+  addMetaRow("Version", mProject.Product().version, [this](const char* text)
+  {
+    PushUndo("product.version");
+    mProject.Product().version = text != nullptr ? text : "";
     mDirty = true;
     ReportProductStatus();
   });

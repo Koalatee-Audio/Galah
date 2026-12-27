@@ -215,10 +215,14 @@ are implemented. See `docs/plans/lab-studio-split.md` and
   (`Ctrl+Z` / `Ctrl+Shift+Z` and header buttons).
 - Current split formats (see `docs/design/state-versions.md`):
   `.galahlab.json` v9 (pure graph, positions, inline exposed-node config and
-  `subgraph` relative paths; graph chunk/JSON v7); `.galahstudio.zip` v1
-  (`project.galahstudio.json` with metadata/UI spec/theme, `main.galahlab.json`,
-  `labs/` dependency lab files and `resources/`); product state and
-  `.galahpreset` v2. Legacy `ProductDescriptor`, old single product documents,
+  `subgraph` relative paths; graph chunk/JSON v7); `.galahstudio.zip` archive
+  v1, project JSON v2 (`project.galahstudio.json` with metadata including
+  `product.version`, UI spec/theme, `main.galahlab.json`, `labs/` dependency
+  lab files and `resources/`); product state and `.galahpreset` v2.
+  `galah_add_product()` supplies iPlug's `PLUG_VERSION_HEX` and
+  `PLUG_VERSION_STR` compile definitions from `product.version`; product
+  `config.h` files keep their version macros behind `#ifndef` fallbacks.
+  Legacy `ProductDescriptor`, old single product documents,
   `ProductRuntime::Load`, the JSON `ProductPlugin` constructor and legacy
   `galah_add_product()` JSON branch are removed; old formats are rejected.
   Logic blocks (value, math, scale_offset, clamp, tempo_sync, unit_conversion,

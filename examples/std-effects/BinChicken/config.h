@@ -1,7 +1,13 @@
 #define PLUG_NAME "Bin Chicken"
 #define PLUG_MFR "KoalateeAudio"
-#define PLUG_VERSION_HEX 0x00010000
+// galah_add_product() supplies both version macros from the studio archive's
+// product.version; the fallback keeps the config valid when included directly.
+#ifndef PLUG_VERSION_HEX
+#define PLUG_VERSION_HEX 0x00000100
+#endif
+#ifndef PLUG_VERSION_STR
 #define PLUG_VERSION_STR "0.1.0"
+#endif
 #define PLUG_UNIQUE_ID 'BnCk'
 #define PLUG_MFR_ID 'KltA'
 #define PLUG_URL_STR "https://koalatee.audio"

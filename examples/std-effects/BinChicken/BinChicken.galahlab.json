@@ -1,7 +1,91 @@
 {
-  "version": 9,
-  "nextId": 30,
   "graph": {
+    "controlWires": [
+      {
+        "fromNode": 20,
+        "fromParameter": "value",
+        "toNode": 0,
+        "toParameter": "gain"
+      },
+      {
+        "fromNode": 21,
+        "fromParameter": "value",
+        "toNode": 2,
+        "toParameter": "bias"
+      },
+      {
+        "fromNode": 22,
+        "fromParameter": "value",
+        "toNode": 8,
+        "toParameter": "frequency"
+      },
+      {
+        "fromNode": 23,
+        "fromParameter": "value",
+        "toNode": 9,
+        "toParameter": "frequency"
+      },
+      {
+        "fromNode": 24,
+        "fromParameter": "value",
+        "toNode": 10,
+        "toParameter": "gain"
+      },
+      {
+        "fromNode": 25,
+        "fromParameter": "value",
+        "toNode": 11,
+        "toParameter": "gain"
+      },
+      {
+        "fromNode": 26,
+        "fromParameter": "value",
+        "toNode": 12,
+        "toParameter": "mix"
+      },
+      {
+        "fromNode": 15,
+        "fromParameter": "value",
+        "toNode": 6,
+        "toParameter": "gain0"
+      },
+      {
+        "fromNode": 15,
+        "fromParameter": "value",
+        "toNode": 18,
+        "toParameter": "input"
+      },
+      {
+        "fromNode": 18,
+        "fromParameter": "out",
+        "toNode": 6,
+        "toParameter": "gain1"
+      },
+      {
+        "fromNode": 16,
+        "fromParameter": "value",
+        "toNode": 14,
+        "toParameter": "gain0"
+      },
+      {
+        "fromNode": 16,
+        "fromParameter": "value",
+        "toNode": 19,
+        "toParameter": "input"
+      },
+      {
+        "fromNode": 19,
+        "fromParameter": "out",
+        "toNode": 14,
+        "toParameter": "gain1"
+      },
+      {
+        "fromNode": 17,
+        "fromParameter": "out",
+        "toNode": 12,
+        "toParameter": "time"
+      }
+    ],
     "inputs": [
       {
         "node": 13,
@@ -146,44 +230,50 @@
         "type": "mixer2"
       },
       {
+        "exposure": {
+          "displayScale": 100.0,
+          "flags": [],
+          "group": "Output",
+          "id": "mix",
+          "max": 1.0,
+          "min": 0.0,
+          "name": "Mix",
+          "skew": 1.0,
+          "unit": "%",
+          "valueLabels": []
+        },
         "id": 18,
         "parameters": {
           "value": 0.5
         },
         "state": {},
-        "type": "exposed_value",
-        "exposure": {
-          "id": "mix",
-          "name": "Mix",
-          "group": "Output",
-          "min": 0.0,
-          "max": 1.0,
-          "skew": 1.0,
-          "unit": "%",
-          "displayScale": 100.0,
-          "flags": [],
-          "valueLabels": []
-        }
+        "type": "exposed_value"
       },
       {
-        "id": 19,
-        "parameters": {
-          "value": 0.0
-        },
-        "state": {},
-        "type": "exposed_value",
         "exposure": {
-          "id": "bypass",
-          "name": "Bypass",
+          "displayScale": 1.0,
+          "flags": [
+            "stepped",
+            "boolean"
+          ],
           "group": "Output",
-          "min": 0.0,
+          "id": "bypass",
           "max": 1.0,
+          "min": 0.0,
+          "name": "Bypass",
           "skew": 1.0,
           "unit": "",
-          "displayScale": 1.0,
-          "flags": [],
-          "valueLabels": []
-        }
+          "valueLabels": [
+            "Off",
+            "On"
+          ]
+        },
+        "id": 19,
+        "parameters": {
+          "value": 1.0
+        },
+        "state": {},
+        "type": "exposed_value"
       },
       {
         "id": 20,
@@ -214,144 +304,144 @@
         "type": "scale_offset"
       },
       {
+        "exposure": {
+          "displayScale": 1.0,
+          "flags": [],
+          "group": "Gain",
+          "id": "drive",
+          "max": 48.0,
+          "min": -24.0,
+          "name": "Drive",
+          "skew": 1.0,
+          "unit": "dB",
+          "valueLabels": []
+        },
         "id": 23,
         "parameters": {
           "value": 18.0
         },
         "state": {},
-        "type": "exposed_value",
-        "exposure": {
-          "id": "drive",
-          "name": "Drive",
-          "group": "Gain",
-          "min": -24.0,
-          "max": 48.0,
-          "skew": 1.0,
-          "unit": "dB",
-          "displayScale": 1.0,
-          "flags": [],
-          "valueLabels": []
-        }
+        "type": "exposed_value"
       },
       {
+        "exposure": {
+          "displayScale": 100.0,
+          "flags": [],
+          "group": "Gain",
+          "id": "bias",
+          "max": 0.5,
+          "min": -0.5,
+          "name": "Bias",
+          "skew": 1.0,
+          "unit": "%",
+          "valueLabels": []
+        },
         "id": 24,
         "parameters": {
           "value": 0.2
         },
         "state": {},
-        "type": "exposed_value",
-        "exposure": {
-          "id": "bias",
-          "name": "Bias",
-          "group": "Gain",
-          "min": -0.5,
-          "max": 0.5,
-          "skew": 1.0,
-          "unit": "%",
-          "displayScale": 100.0,
-          "flags": [],
-          "valueLabels": []
-        }
+        "type": "exposed_value"
       },
       {
+        "exposure": {
+          "displayScale": 1.0,
+          "flags": [],
+          "group": "Tone",
+          "id": "low",
+          "max": 2000.0,
+          "min": 20.0,
+          "name": "Low",
+          "skew": 0.5,
+          "unit": "Hz",
+          "valueLabels": []
+        },
         "id": 25,
         "parameters": {
           "value": 120.0
         },
         "state": {},
-        "type": "exposed_value",
-        "exposure": {
-          "id": "low",
-          "name": "Low",
-          "group": "Tone",
-          "min": 20.0,
-          "max": 2000.0,
-          "skew": 0.5,
-          "unit": "Hz",
-          "displayScale": 1.0,
-          "flags": [],
-          "valueLabels": []
-        }
+        "type": "exposed_value"
       },
       {
+        "exposure": {
+          "displayScale": 1.0,
+          "flags": [],
+          "group": "Tone",
+          "id": "high",
+          "max": 12000.0,
+          "min": 1000.0,
+          "name": "High",
+          "skew": 0.5,
+          "unit": "Hz",
+          "valueLabels": []
+        },
         "id": 26,
         "parameters": {
           "value": 6000.0
         },
         "state": {},
-        "type": "exposed_value",
-        "exposure": {
-          "id": "high",
-          "name": "High",
-          "group": "Tone",
-          "min": 1000.0,
-          "max": 12000.0,
-          "skew": 0.5,
-          "unit": "Hz",
-          "displayScale": 1.0,
-          "flags": [],
-          "valueLabels": []
-        }
+        "type": "exposed_value"
       },
       {
+        "exposure": {
+          "displayScale": 1.0,
+          "flags": [],
+          "group": "Tone",
+          "id": "presence",
+          "max": 12.0,
+          "min": -12.0,
+          "name": "Presence",
+          "skew": 1.0,
+          "unit": "dB",
+          "valueLabels": []
+        },
         "id": 27,
         "parameters": {
           "value": 4.0
         },
         "state": {},
-        "type": "exposed_value",
-        "exposure": {
-          "id": "presence",
-          "name": "Presence",
-          "group": "Tone",
-          "min": -12.0,
-          "max": 12.0,
-          "skew": 1.0,
-          "unit": "dB",
-          "displayScale": 1.0,
-          "flags": [],
-          "valueLabels": []
-        }
+        "type": "exposed_value"
       },
       {
+        "exposure": {
+          "displayScale": 1.0,
+          "flags": [],
+          "group": "Output",
+          "id": "level",
+          "max": 0.0,
+          "min": -48.0,
+          "name": "Level",
+          "skew": 1.0,
+          "unit": "dB",
+          "valueLabels": []
+        },
         "id": 28,
         "parameters": {
           "value": -20.0
         },
         "state": {},
-        "type": "exposed_value",
-        "exposure": {
-          "id": "level",
-          "name": "Level",
-          "group": "Output",
-          "min": -48.0,
-          "max": 0.0,
-          "skew": 1.0,
-          "unit": "dB",
-          "displayScale": 1.0,
-          "flags": [],
-          "valueLabels": []
-        }
+        "type": "exposed_value"
       },
       {
+        "exposure": {
+          "displayScale": 100.0,
+          "flags": [],
+          "group": "Output",
+          "id": "fat",
+          "max": 1.0,
+          "min": 0.0,
+          "name": "Fat",
+          "skew": 1.0,
+          "unit": "%",
+          "valueLabels": []
+        },
         "id": 29,
         "parameters": {
           "value": 0.25
         },
         "state": {},
-        "type": "exposed_value",
-        "exposure": {
-          "id": "fat",
-          "name": "Fat",
-          "group": "Output",
-          "min": 0.0,
-          "max": 1.0,
-          "skew": 1.0,
-          "unit": "%",
-          "displayScale": 100.0,
-          "flags": [],
-          "valueLabels": []
-        }
+        "type": "exposed_value"
       }
     ],
     "outputs": [
@@ -458,210 +548,126 @@
         "toNode": 14,
         "toPort": 1
       }
-    ],
-    "controlWires": [
-      {
-        "fromNode": 20,
-        "fromParameter": "value",
-        "toNode": 0,
-        "toParameter": "gain"
-      },
-      {
-        "fromNode": 21,
-        "fromParameter": "value",
-        "toNode": 2,
-        "toParameter": "bias"
-      },
-      {
-        "fromNode": 22,
-        "fromParameter": "value",
-        "toNode": 8,
-        "toParameter": "frequency"
-      },
-      {
-        "fromNode": 23,
-        "fromParameter": "value",
-        "toNode": 9,
-        "toParameter": "frequency"
-      },
-      {
-        "fromNode": 24,
-        "fromParameter": "value",
-        "toNode": 10,
-        "toParameter": "gain"
-      },
-      {
-        "fromNode": 25,
-        "fromParameter": "value",
-        "toNode": 11,
-        "toParameter": "gain"
-      },
-      {
-        "fromNode": 26,
-        "fromParameter": "value",
-        "toNode": 12,
-        "toParameter": "mix"
-      },
-      {
-        "fromNode": 15,
-        "fromParameter": "value",
-        "toNode": 6,
-        "toParameter": "gain0"
-      },
-      {
-        "fromNode": 15,
-        "fromParameter": "value",
-        "toNode": 18,
-        "toParameter": "input"
-      },
-      {
-        "fromNode": 18,
-        "fromParameter": "out",
-        "toNode": 6,
-        "toParameter": "gain1"
-      },
-      {
-        "fromNode": 16,
-        "fromParameter": "value",
-        "toNode": 14,
-        "toParameter": "gain0"
-      },
-      {
-        "fromNode": 16,
-        "fromParameter": "value",
-        "toNode": 19,
-        "toParameter": "input"
-      },
-      {
-        "fromNode": 19,
-        "fromParameter": "out",
-        "toNode": 14,
-        "toParameter": "gain1"
-      },
-      {
-        "fromNode": 17,
-        "fromParameter": "out",
-        "toNode": 12,
-        "toParameter": "time"
-      }
     ]
   },
+  "nextId": 30,
   "positions": {
     "1": {
-      "x": 20,
-      "y": 277
-    },
-    "2": {
-      "x": 4400,
-      "y": 277
-    },
-    "3": {
-      "x": 470,
-      "y": 258
-    },
-    "4": {
-      "x": 770,
-      "y": 246
-    },
-    "5": {
-      "x": 1070,
-      "y": 258
-    },
-    "6": {
-      "x": 1370,
-      "y": 258
-    },
-    "7": {
-      "x": 1670,
-      "y": 76
-    },
-    "8": {
-      "x": 1670,
-      "y": 416
-    },
-    "9": {
-      "x": 1970,
-      "y": 246
+      "x": 20.0,
+      "y": 277.0
     },
     "10": {
-      "x": 2270,
-      "y": 258
+      "x": 2270.0,
+      "y": 258.0
     },
     "11": {
-      "x": 2570,
-      "y": 222
+      "x": 2570.0,
+      "y": 222.0
     },
     "12": {
-      "x": 2870,
-      "y": 222
+      "x": 2870.0,
+      "y": 222.0
     },
     "13": {
-      "x": 3170,
-      "y": 222
+      "x": 3170.0,
+      "y": 222.0
     },
     "14": {
-      "x": 3470,
-      "y": 258
+      "x": 3470.0,
+      "y": 258.0
     },
     "15": {
-      "x": 3770,
-      "y": 234
+      "x": 3770.0,
+      "y": 234.0
     },
     "16": {
-      "x": 160,
-      "y": 258
+      "x": 160.0,
+      "y": 258.0
     },
     "17": {
-      "x": 4070,
-      "y": 246
+      "x": 4119.0,
+      "y": 33.0
     },
     "18": {
-      "x": 1400,
-      "y": 580
+      "x": 1400.0,
+      "y": 580.0
     },
     "19": {
-      "x": 3810,
-      "y": 580
+      "x": 3810.0,
+      "y": 580.0
+    },
+    "2": {
+      "x": 4400.0,
+      "y": 277.0
     },
     "20": {
-      "x": 3470,
-      "y": 410
+      "x": 3470.0,
+      "y": 410.0
     },
     "21": {
-      "x": 1670,
-      "y": 760
+      "x": 1670.0,
+      "y": 760.0
     },
     "22": {
-      "x": 4070,
-      "y": 410
+      "x": 4178.0,
+      "y": 479.0
     },
     "23": {
-      "x": 210,
-      "y": 580
+      "x": 210.0,
+      "y": 580.0
     },
     "24": {
-      "x": 810,
-      "y": 580
+      "x": 810.0,
+      "y": 580.0
     },
     "25": {
-      "x": 2310,
-      "y": 580
+      "x": 2310.0,
+      "y": 580.0
     },
     "26": {
-      "x": 2610,
-      "y": 580
+      "x": 2610.0,
+      "y": 580.0
     },
     "27": {
-      "x": 2910,
-      "y": 580
+      "x": 2910.0,
+      "y": 580.0
     },
     "28": {
-      "x": 3210,
-      "y": 580
+      "x": 3210.0,
+      "y": 580.0
     },
     "29": {
-      "x": 3510,
-      "y": 580
+      "x": 3510.0,
+      "y": 580.0
+    },
+    "3": {
+      "x": 470.0,
+      "y": 258.0
+    },
+    "4": {
+      "x": 770.0,
+      "y": 246.0
+    },
+    "5": {
+      "x": 1070.0,
+      "y": 258.0
+    },
+    "6": {
+      "x": 1370.0,
+      "y": 258.0
+    },
+    "7": {
+      "x": 1670.0,
+      "y": 76.0
+    },
+    "8": {
+      "x": 1670.0,
+      "y": 416.0
+    },
+    "9": {
+      "x": 1970.0,
+      "y": 246.0
     }
-  }
+  },
+  "version": 9
 }

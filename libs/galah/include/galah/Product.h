@@ -70,6 +70,21 @@ struct HostParameterDomain
 /** Classifies an exposed parameter and resolves the real domain it presents. */
 HostParameterDomain HostParameterDomainOf(const ExposedParameter& parameter);
 
+/** A product version in MAJOR.MINOR.PATCH form. */
+struct ProductVersion
+{
+  int major = 0;
+  int minor = 0;
+  int patch = 0;
+};
+
+/**
+ * Parses a numeric MAJOR.MINOR.PATCH product version. The limits match
+ * iPlug's packed 0xVVVVRRMM version field: major 0..65535, minor/patch
+ * 0..255.
+ */
+bool ParseProductVersion(const std::string& text, ProductVersion& version);
+
 /** Metadata a host or a build manifest needs. */
 struct ProductMetadata
 {
@@ -77,6 +92,8 @@ struct ProductMetadata
   std::string manufacturer;
   /** Four-character plugin id ("BnCk"); empty while drafting. */
   std::string uniqueId;
+  /** Semantic product version ("0.1.0"), stored on the product/UI side. */
+  std::string version = "0.1.0";
   /** Target formats ("app", "vst3", "clap"); empty while drafting. */
   std::vector<std::string> formats;
 };

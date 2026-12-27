@@ -129,7 +129,7 @@ bool ReadProductsProduct(const Json& entry, galah::ProductMetadata& product,
   };
 
   if (!readString("name", product.name) || !readString("manufacturer", product.manufacturer) ||
-      !readString("uniqueId", product.uniqueId))
+      !readString("uniqueId", product.uniqueId) || !readString("version", product.version))
     return false;
 
   const auto formatsIt = entry.find("formats");
@@ -158,6 +158,7 @@ Json WriteProductJson(const galah::ProductMetadata& product)
   return Json{{"name", product.name},
               {"manufacturer", product.manufacturer},
               {"uniqueId", product.uniqueId},
+              {"version", product.version},
               {"formats", product.formats}};
 }
 
@@ -403,7 +404,7 @@ bool StudioProject::LoadProjectJson(const std::string& json, std::string& error)
 
   const int version = versionIt->get<int>();
 
-  if (version != kProjectVersion)
+  if (version < 1 || version > kProjectVersion)
     return Fail(error, "unsupported project version " + std::to_string(version));
 
   const auto mainIt = root.find("main");

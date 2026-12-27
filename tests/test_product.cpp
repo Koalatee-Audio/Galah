@@ -133,7 +133,31 @@ void RunProductChecks()
     CHECK_EQ(errors.size(), std::size_t{4});
   }
 
-  // Metadata validation checks the name and four-character id.
+  // Product versions are numeric MAJOR.MINOR.PATCH within iPlug's packed
+  // 16/8/8-bit limits.
+  {
+    galah::ProductVersion version;
+    CHECK(galah::ParseProductVersion("0.1.0", version));
+    CHECK_EQ(version.major, 0);
+    CHECK_EQ(version.minor, 1);
+    CHECK_EQ(version.patch, 0);
+
+    CHECK(galah::ParseProductVersion("65535.255.255", version));
+    CHECK_EQ(version.major, 65535);
+    CHECK_EQ(version.minor, 255);
+    CHECK_EQ(version.patch, 255);
+
+    CHECK(!galah::ParseProductVersion("1.2", version));
+    CHECK(!galah::ParseProductVersion("1.2.3.4", version));
+    CHECK(!galah::ParseProductVersion("v1.2.3", version));
+    CHECK(!galah::ParseProductVersion("1.2.x", version));
+    CHECK(!galah::ParseProductVersion("", version));
+    CHECK(!galah::ParseProductVersion("65536.0.0", version));
+    CHECK(!galah::ParseProductVersion("1.256.0", version));
+    CHECK(!galah::ParseProductVersion("1.0.256", version));
+  }
+
+  // Metadata validation checks the name, four-character id and version.
   {
     galah::ProductMetadata metadata;
     std::vector<galah::ProductError> errors;
@@ -147,6 +171,12 @@ void RunProductChecks()
     CHECK_EQ(errors.size(), std::size_t{1});
 
     metadata.uniqueId = "Prdt";
+    metadata.version = "one";
+    errors.clear();
+    CHECK(!galah::ValidateProductMetadata(metadata, errors));
+    CHECK_EQ(errors.size(), std::size_t{1});
+
+    metadata.version = "1.2.3";
     errors.clear();
     CHECK(galah::ValidateProductMetadata(metadata, errors));
     CHECK_EQ(errors.size(), std::size_t{0});

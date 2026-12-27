@@ -8,7 +8,9 @@
 #   [FORMATS <formats...>]     iPlug formats; defaults to APP)
 #
 # The zip bytes are embedded as kProductArchiveData / kProductArchiveSize and
-# the project metadata is validated here from the zip.
+# the project metadata is validated here from the zip. product.version is
+# converted to PLUG_VERSION_HEX (0xVVVVRRMM) and PLUG_VERSION_STR and passed
+# to iPlug as compile definitions for every product target.
 
 function(galah_add_product name)
   cmake_parse_arguments(ARG "" "DESCRIPTOR" "SOURCES;LINK;FORMATS" ${ARGN})
@@ -68,6 +70,36 @@ function(galah_add_product name)
       "galah_add_product(${name}): ${ARG_DESCRIPTOR} needs a four-character product.uniqueId")
   endif()
 
+  # Product version comes from the studio project; older project v1 archives
+  # without the field default to 0.1.0 (same migration as StudioProject).
+  string(JSON product_version ERROR_VARIABLE json_error GET "${project_json}" product version)
+
+  if(json_error OR product_version STREQUAL "")
+    set(product_version "0.1.0")
+  endif()
+
+  if(NOT product_version MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
+    message(FATAL_ERROR
+      "galah_add_product(${name}): ${ARG_DESCRIPTOR} needs product.version as MAJOR.MINOR.PATCH")
+  endif()
+
+  set(version_major "${CMAKE_MATCH_1}")
+  set(version_minor "${CMAKE_MATCH_2}")
+  set(version_patch "${CMAKE_MATCH_3}")
+  foreach(part version_major version_minor version_patch)
+    string(REGEX REPLACE "^0+([0-9])" "\\1" ${part} "${${part}}")
+  endforeach()
+
+  if(version_major GREATER 65535 OR version_minor GREATER 255 OR
+     version_patch GREATER 255)
+    message(FATAL_ERROR
+      "galah_add_product(${name}): product.version ${product_version} is out of range")
+  endif()
+
+  # iPlug packs the version as 0xVVVVRRMM (major 16 bits, minor and patch 8).
+  math(EXPR version_number "${version_major} * 65536 + ${version_minor} * 256 + ${version_patch}")
+  math(EXPR version_hex "${version_number}" OUTPUT_FORMAT HEXADECIMAL)
+
   file(READ "${descriptor}" hex HEX)
 
   if(hex STREQUAL "")
@@ -88,7 +120,11 @@ function(galah_add_product name)
 
   set(product_args
     SOURCES ${ARG_SOURCES} "${generated}"
-    FORMATS ${ARG_FORMATS})
+    FORMATS ${ARG_FORMATS}
+    DEFINES
+      "PLUG_VERSION_HEX=${version_hex}"
+      "PLUG_VERSION_STR=\"${product_version}\""
+  )
 
   if(ARG_LINK)
     list(APPEND product_args LINK ${ARG_LINK})

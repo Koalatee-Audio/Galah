@@ -211,6 +211,48 @@ bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compi
   return errors.size() == before;
 }
 
+bool ParseProductVersion(const std::string& text, ProductVersion& version)
+{
+  int parts[3] = {0, 0, 0};
+  int part = 0;
+  bool digits = false;
+
+  for (const char character : text)
+  {
+    if (character == '.')
+    {
+      if (!digits || part >= 2)
+        return false;
+
+      ++part;
+      digits = false;
+      continue;
+    }
+
+    if (character < '0' || character > '9')
+      return false;
+
+    int& value = parts[part];
+
+    if (value > 1000000)
+      return false;
+
+    value = value * 10 + (character - '0');
+    digits = true;
+  }
+
+  if (!digits || part != 2)
+    return false;
+
+  if (parts[0] > 65535 || parts[1] > 255 || parts[2] > 255)
+    return false;
+
+  version.major = parts[0];
+  version.minor = parts[1];
+  version.patch = parts[2];
+  return true;
+}
+
 bool ValidateProductMetadata(const ProductMetadata& product, std::vector<ProductError>& errors)
 {
   const std::size_t before = errors.size();
@@ -220,6 +262,11 @@ bool ValidateProductMetadata(const ProductMetadata& product, std::vector<Product
 
   if (!product.uniqueId.empty() && product.uniqueId.size() != 4)
     errors.push_back({"product: uniqueId must be four characters"});
+
+  ProductVersion version;
+
+  if (!ParseProductVersion(product.version, version))
+    errors.push_back({"product: version must be MAJOR.MINOR.PATCH"});
 
   return errors.size() == before;
 }

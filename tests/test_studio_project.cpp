@@ -26,6 +26,7 @@ galah::iplug::StudioProject MakeProject()
   project.Product().name = "Test Product";
   project.Product().manufacturer = "Koalatee Audio";
   project.Product().uniqueId = "TstP";
+  project.Product().version = "1.2.3";
   project.Product().formats = {"app", "vst3"};
 
   galah::iplug::UiElement knob;
@@ -106,6 +107,7 @@ void RunStudioProjectChecks()
     CHECK(loaded.LoadArchive(archive, error));
     CHECK_EQ(loaded.Product().name, std::string("Test Product"));
     CHECK_EQ(loaded.Product().uniqueId, std::string("TstP"));
+    CHECK_EQ(loaded.Product().version, std::string("1.2.3"));
     CHECK_EQ(loaded.Product().formats.size(), std::size_t{2});
     CHECK_EQ(loaded.Ui().elements.size(), std::size_t{1});
     CHECK_EQ(loaded.Ui().elements[0].parameter, std::string("drive"));
@@ -166,12 +168,30 @@ void RunStudioProjectChecks()
           error.find("truncated") != std::string::npos);
   }
 
-  // Project JSON rejects unknown versions.
+  // Project JSON writes version 2, rejects newer versions and upgrades v1
+  // projects (which had no product.version) to the default 0.1.0.
   {
     galah::iplug::StudioProject project;
     std::string error;
     CHECK(!project.LoadProjectJson("{\"version\": 99}", error));
     CHECK(error.find("version") != std::string::npos);
+
+    CHECK(project.LoadProjectJson(
+      "{\"version\": 1, \"product\": {\"name\": \"Old\", "
+      "\"manufacturer\": \"Mfr\", \"uniqueId\": \"OldP\"}}",
+      error));
+    CHECK_EQ(project.Product().name, std::string("Old"));
+    CHECK_EQ(project.Product().version, std::string("0.1.0"));
+
+    CHECK(project.LoadProjectJson(
+      "{\"version\": 2, \"product\": {\"name\": \"New\", "
+      "\"manufacturer\": \"Mfr\", \"uniqueId\": \"NewP\", "
+      "\"version\": \"2.4.6\"}}",
+      error));
+    CHECK_EQ(project.Product().version, std::string("2.4.6"));
+    CHECK(project.SaveProjectJson().find("\"version\": 2") != std::string::npos);
+    CHECK(project.SaveProjectJson().find("\"version\": \"2.4.6\"") !=
+          std::string::npos);
   }
 
   // Subgraph paths resolve relative to the containing lab and cannot escape
