@@ -171,6 +171,16 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
 
   ProductUiBinding binding;
   binding.parameterIndex = [this](const std::string& id) { return HostIndex(id); };
+  binding.parameterBound = [this](const std::string& id)
+  {
+    for (const ExposedParameter& parameter : mRuntime.ExposedParameters())
+    {
+      if (parameter.id == id)
+        return true;
+    }
+
+    return false;
+  };
   binding.storeIndex = [this](const std::string& id) { return mRuntime.StoreIndex(id); };
   binding.parameterActive = [this](const std::string& id) { return mRuntime.IsActive(id); };
   binding.action = [this](const std::string& action) { OnUiAction(action); };

@@ -11,6 +11,7 @@
 #include "galahiplug/GainMeterControl.h"
 #include "galahiplug/PedalControls.h"
 #include "galahiplug/SliderControl.h"
+#include "galahiplug/TextHelpers.h"
 
 namespace galah::iplug
 {
@@ -126,6 +127,53 @@ private:
   ILayerPtr mLayer;
 };
 
+/** Disabled stand-in for a live-view control whose binding or asset is
+ *  missing, so the designer can still see where the element sits. */
+class UiPlaceholderControl final : public IControl
+{
+public:
+  UiPlaceholderControl(const IRECT& bounds, const Theme& theme, const UiElement& element,
+                       std::string message)
+  : IControl(bounds)
+  , mTheme(theme)
+  , mLabel(element.text.empty() ? element.id : element.text)
+  , mMessage(std::move(message))
+  {
+    mIgnoreMouse = true;
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    if (mRECT.W() <= 0.f || mRECT.H() <= 0.f)
+      return;
+
+    g.FillRoundRect(mTheme.panel.WithOpacity(0.35f), mRECT, 4.f);
+    g.DrawRoundRect(mTheme.panelBorder, mRECT, 4.f, nullptr, 1.f);
+    const IRECT inner = mRECT.GetPadded(-4.f, -2.f, -4.f, -2.f);
+    const IText labelText =
+      IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody);
+    const IText messageText =
+      IText(std::max(8.f, mTheme.textSmall * 0.85f), EAlign::Center, mTheme.dimText)
+        .WithFont(mTheme.fontBody);
+
+    if (mMessage.empty())
+    {
+      g.DrawText(labelText, FitText(g, mLabel.c_str(), labelText, inner.W()).Get(), inner);
+      return;
+    }
+
+    const IRECT first(inner.L, inner.T, inner.R, inner.MH());
+    const IRECT second(inner.L, inner.MH(), inner.R, inner.B);
+    g.DrawText(labelText, FitText(g, mLabel.c_str(), labelText, first.W()).Get(), first);
+    g.DrawText(messageText, FitText(g, mMessage.c_str(), messageText, second.W()).Get(), second);
+  }
+
+private:
+  const Theme& mTheme;
+  std::string mLabel;
+  std::string mMessage;
+};
+
 /** Filled or recessed panel background. */
 class UiPanelControl final : public IControl
 {
@@ -165,7 +213,9 @@ bool UiElementActive(const UiElement& element, const UiBinding& binding)
   {
     hasBound = true;
 
-    if (binding.parameterActive(element.parameter))
+    const bool exists = !binding.parameterBound || binding.parameterBound(element.parameter);
+
+    if (exists && (!binding.parameterActive || binding.parameterActive(element.parameter)))
       return true;
   }
 
@@ -173,7 +223,10 @@ bool UiElementActive(const UiElement& element, const UiBinding& binding)
   {
     hasBound = true;
 
-    if (binding.parameterActive(element.parameterRight))
+    const bool exists =
+      !binding.parameterBound || binding.parameterBound(element.parameterRight);
+
+    if (exists && (!binding.parameterActive || binding.parameterActive(element.parameterRight)))
       return true;
   }
 
@@ -222,6 +275,26 @@ std::vector<AttachedUiElement> AttachUiElements(
   for (const UiElement& element : spec.elements)
   {
     const IRECT bounds = mapBounds(element);
+    const auto addPlaceholder = [&](const std::string& message)
+    {
+      auto* control = new UiPlaceholderControl(bounds, theme, element, message);
+      attach(element, control);
+      control->SetDisabled(true);
+    };
+    const auto missingParameter = [&](const std::string& id)
+    {
+      return id.empty() ? std::string("No parameter") : "Missing: " + id;
+    };
+    const auto bound = [&parameter, &binding](const std::string& id)
+    {
+      if (id.empty())
+        return false;
+
+      if (binding.parameterBound)
+        return binding.parameterBound(id);
+
+      return parameter(id) >= 0;
+    };
 
     switch (element.type)
     {
@@ -232,6 +305,8 @@ std::vector<AttachedUiElement> AttachUiElements(
         if (index >= 0)
           attach(element,
                  new DialKnobControl(bounds, index, theme, element.text.c_str()));
+        else
+          addPlaceholder(missingParameter(element.parameter));
         break;
       }
       case UiElementType::Slider:
@@ -240,6 +315,8 @@ std::vector<AttachedUiElement> AttachUiElements(
 
         if (index >= 0)
           attach(element, new SliderControl(bounds, index, element.text.c_str(), theme));
+        else
+          addPlaceholder(missingParameter(element.parameter));
         break;
       }
       case UiElementType::Toggle:
@@ -248,6 +325,8 @@ std::vector<AttachedUiElement> AttachUiElements(
 
         if (index >= 0)
           attach(element, new ToggleSwitchControl(bounds, index, theme, labels(element)));
+        else
+          addPlaceholder(missingParameter(element.parameter));
         break;
       }
       case UiElementType::Tab:
@@ -260,10 +339,20 @@ std::vector<AttachedUiElement> AttachUiElements(
                             IText(size(theme.textSmall), EAlign::Center, theme.text)
                               .WithFont(theme.fontBody),
                             theme, labels(element)));
+        else
+          addPlaceholder(missingParameter(element.parameter));
         break;
       }
       case UiElementType::Meter:
       {
+        if (!bound(element.parameter) && !bound(element.parameterRight))
+        {
+          const std::string& id =
+            !element.parameter.empty() ? element.parameter : element.parameterRight;
+          addPlaceholder(missingParameter(id));
+          break;
+        }
+
         const IVStyle style =
           DEFAULT_STYLE.WithShowValue(false).WithLabelText(
             IText(size(theme.textSmall), EAlign::Center, theme.dimText).WithFont(theme.fontBody));
@@ -316,6 +405,9 @@ std::vector<AttachedUiElement> AttachUiElements(
           if (index >= 0)
             attach(element, new FlagButtonControl(bounds, index, element.text.c_str(), theme,
                                                   theme.accent, theme.header, text));
+          else
+            addPlaceholder(element.parameter.empty() ? std::string("No action or parameter")
+                                                     : missingParameter(element.parameter));
         }
         break;
       }
@@ -325,6 +417,8 @@ std::vector<AttachedUiElement> AttachUiElements(
 
         if (index >= 0)
           attach(element, new FootswitchControl(bounds, index, theme));
+        else
+          addPlaceholder(missingParameter(element.parameter));
         break;
       }
       case UiElementType::Led:
@@ -333,6 +427,8 @@ std::vector<AttachedUiElement> AttachUiElements(
 
         if (index >= 0)
           attach(element, new LedControl(bounds, index, theme, /*invert*/ element.style == 1));
+        else
+          addPlaceholder(missingParameter(element.parameter));
         break;
       }
       case UiElementType::Image:
@@ -341,6 +437,9 @@ std::vector<AttachedUiElement> AttachUiElements(
 
         if (bitmap.IsValid())
           attach(element, new UiImageControl(bounds, bitmap, element.style, binding.clipBounds));
+        else
+          addPlaceholder(element.asset.empty() ? std::string("No asset")
+                                               : "Missing asset: " + element.asset);
         break;
       }
       default:

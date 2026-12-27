@@ -2967,6 +2967,16 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
 
   galah::iplug::UiBinding binding;
   binding.parameterIndex = previewIndex;
+  binding.parameterBound = [this](const std::string& id)
+  {
+    for (const galah::ExposedParameter& parameter : mProject.Graph().ExposedParameters())
+    {
+      if (parameter.id == id)
+        return true;
+    }
+
+    return false;
+  };
   binding.parameterActive = [this](const std::string& id)
   { return PreviewParameterActive(id); };
   binding.action = [this](const std::string& action)
@@ -3284,6 +3294,16 @@ void GalahStudio::UpdatePreviewUiState()
     return;
 
   galah::iplug::UiBinding binding;
+  binding.parameterBound = [this](const std::string& id)
+  {
+    for (const galah::ExposedParameter& parameter : mProject.Graph().ExposedParameters())
+    {
+      if (parameter.id == id)
+        return true;
+    }
+
+    return false;
+  };
   binding.parameterActive = [this](const std::string& id)
   { return PreviewParameterActive(id); };
   galah::iplug::UpdateUiElementDisabled(mPreviewAttached, binding);

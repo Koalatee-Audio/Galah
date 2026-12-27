@@ -277,6 +277,16 @@ current file; only the current file is editable.
   no-backdrop draw, and GalahStudio centers its 560x400 panel instead of
   anchoring it left of center. Verified with a release build and an off-screen
   capture of the centered, dimmed Theme modal.
+- **2026-12-27 (live-view placeholders):** unbound/missing-parameter elements
+  (knob, slider, toggle, tab, parameter button, footswitch, LED, meter) and
+  images with a missing asset now render as disabled `UiPlaceholderControl`
+  boxes in live view instead of disappearing; `UiBinding::parameterBound` lets
+  `UiElementActive` keep missing bindings disabled in both GalahStudio and
+  GalahHost. Verified with a release `GalahStudio-app` build,
+  `galah_tests` (4234 checks, 0 failures), a `BinChicken-app` release compile
+  and an off-screen capture of live view showing "Unbound / No parameter" and
+  "Missing / Missing: missing" placeholders. Changes remain uncommitted in Den
+  mode.
 
 ## Risks
 

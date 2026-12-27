@@ -30,6 +30,8 @@ struct ProductMeter
 struct ProductUiBinding
 {
   HostParameterIndex parameterIndex;
+  /** Whether an exposed parameter id exists (inputs or output-only). */
+  std::function<bool(const std::string&)> parameterBound;
   /** Store index of an exposed parameter id, or -1 (meters read it). */
   std::function<int(const std::string&)> storeIndex;
   /** Whether an exposed parameter or macro is active in the running graph. */

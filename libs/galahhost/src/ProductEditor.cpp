@@ -47,6 +47,7 @@ ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
 
   iplug::UiBinding uiBinding;
   uiBinding.parameterIndex = binding.parameterIndex;
+  uiBinding.parameterBound = binding.parameterBound;
   uiBinding.parameterActive = binding.parameterActive;
   uiBinding.action = binding.action;
   uiBinding.labels = [&project](const iplug::UiElement& element)

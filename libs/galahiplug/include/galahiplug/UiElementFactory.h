@@ -17,6 +17,10 @@ struct UiBinding
 {
   /** Host or preview parameter index for a bound id, or -1. */
   std::function<int(const std::string&)> parameterIndex;
+  /** Whether a bound id exists at all (including display-only outputs that
+   *  have no host index). When set, missing ids disable/placeholder their
+   *  controls instead of counting as active. */
+  std::function<bool(const std::string&)> parameterBound;
   /** Labels for a multi-position element (toggle, tab); may be empty. */
   std::function<std::vector<std::string>(const UiElement&)> labels;
   /** Bitmap for an image element's asset name; may be empty. */
