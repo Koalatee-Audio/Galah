@@ -46,6 +46,9 @@ constexpr float kWireCornerRadius = 9.f;
 constexpr int kWireSamples = 24;
 constexpr float kBoundaryWidth = 90.f;
 constexpr float kBoundaryHeight = 46.f;
+constexpr int kExposureRowCount = 10;
+const char* const kExposureRowLabels[kExposureRowCount] = {
+  "id", "name", "group", "min", "max", "skew", "unit", "scale", "kind", "labels"};
 
 IRECT DeleteBoundsAt(std::pair<float, float> center)
 {
@@ -238,8 +241,12 @@ IRECT GraphCanvasControl::InputLayoutBounds() const
 float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& ports) const
 {
   const float fileRow = info.fileStateKey.empty() ? 0.f : kRowHeight;
-  return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(info, ports)) + fileRow +
-         kFooterHeight + 6.f;
+  const float exposureRows =
+    galah::IsExposedNodeType(info.typeId)
+      ? kRowHeight * static_cast<float>(kExposureRowCount)
+      : 0.f;
+  return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(info, ports)) + exposureRows +
+         fileRow + kFooterHeight + 6.f;
 }
 
 IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
@@ -279,6 +286,238 @@ IRECT GraphCanvasControl::ParameterValueBounds(std::uint64_t id, int row) const
   const ::galah::iplug::ParameterField* field = FindField(id, row);
   return field != nullptr ? field->ValueBounds(bounds)
                           : bounds.GetFromRight(92.f).GetPadded(0.f, -3.f, 0.f, -3.f);
+}
+
+IRECT GraphCanvasControl::ExposureRowBounds(std::uint64_t id, int row) const
+{
+  const NodeDesc* node = FindNode(id);
+
+  if (node == nullptr || !galah::IsExposedNodeType(node->typeId) || row < 0 ||
+      row >= kExposureRowCount)
+    return IRECT();
+
+  const NodeTypeInfo* info = mCatalog.Find(node->typeId);
+  const int parameterRows = info != nullptr ? static_cast<int>(info->parameters.size()) : 1;
+  const IRECT bounds = NodeBounds(id);
+  const float top =
+    bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(parameterRows + row);
+  return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
+}
+
+IRECT GraphCanvasControl::ExposureValueBounds(std::uint64_t id, int row) const
+{
+  const IRECT bounds = ExposureRowBounds(id, row);
+  const float width = row == 9 ? 156.f : 92.f;
+  return bounds.GetFromRight(std::min(width, bounds.W() * 0.7f))
+    .GetPadded(0.f, -3.f, 0.f, -3.f);
+}
+
+std::string GraphCanvasControl::ExposureFieldText(const galah::NodeDesc& node, int row) const
+{
+  const galah::ExposureConfig& config = node.exposure;
+
+  switch (row)
+  {
+    case 0: return config.id;
+    case 1: return config.name;
+    case 2: return config.group;
+    case 3:
+    {
+      char text[32] = {};
+      std::snprintf(text, sizeof(text), "%g", config.minValue);
+      return text;
+    }
+    case 4:
+    {
+      char text[32] = {};
+      std::snprintf(text, sizeof(text), "%g", config.maxValue);
+      return text;
+    }
+    case 5:
+    {
+      char text[32] = {};
+      std::snprintf(text, sizeof(text), "%g", config.skew);
+      return text;
+    }
+    case 6: return config.unit;
+    case 7:
+    {
+      char text[32] = {};
+      std::snprintf(text, sizeof(text), "%g", config.displayScale);
+      return text;
+    }
+    case 8:
+      if (galah::HasFlag(config.flags, galah::ParameterFlags::Boolean))
+        return "Toggle";
+      if (galah::HasFlag(config.flags, galah::ParameterFlags::Stepped) &&
+          config.valueLabels.size() >= 2)
+        return "Choice";
+      return "Number";
+    case 9:
+    {
+      std::string joined;
+
+      for (const std::string& label : config.valueLabels)
+      {
+        if (!joined.empty())
+          joined += ", ";
+        joined += label;
+      }
+
+      return joined;
+    }
+    default: return {};
+  }
+}
+
+void GraphCanvasControl::ApplyExposureText(const std::string& text)
+{
+  if (mActiveExposureNode == 0 || mActiveExposureField < 0)
+    return;
+
+  const NodeDesc* node = FindNode(mActiveExposureNode);
+
+  if (node == nullptr)
+    return;
+
+  galah::ExposureConfig config = node->exposure;
+  const int field = mActiveExposureField;
+  const auto parseNumber = [](const std::string& value, double& result)
+  {
+    if (value.empty())
+      return false;
+
+    char* end = nullptr;
+    const double parsed = std::strtod(value.c_str(), &end);
+
+    if (end == value.c_str() || end == nullptr || *end != '\0' || !std::isfinite(parsed))
+      return false;
+
+    result = parsed;
+    return true;
+  };
+
+  if (field == 0)
+  {
+    config.id = text;
+  }
+  else if (field == 1)
+  {
+    config.name = text;
+  }
+  else if (field == 2)
+  {
+    config.group = text;
+  }
+  else if (field == 3)
+  {
+    double value = 0.0;
+    if (!parseNumber(text, value))
+      return;
+    config.minValue = value;
+  }
+  else if (field == 4)
+  {
+    double value = 0.0;
+    if (!parseNumber(text, value))
+      return;
+    config.maxValue = value;
+  }
+  else if (field == 5)
+  {
+    double value = 0.0;
+    if (!parseNumber(text, value) || !(value > 0.0))
+      return;
+    config.skew = value;
+  }
+  else if (field == 6)
+  {
+    config.unit = text;
+  }
+  else if (field == 7)
+  {
+    double value = 0.0;
+    if (!parseNumber(text, value) || !(value > 0.0))
+      return;
+    config.displayScale = value;
+  }
+  else if (field == 9)
+  {
+    config.valueLabels.clear();
+    std::string item;
+
+    for (std::size_t index = 0; index <= text.size(); ++index)
+    {
+      if (index < text.size() && text[index] != ',')
+      {
+        item.push_back(text[index]);
+        continue;
+      }
+
+      std::size_t begin = 0;
+      std::size_t end = item.size();
+
+      while (begin < end && std::isspace(static_cast<unsigned char>(item[begin])))
+        ++begin;
+      while (end > begin && std::isspace(static_cast<unsigned char>(item[end - 1])))
+        --end;
+
+      if (end > begin)
+        config.valueLabels.push_back(item.substr(begin, end - begin));
+
+      item.clear();
+    }
+  }
+
+  if (OnBeforeEdit)
+    OnBeforeEdit("exposure:" + std::to_string(mActiveExposureNode) + ":" +
+                 std::to_string(field));
+
+  mDocument.SetNodeExposure(mActiveExposureNode, config);
+  mFieldsRevision = -1;
+
+  if (OnExposureChanged)
+    OnExposureChanged(mActiveExposureNode);
+}
+
+void GraphCanvasControl::ApplyExposureKind(int kind)
+{
+  if (mActiveExposureNode == 0)
+    return;
+
+  const NodeDesc* node = FindNode(mActiveExposureNode);
+
+  if (node == nullptr)
+    return;
+
+  galah::ExposureConfig config = node->exposure;
+  config.flags =
+    config.flags & ~(galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean);
+
+  if (kind == 1)
+  {
+    config.flags = config.flags | galah::ParameterFlags::Stepped |
+                   galah::ParameterFlags::Boolean;
+
+    if (config.valueLabels.size() < 2)
+      config.valueLabels = {"Off", "On"};
+  }
+  else if (kind == 2)
+  {
+    config.flags = config.flags | galah::ParameterFlags::Stepped;
+
+    if (config.valueLabels.size() < 2)
+      config.valueLabels = {"Off", "On"};
+  }
+
+  if (OnBeforeEdit)
+    OnBeforeEdit("exposure:" + std::to_string(mActiveExposureNode) + ":kind");
+
+  mDocument.SetNodeExposure(mActiveExposureNode, config);
+  mFieldsRevision = -1;
+
+  if (OnExposureChanged)
+    OnExposureChanged(mActiveExposureNode);
 }
 
 void GraphCanvasControl::RebuildFields()
@@ -330,47 +569,31 @@ void GraphCanvasControl::RebuildFields()
         desc = galah::NarrowParameterDesc(desc, count);
       }
 
-      // A value node whose own value is exposed renders with the exposed
-      // parameter's domain and labels instead of the generic numeric field.
-      if (node.typeId == "value" && desc.id == "value")
+      // An exposed node's value field uses its inline exposure domain and
+      // labels instead of the generic numeric field.
+      if (galah::IsExposedNodeType(node.typeId) && desc.id == "value")
       {
-        const int nodeIndex = mDocument.IndexOf(node.id);
-        const GraphDocument::ParameterExposure exposure =
-          nodeIndex >= 0 ? mDocument.ExposureOf(nodeIndex, "value")
-                         : GraphDocument::ParameterExposure{};
+        const galah::ExposureConfig& exposure = node.exposure;
+        const bool choice =
+          galah::HasFlag(exposure.flags, galah::ParameterFlags::Stepped) &&
+          exposure.valueLabels.size() >= 2;
+        const bool toggle =
+          galah::HasFlag(exposure.flags, galah::ParameterFlags::Boolean);
+        desc.flags = exposure.flags &
+                     (galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean);
+        desc.minValue = exposure.minValue;
+        desc.maxValue = exposure.maxValue;
+        desc.unit = exposure.unit;
+        desc.displayScale =
+          std::isfinite(exposure.displayScale) && exposure.displayScale > 0.0
+            ? exposure.displayScale
+            : 1.0;
+        desc.countParameter.clear();
+        desc.valueLabels = (toggle || choice) ? exposure.valueLabels
+                                              : std::vector<std::string>{};
 
-        if (exposure.kind == GraphDocument::ParameterExposure::Kind::Direct)
-        {
-          for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
-          {
-            if (parameter.id != exposure.exposedId)
-              continue;
-
-            const bool choice =
-              galah::HasFlag(parameter.flags, galah::ParameterFlags::Stepped) &&
-              parameter.valueLabels.size() >= 2;
-            const bool toggle =
-              galah::HasFlag(parameter.flags, galah::ParameterFlags::Boolean);
-            desc.flags =
-              (parameter.flags &
-               (galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean));
-            desc.minValue = parameter.minValue;
-            desc.maxValue = parameter.maxValue;
-            desc.unit = parameter.unit;
-            desc.displayScale =
-              std::isfinite(parameter.displayScale) && parameter.displayScale > 0.0
-                ? parameter.displayScale
-                : 1.0;
-            desc.countParameter.clear();
-            desc.valueLabels = (toggle || choice) ? parameter.valueLabels
-                                                  : std::vector<std::string>{};
-
-            if (toggle && desc.valueLabels.size() < 2)
-              desc.valueLabels = {"Off", "On"};
-
-            break;
-          }
-        }
+        if (toggle && desc.valueLabels.size() < 2)
+          desc.valueLabels = {"Off", "On"};
       }
 
       value = galah::SnapToDomain(desc, value);
@@ -1545,6 +1768,20 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
         return {node.id, -1, row, false, false};
     }
 
+    if (galah::IsExposedNodeType(node.typeId))
+    {
+      for (int row = 0; row < kExposureRowCount; ++row)
+      {
+        if (ExposureValueBounds(node.id, row).Contains(x, y))
+        {
+          Hit hit;
+          hit.node = node.id;
+          hit.exposure = row;
+          return hit;
+        }
+      }
+    }
+
     if (TrashBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, true};
 
@@ -1672,14 +1909,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
     const NodeTypeInfo* info = mCatalog.Find(node.typeId);
     const IRECT bounds = NodeBounds(node.id).GetTranslated(offsetX, offsetY);
     const bool selected = mDocument.Selected() == node.id;
-    const int nodeIndex = mDocument.IndexOf(node.id);
-    const auto valueExposure =
-      node.typeId == "value" && nodeIndex >= 0
-        ? mDocument.ExposureOf(nodeIndex, "value")
-        : GraphDocument::ParameterExposure{};
-    const bool exposedValue =
-      node.typeId == "value" &&
-      valueExposure.kind == GraphDocument::ParameterExposure::Kind::Direct;
+    const bool exposedValue = galah::IsExposedNodeType(node.typeId);
 
     g.FillRoundRect(mTheme.panel, bounds, 5.f);
 
@@ -1689,20 +1919,14 @@ void GraphCanvasControl::Draw(IGraphics& g)
     g.DrawRoundRect(selected ? mTheme.accent : mTheme.panelBorder, bounds, 5.f, nullptr,
                     selected ? 2.f : 1.f);
 
-    // A value node whose value is exposed to the host shows its exposed name
-    // on an accented header with a pin; internal value nodes stay plain.
+    // An exposed node shows its configured name on an accented header with a
+    // pin; ordinary nodes stay plain.
     std::string title = UpperCase(node.typeId);
 
     if (exposedValue)
     {
-      for (const galah::ExposedParameter& parameter : mDocument.Product().parameters)
-      {
-        if (parameter.id == valueExposure.exposedId && !parameter.name.empty())
-        {
-          title = UpperCase(parameter.name);
-          break;
-        }
-      }
+      if (!node.exposure.name.empty())
+        title = UpperCase(node.exposure.name);
 
       g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(kRemixIconFont),
                  kIconRiPushpinFill, headerBounds.GetFromLeft(24.f));
@@ -1757,6 +1981,31 @@ void GraphCanvasControl::Draw(IGraphics& g)
       g.FillCircle(hasOutput ? mTheme.accent : mTheme.panel, ox, oy,
                    kControlSocketRadius);
       g.DrawCircle(mTheme.dimText, ox, oy, kControlSocketRadius, nullptr, 1.f);
+    }
+
+    // Inline exposure configuration on explicit exposed nodes: field label on
+    // the left, editable value box on the right.
+    if (galah::IsExposedNodeType(node.typeId))
+    {
+      const IText labelText =
+        IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+      const IText valueText =
+        IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
+
+      for (int row = 0; row < kExposureRowCount; ++row)
+      {
+        const IRECT rowBounds =
+          ExposureRowBounds(node.id, row).GetTranslated(offsetX, offsetY);
+        const IRECT valueBounds =
+          ExposureValueBounds(node.id, row).GetTranslated(offsetX, offsetY);
+        g.DrawText(labelText, kExposureRowLabels[row],
+                   rowBounds.GetReducedFromRight(valueBounds.W() + 6.f));
+        g.FillRoundRect(mTheme.background, valueBounds, 3.f);
+        const std::string value = ExposureFieldText(node, row);
+        g.DrawText(valueText,
+                   FitText(g, value.c_str(), valueText, valueBounds.W() - 6.f).Get(),
+                   valueBounds);
+      }
     }
 
     // A disabled node (manually, or behind an unselected structural switch)
@@ -2101,6 +2350,47 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     return;
   }
 
+  if (hit.exposure >= 0)
+  {
+    const NodeDesc* node = FindNode(hit.node);
+
+    if (node == nullptr || node->id != hit.node)
+    {
+      SetDirty(false);
+      return;
+    }
+
+    const IRECT valueBounds = ExposureValueBounds(hit.node, hit.exposure)
+                                .GetTranslated(mRECT.L - mPanX, mRECT.T - mPanY);
+    IGraphics* ui = GetUI();
+
+    if (ui == nullptr)
+      return;
+
+    mActiveExposureNode = hit.node;
+    mActiveExposureField = hit.exposure;
+
+    if (hit.exposure == 8)
+    {
+      mExposureMenu = std::make_unique<IPopupMenu>();
+      mExposureMenu->AddItem(new IPopupMenu::Item("Number", IPopupMenu::Item::kNoFlags, 0));
+      mExposureMenu->AddItem(new IPopupMenu::Item("Toggle", IPopupMenu::Item::kNoFlags, 1));
+      mExposureMenu->AddItem(new IPopupMenu::Item("Choice", IPopupMenu::Item::kNoFlags, 2));
+      ui->CreatePopupMenu(*this, *mExposureMenu, valueBounds, 0);
+    }
+    else
+    {
+      const IText entryText = IText(mTheme.textSmall, EAlign::Center, mTheme.text)
+                                .WithTEColors(mTheme.background, mTheme.text)
+                                .WithFont(mTheme.fontBody);
+      const std::string text = ExposureFieldText(*node, hit.exposure);
+      ui->CreateTextEntry(*this, entryText, valueBounds, text.c_str(), 0);
+    }
+
+    SetDirty(false);
+    return;
+  }
+
   if (hit.parameter >= 0)
   {
     const NodeDesc* node = FindNode(hit.node);
@@ -2391,7 +2681,13 @@ void GraphCanvasControl::OnMouseOut()
 
 void GraphCanvasControl::OnTextEntryCompletion(const char* str, int /*valIdx*/)
 {
-  if (mActiveField != nullptr)
+  if (mActiveExposureNode != 0 && mActiveExposureField >= 0)
+  {
+    ApplyExposureText(str != nullptr ? str : "");
+    mActiveExposureNode = 0;
+    mActiveExposureField = -1;
+  }
+  else if (mActiveField != nullptr)
   {
     mActiveField->CompleteText(str);
     mActiveField = nullptr;
@@ -2402,7 +2698,21 @@ void GraphCanvasControl::OnTextEntryCompletion(const char* str, int /*valIdx*/)
 
 void GraphCanvasControl::OnPopupMenuSelection(IPopupMenu* pSelectedMenu, int /*valIdx*/)
 {
-  if (mActiveField != nullptr)
+  if (mActiveExposureNode != 0 && mActiveExposureField == 8)
+  {
+    if (pSelectedMenu != nullptr)
+    {
+      IPopupMenu::Item* item = pSelectedMenu->GetChosenItem();
+
+      if (item != nullptr)
+        ApplyExposureKind(item->GetTag());
+    }
+
+    mActiveExposureNode = 0;
+    mActiveExposureField = -1;
+    mExposureMenu.reset();
+  }
+  else if (mActiveField != nullptr)
   {
     mActiveField->CompleteMenu(pSelectedMenu);
     mActiveField = nullptr;

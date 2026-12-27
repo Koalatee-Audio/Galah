@@ -52,19 +52,22 @@ rules, stop and ask instead of guessing.
   `galah::host::ProductPlugin` is the base a product derives from; a product
   supplies its document, its skin and its `config.h`, not the plumbing.
 - **`docs/plans/`** - long-lived plans.
-- **`src/`** - tools: whole applications built on the platform (GalahLab
-  today; the planned split adds GalahStudio).
+- **`src/`** - tools: whole applications built on the platform (`GalahLab`
+  pure graph editor and `GalahStudio` product UI editor).
 - **`tests/`** - first-party tests for the libraries.
 
 Product-specific code (pedal skins, product-specific preset data, the
 Dropbear Loader shell) stays in the product repository; the generic product
 chrome and preset browser live in `galahhost`/`galahiplug`.
 
-### Planned tool split (decided 2026-12-27, not implemented yet)
+### Tool split (decided 2026-12-27, in progress)
 
-The single-document product builder in GalahLab is being split into three
-parts. See `docs/plans/lab-studio-split.md` and
-`docs/design/state-versions.md` for the formats.
+The single-document product builder is being split into three parts. The core
+exposure schema, pure lab document, studio archive, host loading and the
+GalahLab/GalahStudio UI split are implemented; the subgraph/component node,
+legacy-format cleanup and BinChicken rebuild are still pending. See
+`docs/plans/lab-studio-split.md` and `docs/design/state-versions.md` for the
+formats.
 
 - **GalahLab** edits a reusable pure graph document saved as
   `.galahlab.json`: graph, node positions, wires and inline exposure
@@ -158,9 +161,10 @@ parts. See `docs/plans/lab-studio-split.md` and
 - Build one target at a time (`cmake --build --preset release --target
   GalahLab-app`). The first build of an iPlug2 target compiles the framework
   and can take many minutes: start it in the background instead of blocking.
-  Targets: `GalahLab-app`, `BinChicken-app`, `BinChicken-vst3`,
-  `BinChicken-clap`, `ControlGallery-app`, `galah_tests`; executables land in
-  `build/out/`. Presets: `windows-x64`, `release`, `debug`, `asan`, `wasm`.
+  Targets: `GalahLab-app`, `GalahStudio-app`, `BinChicken-app`,
+  `BinChicken-vst3`, `BinChicken-clap`, `ControlGallery-app`, `galah_tests`;
+  executables land in `build/out/`. Presets: `windows-x64`, `release`, `debug`,
+  `asan`, `wasm`.
 - Never run two MSBuild/`cmake --build` invocations against the same build
   tree at once: `BinChicken-vst3` and `BinChicken-clap` (and other formats)
   share the same intermediate `.lib`/`.exp` and one fails with `LNK1104`.
@@ -181,18 +185,22 @@ parts. See `docs/plans/lab-studio-split.md` and
   consuming plugin target, so a change there is verified by building the app.
 - UI changes are verified by launching the app off-screen and capturing its
   window with `scripts/capture-window.ps1` (Windows). This is safe in Den mode
-  because it only starts the app in the background. GalahLab startup hooks:
-  `GALAH_LAB_DOCUMENT` (open a document), `GALAH_LAB_PRODUCT` (start in the
-  product editor), `GALAH_LAB_TAB` (`parameters`, `ui` or `layout`),
-  `GALAH_LAB_LAYOUT` (start in box-drag mode) and `GALAH_LAB_THEME` (open the
-  theme editor). Synthetic mouse/keyboard input is only allowed in Roam mode;
-  put scratch driver scripts under `.agent/temp/<branch>/`.
-- GalahLab's product builder has two views over one document: **UI ELEMENTS**
-  creates elements and edits bindings/limits, **LAYOUT EDITOR** places them
-  (drag/resize/snap in LAYOUT box mode, numeric bounds), sizes the canvas,
-  reorders them (UP/DOWN; order is draw order) and edits the theme. Undo/redo
-  uses separate 100-entry snapshot histories for the graph canvas and the
-  product editor (`Ctrl+Z` / `Ctrl+Shift+Z` and header buttons).
+  because it only starts the app in the background. GalahLab startup hook:
+  `GALAH_LAB_DOCUMENT` (open a pure `.galahlab.json` graph). GalahStudio
+  startup hooks: `GALAH_STUDIO_ARCHIVE` (open a `.galahstudio.zip`),
+  `GALAH_STUDIO_LAB` (import a main `.galahlab.json` plus its `resources/`
+  folder), `GALAH_STUDIO_TAB` (`ui` or `layout`), `GALAH_STUDIO_LAYOUT`
+  (start in box-drag mode) and `GALAH_STUDIO_THEME` (open the theme editor).
+  Synthetic mouse/keyboard input is only allowed in Roam mode; put scratch
+  driver scripts under `.agent/temp/<branch>/`.
+- GalahLab is the pure graph editor (`.galahlab.json`); exposed parameters are
+  explicit `exposed_value`/`exposed_output` nodes configured inline on the
+  canvas. GalahStudio (the old product builder) has two views over the product
+  layer: **UI ELEMENTS** creates elements and edits metadata/bindings,
+  **LAYOUT EDITOR** places them (drag/resize/snap in LAYOUT box mode, numeric
+  bounds), sizes the canvas, reorders them (UP/DOWN; order is draw order) and
+  edits the theme. Undo/redo uses 100-entry snapshot histories (`Ctrl+Z` /
+  `Ctrl+Shift+Z` and header buttons).
 - Product document version 7 (see `GraphDocument.cpp`): graph, positions,
   product sections (exposed parameters and product metadata only), UI spec
   with custom theme overrides, image `asset`, the meter's `parameterRight` and

@@ -56,6 +56,8 @@ public:
   std::function<void(std::uint64_t, const std::string&, double)> OnParameterChanged;
   /** A node asked for a file: (node, state key, extension). */
   std::function<void(std::uint64_t, const std::string&, const std::string&)> OnRequestFile;
+  /** An exposed node's inline exposure configuration changed. */
+  std::function<void(std::uint64_t)> OnExposureChanged;
   /** The node trash was clicked. When set, the owner confirms or otherwise
    *  handles the removal; otherwise the node is removed immediately. */
   std::function<void(std::uint64_t)> OnRequestRemoveNode;
@@ -95,6 +97,7 @@ private:
     bool file = false;
     bool power = false;
     bool info = false;
+    int exposure = -1;
     int wire = -1;           // index into GraphDesc::wires
     int boundary = 0;        // 1 = graph input wire, 2 = graph output wire
     int controlWire = -1;   // index into GraphDesc::controlWires
@@ -124,6 +127,11 @@ private:
   float NodeHeight(const NodeTypeInfo& info, const NodePorts& ports) const;
   ::iplug::igraphics::IRECT ParameterRowBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT ParameterValueBounds(std::uint64_t id, int row) const;
+  ::iplug::igraphics::IRECT ExposureRowBounds(std::uint64_t id, int row) const;
+  ::iplug::igraphics::IRECT ExposureValueBounds(std::uint64_t id, int row) const;
+  std::string ExposureFieldText(const galah::NodeDesc& node, int row) const;
+  void ApplyExposureText(const std::string& text);
+  void ApplyExposureKind(int kind);
   ::iplug::igraphics::IRECT TrashBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT PowerBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT InfoBounds(std::uint64_t id) const;
@@ -236,5 +244,8 @@ private:
     mFields;
   int mFieldsRevision = -1;
   ::galah::iplug::ParameterField* mActiveField = nullptr;
+  std::uint64_t mActiveExposureNode = 0;
+  int mActiveExposureField = -1;
+  std::unique_ptr<::iplug::igraphics::IPopupMenu> mExposureMenu;
 };
 } // namespace galah::iplug

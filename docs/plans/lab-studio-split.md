@@ -136,29 +136,30 @@ current file; only the current file is editable.
 
 ### GalahLab
 
-- [ ] Save/load pure `.galahlab.json` documents at v8 (graph, positions, wires,
+- [x] Save/load pure `.galahlab.json` documents at v8 (graph, positions, wires,
   exposed-node configuration); reject old v7 product documents.
-- [ ] Remove the product UI editor, theme editor, product metadata,
+- [x] Remove the product UI editor, theme editor, product metadata,
   resource/product sections and the Parameters tab from GalahLab.
-- [ ] Add palette entries for `exposed_value` and `exposed_output`; edit their
+- [x] Add palette entries for `exposed_value` and `exposed_output`; edit their
   exposure configuration inline on the graph canvas (`GraphCanvasControl`).
 - [ ] Implement the subgraph/component node: relative-path reference, ports
   derived from the referenced graph's external inputs/outputs, resolution of
   dependencies, explode/flatten in the current file, useful diagnostics for
   missing/invalid referenced files.
-- [ ] Update GalahLab startup hooks/tests for pure graph documents.
+- [x] Update GalahLab startup hooks/tests for pure graph documents.
 
 ### GalahStudio
 
-- [ ] Add the GalahStudio application in `src/GalahStudio`.
-- [ ] Open a main `.galahlab.json`, edit product metadata, UI spec/theme and
+- [x] Add the GalahStudio application in `src/GalahStudio`.
+- [x] Open a main `.galahlab.json`, edit product metadata, UI spec/theme and
   element bindings against exposed value/output nodes, with live preview over
   the graph.
 - [ ] Resolve and package referenced lab files under `labs/` and UI assets
-  under `resources/`.
-- [ ] Save/load `project.galahstudio.json` inside a `.galahstudio.zip` archive
+  under `resources/` (resources are imported from the lab folder and packaged;
+  dependency-lab collection waits on the subgraph node).
+- [x] Save/load `project.galahstudio.json` inside a `.galahstudio.zip` archive
   (`main.galahlab.json`, `labs/`, `resources/`) at archive version 1.
-- [ ] Keep the single `galahiplug::AttachUiElements` mapping and document-driven
+- [x] Keep the single `galahiplug::AttachUiElements` mapping and document-driven
   skin rules shared with GalahHost.
 
 ### GalahHost
@@ -229,6 +230,23 @@ current file; only the current file is editable.
   configure time (legacy JSON/constructor paths remain temporarily for the
   old BinChicken example). Verified with `galah_tests` (4234 checks, 0
   failures) and a `BinChicken-app` release compile.
+- **2026-12-27 (inline exposure editing and GalahLab/GalahStudio split):**
+  `GraphCanvasControl` draws editable inline exposure rows on
+  `exposed_value`/`exposed_output` nodes (id, name, group, min, max, skew,
+  unit, display scale, kind and labels) and header/field rendering uses the
+  node's exposure config. GalahLab is now a pure graph editor: it saves/loads
+  `.galahlab.json` v8, has no product mode, Parameters tab or UI preview, and
+  only keeps the `GALAH_LAB_DOCUMENT` hook. Added `src/GalahStudio` with
+  `GalahStudio-app` (standalone/WASM target): it imports a main
+  `.galahlab.json` plus its `resources/` folder, edits product metadata, UI
+  elements, layout/theme and bindings against graph-derived exposed nodes,
+  previews over the live graph, and saves/loads `.galahstudio.zip`; the
+  Parameters tab is gone (UI ELEMENTS / LAYOUT EDITOR remain). Verified with
+  release builds of `GalahLab-app`/`GalahStudio-app` and `galah_tests` (4234
+  checks, 0 failures), plus off-screen captures of GalahLab showing the inline
+  exposure node rows and GalahStudio's UI ELEMENTS and LAYOUT EDITOR tabs.
+  Interactive editing/saving through real input and the subgraph node remain
+  pending.
 
 ## Risks
 

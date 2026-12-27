@@ -2,8 +2,10 @@
 
 **Status:** in progress (G0-G7, G9-G10 and G11's P0-P8 done; G8 has the
 pedal-board view deferred to G12; G11 is the first product, its final listening
-acceptance is still a manual check; G13 is the planned GalahLab/GalahStudio/
-GalahHost split).
+acceptance is still a manual check; G13's GalahLab/GalahStudio/GalahHost split
+is in progress - core exposure, pure lab documents, studio archives, host
+loading and the UI app split are implemented; subgraph/component nodes and the
+BinChicken rebuild remain).
 **Created:** 2026-12-16.
 **Updated:** 2026-12-27.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
@@ -495,7 +497,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and
   acceptance to be filled in with the product adoption.
-- [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** Split product
+- [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** (In progress; see
+  `docs/plans/lab-studio-split.md`.) Split product
   authoring into a reusable pure-graph lab (`.galahlab.json`), a product UI
   studio (`.galahstudio.zip`) and a host library that embeds the archive.
   Exposed parameters become explicit `exposed_value`/`exposed_output` graph
