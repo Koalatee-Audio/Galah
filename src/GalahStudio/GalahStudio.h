@@ -22,6 +22,7 @@
 namespace galah::iplug
 {
 class ConfirmModal;
+class ElementPickerModal;
 class GainMeterControl;
 class GraphCanvasControl;
 class InfoModal;
@@ -93,17 +94,12 @@ private:
   void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
   void RefreshCanvas();
   void RefreshStatus();
-  /** Product editing mode: exposed parameters over the compiled graph. */
-  void AttachProductEditor(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& canvas,
-                           const galah::iplug::Theme& theme);
-  void AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& content,
-                      const galah::iplug::Theme& theme,
-                      const ::iplug::igraphics::IText& smallText,
-                      const ::iplug::igraphics::IText& iconText);
-  /** Live preview of the UI spec, bound to the graph's parameter store. */
-  void AttachPreview(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& content,
-                     const galah::iplug::Theme& theme,
-                     const ::iplug::igraphics::IText& smallText);
+  /** Unified product designer: metadata, element list/properties and live
+   *  layout preview in one view. */
+  void AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& canvas,
+                      const galah::iplug::Theme& theme);
+  /** Adds a new element of the chosen type to the product UI. */
+  void AddUiElement(galah::iplug::UiElementType type);
   /** Whether an exposed parameter is active in the running graph. */
   bool PreviewParameterActive(const std::string& id) const;
   /** Refreshes disabled states of preview controls bound to inactive params. */
@@ -185,8 +181,10 @@ private:
   galah::iplug::ConfirmModal* mConfirm = nullptr;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::InfoModal* mInfo = nullptr;
-  // Owned by IGraphics; the theme editor opened from the layout editor.
+  // Owned by IGraphics; the theme editor opened from the designer.
   galah::iplug::ThemeModal* mThemeModal = nullptr;
+  // Owned by IGraphics; the add-element type picker modal.
+  galah::iplug::ElementPickerModal* mElementPicker = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
   // Width of the shared left block (graph palette / product editor sidebar).
@@ -199,8 +197,6 @@ private:
   // Deferred re-layout: rebuilding from inside a control's callback would
   // delete that control while it runs.
   bool mProductDirty = false;
-  // Product editor tab: 0 parameters, 1 UI elements, 2 layout editor.
-  int mProductTab = 0;
   // Exposed parameter being edited, by product id (empty when none is shown).
   std::string mSelectedExposed;
   // Graph parameter selected in the parameters tab, by graph parameter path.

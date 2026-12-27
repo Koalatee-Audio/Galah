@@ -189,18 +189,20 @@ formats.
   `GALAH_LAB_DOCUMENT` (open a pure `.galahlab.json` graph). GalahStudio
   startup hooks: `GALAH_STUDIO_ARCHIVE` (open a `.galahstudio.zip`),
   `GALAH_STUDIO_LAB` (import a main `.galahlab.json` plus its `resources/`
-  folder), `GALAH_STUDIO_TAB` (`ui` or `layout`), `GALAH_STUDIO_LAYOUT`
-  (start in box-drag mode) and `GALAH_STUDIO_THEME` (open the theme editor).
+  folder), `GALAH_STUDIO_LAYOUT` (start in box-drag mode),
+  `GALAH_STUDIO_ADD_ELEMENT` (open the add-element picker) and
+  `GALAH_STUDIO_THEME` (open the theme editor).
   Synthetic mouse/keyboard input is only allowed in Roam mode; put scratch
   driver scripts under `.agent/temp/<branch>/`.
 - GalahLab is the pure graph editor (`.galahlab.json`); exposed parameters are
   explicit `exposed_value`/`exposed_output` nodes configured inline on the
-  canvas. GalahStudio (the old product builder) has two views over the product
-  layer: **UI ELEMENTS** creates elements and edits metadata/bindings,
-  **LAYOUT EDITOR** places them (drag/resize/snap in LAYOUT box mode, numeric
-  bounds), sizes the canvas, reorders them (UP/DOWN; order is draw order) and
-  edits the theme. Undo/redo uses 100-entry snapshot histories (`Ctrl+Z` /
-  `Ctrl+Shift+Z` and header buttons).
+  canvas. GalahStudio (the old product builder) is one unified designer view:
+  the left block lists UI elements and metadata with add/duplicate/delete/
+  order actions (add opens a type-picker modal, delete confirms), the main
+  area shows the live/layout preview canvas, and the right inspector edits the
+  selected element (binding/style/bounds) and canvas/theme/tempo controls.
+  Undo/redo uses 100-entry snapshot histories (`Ctrl+Z` / `Ctrl+Shift+Z` and
+  header buttons).
 - Product document version 7 (see `GraphDocument.cpp`): graph, positions,
   product sections (exposed parameters and product metadata only), UI spec
   with custom theme overrides, image `asset`, the meter's `parameterRight` and

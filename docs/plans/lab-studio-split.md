@@ -247,6 +247,16 @@ current file; only the current file is editable.
   exposure node rows and GalahStudio's UI ELEMENTS and LAYOUT EDITOR tabs.
   Interactive editing/saving through real input and the subgraph node remain
   pending.
+- **2026-12-27 (unified designer view):** removed the UI ELEMENTS / LAYOUT
+  EDITOR tabs from GalahStudio. The designer is now one view: left sidebar has
+  metadata, the UI element list and add/duplicate/delete/reorder actions, the
+  main area shows the live/layout preview canvas, and the right inspector edits
+  the selected element (id, type, bindings, asset, text, style and X/Y/W/H)
+  plus canvas size, tempo, theme and the LIVE/LAYOUT toggle. Add opens a
+  type-picker modal (all 11 element types) and delete uses the confirmation
+  modal. Verified with a release `GalahStudio-app` build and off-screen
+  captures of the unified designer (live and layout modes) and the add-element
+  modal.
 
 ## Risks
 
