@@ -58,10 +58,29 @@ ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::C
   if (!mRuntime.Load(documentJson, error))
     DBGMSG("Product document: %s\n", error.c_str());
 
-  ApplyDocumentTheme();
-  RegisterProductParameters(*this, mRuntime.Document());
+  FinishConstruction();
+}
 
-  const galah::ProductMetadata& metadata = mRuntime.Document().Product().product;
+ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
+                             const unsigned char* archiveData, int archiveSize)
+: ::iplug::Plugin(info, config)
+{
+  std::string error;
+
+  if (!mRuntime.LoadArchive(archiveData, archiveSize >= 0 ? static_cast<std::size_t>(archiveSize)
+                                                           : 0,
+                            error))
+    DBGMSG("Product archive: %s\n", error.c_str());
+
+  FinishConstruction();
+}
+
+void ProductPlugin::FinishConstruction()
+{
+  ApplyDocumentTheme();
+  RegisterProductParameters(*this, mRuntime.ExposedParameters());
+
+  const galah::ProductMetadata& metadata = mRuntime.Project().Product();
   mPresetDirectory = UserPresetDirectory(metadata.manufacturer, metadata.name);
 #if defined(APP_API)
   mInputStereo.store(LoadUserSettings(metadata.manufacturer, metadata.name).inputStereo,
@@ -86,7 +105,7 @@ ProcessorRegistry ProductPlugin::MakeRegistry() const
 
 void ProductPlugin::ApplyDocumentTheme()
 {
-  const iplug::UiTheme& theme = mRuntime.Document().Ui().theme;
+  const iplug::UiTheme& theme = mRuntime.Project().Ui().theme;
 
   // Theme keeps font pointers, so the names are owned here and outlive it.
   mBodyFont = theme.fontBody;
@@ -104,20 +123,47 @@ void ProductPlugin::ApplyDocumentTheme()
 #if IPLUG_EDITOR
 void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
 {
-  // Fonts and images are embedded with the document: load them by name once
-  // per editor. A new IGraphics (the window was recreated) reloads them.
+  // Fonts and images come from the studio archive resources (or, for the
+  // pre-split embedded document, the generated asset table): load them by
+  // name once per editor. A new IGraphics reloads them.
   if (mAssetsGraphics != &graphics)
   {
     mBitmaps.clear();
 
-    for (int index = 0; index < assets::kAssetCount; ++index)
-    {
-      const assets::Asset& asset = assets::kAssets[index];
+    const auto& resources = mRuntime.Project().Resources();
 
-      if (asset.font)
-        graphics.LoadFont(asset.name, const_cast<unsigned char*>(asset.data), asset.size);
-      else
-        mBitmaps[asset.name] = graphics.LoadBitmap(asset.name, asset.data, asset.size);
+    if (!resources.empty())
+    {
+      for (const auto& [path, bytes] : resources)
+      {
+        const std::filesystem::path file(path);
+        const std::string extension = Lowercase(file.extension().string());
+        const std::string stem = file.stem().string();
+        const std::string filename = file.filename().string();
+
+        if (extension == ".ttf" || extension == ".otf")
+        {
+          graphics.LoadFont(stem.c_str(), const_cast<unsigned char*>(bytes.data()),
+                            static_cast<int>(bytes.size()));
+        }
+        else if (extension == ".png" || extension == ".jpg" || extension == ".jpeg")
+        {
+          mBitmaps[filename] = graphics.LoadBitmap(filename.c_str(), bytes.data(),
+                                                   static_cast<int>(bytes.size()));
+        }
+      }
+    }
+    else
+    {
+      for (int index = 0; index < assets::kAssetCount; ++index)
+      {
+        const assets::Asset& asset = assets::kAssets[index];
+
+        if (asset.font)
+          graphics.LoadFont(asset.name, const_cast<unsigned char*>(asset.data), asset.size);
+        else
+          mBitmaps[asset.name] = graphics.LoadBitmap(asset.name, asset.data, asset.size);
+      }
     }
 
     mAssetsGraphics = &graphics;
@@ -133,7 +179,7 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
     const auto it = mBitmaps.find(name);
     return it != mBitmaps.end() ? it->second : ::iplug::igraphics::IBitmap();
   };
-  ProductUi ui = AttachProductUi(graphics, Document(), mTheme, binding);
+  ProductUi ui = AttachProductUi(graphics, mRuntime.Project(), mTheme, binding);
   mMeters = std::move(ui.meters);
   mAttachedUi = std::move(ui.elements);
   mRefreshUiActive = true;
@@ -256,7 +302,7 @@ void ProductPlugin::ToggleInputStereo()
 {
   const bool next = !mInputStereo.load(std::memory_order_relaxed);
   mInputStereo.store(next, std::memory_order_relaxed);
-  const galah::ProductMetadata& metadata = Document().Product().product;
+  const galah::ProductMetadata& metadata = mRuntime.Project().Product();
   ProductAppSettings settings;
   settings.inputStereo = next;
   std::string error;
@@ -270,7 +316,7 @@ void ProductPlugin::ToggleInputStereo()
 
 int ProductPlugin::HostIndex(const std::string& exposedId) const
 {
-  const std::vector<ExposedParameter>& exposedParameters = Document().Product().parameters;
+  const std::vector<ExposedParameter>& exposedParameters = mRuntime.ExposedParameters();
   int hostIndex = 0;
 
   for (const ExposedParameter& parameter : exposedParameters)

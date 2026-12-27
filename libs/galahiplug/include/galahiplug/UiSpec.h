@@ -4,10 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace galah
-{
-struct ProductDescriptor;
-}
+#include "galah/Product.h"
 
 namespace galah::iplug
 {
@@ -170,5 +167,10 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error);
  * per problem and returns true when none was added.
  */
 bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
+                std::vector<std::string>& errors);
+
+/** Validates UI bindings against graph-derived exposed parameters. */
+bool ValidateUi(const UiSpec& spec,
+                const std::vector<galah::ExposedParameter>& exposedParameters,
                 std::vector<std::string>& errors);
 } // namespace galah::iplug

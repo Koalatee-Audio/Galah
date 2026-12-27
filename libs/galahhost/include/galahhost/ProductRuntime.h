@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -10,7 +11,7 @@
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
 
-#include "galahiplug/GraphDocument.h"
+#include "galahiplug/StudioProject.h"
 
 namespace galah::host
 {
@@ -27,16 +28,21 @@ namespace galah::host
 class ProductRuntime
 {
 public:
-  /** Parses a product document; keeps the current one on failure. */
+  /** Parses a `.galahstudio.zip` archive; keeps the current project on
+   *  failure. */
+  bool LoadArchive(const std::vector<unsigned char>& bytes, std::string& error);
+  bool LoadArchive(const unsigned char* data, std::size_t size, std::string& error);
+
+  /** Compatibility loader for the pre-split single-document model. */
   bool Load(const std::string& json, std::string& error);
 
-  /** Replaces the document's graph from its graph JSON (state restore). The
+  /** Replaces the project's graph from its graph JSON (state restore). The
    *  caller re-prepares afterwards. */
   bool RestoreGraph(const std::string& json, std::string& error);
 
-  /** Replaces the document's graph (state restore). The caller re-prepares
+  /** Replaces the project's graph (state restore). The caller re-prepares
    *  afterwards. */
-  void RestoreGraph(GraphDesc description) { mDocument.ReplaceGraph(std::move(description)); }
+  void RestoreGraph(GraphDesc description);
 
   /**
    * Compiles and prepares the document's graph and resolves every exposed
@@ -66,7 +72,14 @@ public:
   /** Safe on any thread: the rebuild itself happens on the main thread. */
   void RequestRebuild() { mRebuildRequested.store(true, std::memory_order_release); }
 
-  const iplug::GraphDocument& Document() const { return mDocument; }
+  const iplug::StudioProject& Project() const { return mProject; }
+  const iplug::GraphDocument& Document() const { return mProject.Graph(); }
+
+  /** Exposed parameters derived from the graph's exposed nodes, node order. */
+  const std::vector<galah::ExposedParameter>& ExposedParameters() const
+  {
+    return mExposedParameters;
+  }
 
   /** Exposed parameter ids, in host parameter order. */
   const std::vector<std::string>& ParameterIds() const { return mParameterIds; }
@@ -89,9 +102,12 @@ public:
   RuntimeGraph* Graph() const { return mHandoff.Active(); }
 
 private:
-  iplug::GraphDocument mDocument;
+  void RefreshExposedView();
+
+  iplug::StudioProject mProject;
   galah::GraphHandoff mHandoff;
   std::atomic<bool> mRebuildRequested{false};
+  std::vector<galah::ExposedParameter> mExposedParameters;
   std::vector<std::string> mParameterIds;
   // Store index per exposed parameter, resolved in Prepare() (document order,
   // output-only entries included so the UI can bind meters).

@@ -6,7 +6,7 @@
 
 #include "IPlug_include_in_plug_hdr.h"
 
-#include "galahiplug/GraphDocument.h"
+#include "galahiplug/StudioProject.h"
 #include "galahiplug/GainMeterControl.h"
 #include "galahiplug/Theme.h"
 #include "galahiplug/UiElementFactory.h"
@@ -52,7 +52,7 @@ struct ProductUi
  * Attaches the controls declared by the document's UI spec.
  */
 ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
-                            const iplug::GraphDocument& document,
+                            const iplug::StudioProject& project,
                             const iplug::Theme& theme,
                             const ProductUiBinding& binding);
 } // namespace galah::host

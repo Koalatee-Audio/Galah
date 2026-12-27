@@ -47,6 +47,10 @@ public:
   ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
                 const char* documentJson);
 
+  /** Loads the embedded `.galahstudio.zip` archive. */
+  ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
+                const unsigned char* archiveData, int archiveSize);
+
 #if IPLUG_DSP
   void ProcessBlock(::iplug::sample** inputs, ::iplug::sample** outputs, int nFrames) override;
   void OnReset() override;
@@ -103,6 +107,10 @@ protected:
 #endif
 
 private:
+  /** Registers host parameters and finishes shared plugin setup after the
+   *  project has been loaded. */
+  void FinishConstruction();
+
   /** Builds mTheme from the document's skin choices (mode and fonts). */
   void ApplyDocumentTheme();
 

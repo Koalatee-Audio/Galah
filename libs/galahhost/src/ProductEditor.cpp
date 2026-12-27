@@ -10,10 +10,10 @@ namespace
 {
 /** Labels for a multi-position element: the exposed parameter's value labels,
  *  or "Clean|Dirty" typed into the element text. */
-std::vector<std::string> ElementLabels(const iplug::GraphDocument& document,
+std::vector<std::string> ElementLabels(const iplug::StudioProject& project,
                                       const iplug::UiElement& element)
 {
-  for (const galah::ExposedParameter& parameter : document.Product().parameters)
+  for (const galah::ExposedParameter& parameter : project.Graph().ExposedParameters())
   {
     if (parameter.id == element.parameter)
       return parameter.valueLabels;
@@ -39,7 +39,7 @@ std::vector<std::string> ElementLabels(const iplug::GraphDocument& document,
 } // namespace
 
 ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
-                            const iplug::GraphDocument& document,
+                            const iplug::StudioProject& project,
                             const iplug::Theme& theme,
                             const ProductUiBinding& binding)
 {
@@ -49,8 +49,8 @@ ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
   uiBinding.parameterIndex = binding.parameterIndex;
   uiBinding.parameterActive = binding.parameterActive;
   uiBinding.action = binding.action;
-  uiBinding.labels = [&document](const iplug::UiElement& element)
-  { return ElementLabels(document, element); };
+  uiBinding.labels = [&project](const iplug::UiElement& element)
+  { return ElementLabels(project, element); };
   uiBinding.bitmap = binding.bitmap;
   // The product editor is the designed canvas: anything hanging past it is
   // clipped.
@@ -58,7 +58,7 @@ ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
 
   // The product's spec coordinates are the editor's pixels.
   std::vector<iplug::AttachedUiElement> attached = iplug::AttachUiElements(
-    graphics, document.Ui(), theme, uiBinding,
+    graphics, project.Ui(), theme, uiBinding,
     [](const iplug::UiElement& element)
     {
       return IRECT(element.x, element.y, element.x + element.width,

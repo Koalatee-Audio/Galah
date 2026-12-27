@@ -34,18 +34,20 @@ void AppendGraphErrors(const CompileResult& compiled, std::string& error)
     error += " | " + graphError.message;
 }
 
-/** Appends product and UI binding problems; true when the document is clean. */
-bool ValidateDocument(const iplug::GraphDocument& document, const RuntimeGraph* graph,
-                      std::string& error)
+/** Appends exposure, product metadata and UI binding problems. */
+bool ValidateProject(const iplug::StudioProject& project,
+                     const std::vector<ExposedParameter>& exposedParameters,
+                     const RuntimeGraph* graph, std::string& error)
 {
   std::vector<ProductError> productErrors;
-  ValidateProduct(document.Product(), graph, productErrors);
+  ValidateExposedParameters(project.Graph().Description(), graph, productErrors);
+  ValidateProductMetadata(project.Product(), productErrors);
 
   for (const ProductError& productError : productErrors)
     error += (error.empty() ? "" : " | ") + productError.message;
 
   std::vector<std::string> uiErrors;
-  iplug::ValidateUi(document.Ui(), document.Product(), uiErrors);
+  iplug::ValidateUi(project.Ui(), exposedParameters, uiErrors);
 
   for (const std::string& uiError : uiErrors)
     error += (error.empty() ? "" : " | ") + uiError;
@@ -54,21 +56,59 @@ bool ValidateDocument(const iplug::GraphDocument& document, const RuntimeGraph* 
 }
 } // namespace
 
-bool ProductRuntime::Load(const std::string& json, std::string& error)
+void ProductRuntime::RefreshExposedView()
 {
-  if (!mDocument.LoadDocumentJson(json, error))
-    return false;
-
+  mExposedParameters = mProject.Graph().ExposedParameters();
   mParameterIds.clear();
 
-  // Host order: registered exposed parameters (output-only meter/logic levels
-  // are display-only and have no host index).
-  for (const ExposedParameter& parameter : mDocument.Product().parameters)
+  // Host order: exposed inputs in graph node order. Exposed outputs are
+  // display-only and have no host index.
+  for (const ExposedParameter& parameter : mExposedParameters)
   {
     if (!HasFlag(parameter.flags, ParameterFlags::Output))
       mParameterIds.push_back(parameter.id);
   }
+}
 
+bool ProductRuntime::LoadArchive(const std::vector<unsigned char>& bytes, std::string& error)
+{
+  iplug::StudioProject loaded;
+
+  if (!loaded.LoadArchive(bytes, error))
+    return false;
+
+  mProject = std::move(loaded);
+  RefreshExposedView();
+  return true;
+}
+
+bool ProductRuntime::LoadArchive(const unsigned char* data, std::size_t size, std::string& error)
+{
+  if (data == nullptr && size != 0)
+  {
+    error = "archive data is null";
+    return false;
+  }
+
+  return LoadArchive(std::vector<unsigned char>(data, data + size), error);
+}
+
+bool ProductRuntime::Load(const std::string& json, std::string& error)
+{
+  // Compatibility path for the pre-split single-document model. The new
+  // runtime uses LoadArchive(); this keeps old call sites compiling until
+  // products are rebuilt as studio archives.
+  iplug::GraphDocument document;
+
+  if (!document.LoadDocumentJson(json, error))
+    return false;
+
+  iplug::StudioProject project;
+  project.Graph() = document;
+  project.Product() = document.Product().product;
+  project.Ui() = document.Ui();
+  mProject = std::move(project);
+  RefreshExposedView();
   return true;
 }
 
@@ -83,15 +123,22 @@ bool ProductRuntime::RestoreGraph(const std::string& json, std::string& error)
     return false;
   }
 
-  mDocument.ReplaceGraph(std::move(description));
+  mProject.Graph().ReplaceGraph(std::move(description));
+  RefreshExposedView();
   return true;
+}
+
+void ProductRuntime::RestoreGraph(GraphDesc description)
+{
+  mProject.Graph().ReplaceGraph(std::move(description));
+  RefreshExposedView();
 }
 
 bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSetup& setup,
                              std::string& error)
 {
   error.clear();
-  CompileResult compiled = Compile(mDocument.Description(), registry);
+  CompileResult compiled = Compile(mProject.Graph().Description(), registry);
 
   if (!compiled.graph)
   {
@@ -103,14 +150,14 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
 
   // Keep playing on a stale parameter path, but report it: a document that no
   // longer matches its graph is a product bug, not an audio failure.
-  const bool valid = ValidateDocument(mDocument, compiled.graph.get(), error);
+  const bool valid = ValidateProject(mProject, mExposedParameters, compiled.graph.get(), error);
 
   mStoreIndices.clear();
   mHostStoreIndices.clear();
 
   // Every exposed parameter keeps a store index (the UI can bind a meter to an
   // output one); only non-output entries get a host index.
-  for (const ExposedParameter& parameter : mDocument.Product().parameters)
+  for (const ExposedParameter& parameter : mExposedParameters)
   {
     const int storeIndex = ParameterIndex(*compiled.graph, parameter.path);
     mStoreIndices.push_back(storeIndex);
@@ -141,14 +188,14 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
       if (!info.active || !HasFlag(info.desc.flags, ParameterFlags::RequiresPrepare))
         continue;
 
-      const std::uint64_t nodeId = mDocument.NodeIdAt(info.node);
+      const std::uint64_t nodeId = mProject.Graph().NodeIdAt(info.node);
 
       if (nodeId != 0)
-        mDocument.SetParameter(nodeId, info.desc.id, previous->GetParameter(info.index));
+        mProject.Graph().SetParameter(nodeId, info.desc.id, previous->GetParameter(info.index));
     }
   }
 
-  CompileResult compiled = Compile(mDocument.Description(), registry);
+  CompileResult compiled = Compile(mProject.Graph().Description(), registry);
 
   if (!compiled.graph)
   {
@@ -172,7 +219,7 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
 
   compiled.graph->Prepare(setup);
 
-  const bool valid = ValidateDocument(mDocument, compiled.graph.get(), error);
+  const bool valid = ValidateProject(mProject, mExposedParameters, compiled.graph.get(), error);
 
   mHandoff.Publish(std::move(compiled.graph));
   return valid;
@@ -180,11 +227,10 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
 
 int ProductRuntime::StoreIndex(const std::string& exposedId) const
 {
-  const std::vector<ExposedParameter>& parameters = mDocument.Product().parameters;
-
-  for (std::size_t index = 0; index < parameters.size() && index < mStoreIndices.size(); ++index)
+  for (std::size_t index = 0;
+       index < mExposedParameters.size() && index < mStoreIndices.size(); ++index)
   {
-    if (parameters[index].id == exposedId)
+    if (mExposedParameters[index].id == exposedId)
       return mStoreIndices[index];
   }
 
@@ -198,7 +244,7 @@ bool ProductRuntime::IsActive(const std::string& exposedId) const
   if (graph == nullptr)
     return true;
 
-  for (const ExposedParameter& parameter : mDocument.Product().parameters)
+  for (const ExposedParameter& parameter : mExposedParameters)
   {
     if (parameter.id == exposedId)
       return IsParameterActive(*graph, parameter.path);
@@ -223,9 +269,44 @@ void ProductRuntime::SetParameter(int hostIndex, double value)
     return;
 
   const ParameterInfo& info = graph->GetParameters()[static_cast<std::size_t>(storeIndex)];
+  bool needsRebuild = HasFlag(info.desc.flags, ParameterFlags::RequiresPrepare) &&
+                      graph->GetParameter(storeIndex) != value;
 
-  if (HasFlag(info.desc.flags, ParameterFlags::RequiresPrepare) &&
-      graph->GetParameter(storeIndex) != value)
+  // An exposed_value node usually drives its target through a control wire.
+  // If the immediate target is a RequiresPrepare parameter, persist the new
+  // value in the document and rebuild so Prepare() sees it on the first block
+  // instead of waiting for the control pass to report a later rebuild.
+  for (const ControlWire& wire : mProject.Graph().Description().controlWires)
+  {
+    if (wire.fromNode != info.node || wire.fromParameter != info.desc.id)
+      continue;
+
+    const std::string targetPath = "n" + std::to_string(wire.toNode) + "/" + wire.toParameter;
+    const int targetIndex = ParameterIndex(*graph, targetPath);
+
+    if (targetIndex < 0)
+      continue;
+
+    const ParameterInfo& target =
+      graph->GetParameters()[static_cast<std::size_t>(targetIndex)];
+
+    if (!HasFlag(target.desc.flags, ParameterFlags::RequiresPrepare))
+      continue;
+
+    if (graph->GetParameter(targetIndex) != value)
+    {
+      const std::uint64_t targetNodeId = mProject.Graph().NodeIdAt(wire.toNode);
+
+      if (targetNodeId != 0)
+      {
+        mProject.Graph().SetParameter(targetNodeId, wire.toParameter, value);
+        graph->SetParameter(targetIndex, value);
+        needsRebuild = true;
+      }
+    }
+  }
+
+  if (needsRebuild)
     RequestRebuild();
 
   graph->SetParameter(storeIndex, value);

@@ -1,6 +1,7 @@
 #include "galahhost/ProductParameters.h"
 
 #include <cmath>
+#include <vector>
 
 #include "galah/Parameter.h"
 
@@ -83,11 +84,11 @@ void InitializeHostParameter(::iplug::IParam& hostParameter,
 }
 } // namespace
 
-int ProductParameterCount(const iplug::GraphDocument& document)
+int ProductParameterCount(const std::vector<ExposedParameter>& parameters)
 {
   int count = 0;
 
-  for (const ExposedParameter& parameter : document.Product().parameters)
+  for (const ExposedParameter& parameter : parameters)
   {
     if (!IsOutputOnly(parameter))
       ++count;
@@ -97,11 +98,11 @@ int ProductParameterCount(const iplug::GraphDocument& document)
 }
 
 void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
-                               const iplug::GraphDocument& document)
+                               const std::vector<ExposedParameter>& parameters)
 {
   int index = 0;
 
-  for (const ExposedParameter& parameter : document.Product().parameters)
+  for (const ExposedParameter& parameter : parameters)
   {
     if (IsOutputOnly(parameter))
       continue;
@@ -109,5 +110,16 @@ void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
     ::iplug::IParam* hostParameter = plugin.GetParam(index++);
     InitializeHostParameter(*hostParameter, parameter);
   }
+}
+
+int ProductParameterCount(const iplug::GraphDocument& document)
+{
+  return ProductParameterCount(document.ExposedParameters());
+}
+
+void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
+                               const iplug::GraphDocument& document)
+{
+  RegisterProductParameters(plugin, document.ExposedParameters());
 }
 } // namespace galah::host

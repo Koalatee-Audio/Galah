@@ -488,6 +488,13 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
 bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
                 std::vector<std::string>& errors)
 {
+  return ValidateUi(spec, product.parameters, errors);
+}
+
+bool ValidateUi(const UiSpec& spec,
+                const std::vector<galah::ExposedParameter>& exposedParameters,
+                std::vector<std::string>& errors)
+{
   const std::size_t before = errors.size();
   const auto add = [&errors](std::string message) { errors.push_back(std::move(message)); };
 
@@ -497,7 +504,7 @@ bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
   std::set<std::string> ids;
   std::set<std::string> bindable;
 
-  for (const galah::ExposedParameter& parameter : product.parameters)
+  for (const galah::ExposedParameter& parameter : exposedParameters)
     bindable.insert(parameter.id);
 
   int index = 0;

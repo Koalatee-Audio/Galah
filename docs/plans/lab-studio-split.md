@@ -217,6 +217,18 @@ current file; only the current file is editable.
   and `resources/`; paths are validated and corrupt/unsafe archives are
   rejected without replacing the target. Verified with `galah_tests`
   (4193 checks, 0 failures, including the new `test_studio_project.cpp`).
+- **2026-12-27 (host runtime on studio archives):** `ProductRuntime` now holds
+  a `StudioProject`, loads `.galahstudio.zip` via `LoadArchive()`, derives
+  exposed parameters from graph exposed nodes (host order = graph node order),
+  validates UI against that derived view and persists direct control-wire
+  RequiresPrepare changes into the document before rebuilding. `ProductPlugin`
+  has an archive constructor and loads fonts/images from project resources;
+  `ProductParameters` and `ProductEditor` consume the derived exposed view;
+  `galah_add_product()` embeds `.galahstudio.zip` bytes as
+  `kProductArchiveData`/`kProductArchiveSize` and validates project metadata at
+  configure time (legacy JSON/constructor paths remain temporarily for the
+  old BinChicken example). Verified with `galah_tests` (4234 checks, 0
+  failures) and a `BinChicken-app` release compile.
 
 ## Risks
 
