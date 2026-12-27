@@ -303,83 +303,436 @@ private:
 
 namespace galah::iplug
 {
-class ElementPickerModal final : public ModalPopupControl
+namespace
+{
+std::vector<UiElementType> AllUiElementTypes()
+{
+  return {UiElementType::Knob,   UiElementType::Slider, UiElementType::Button,
+          UiElementType::Toggle, UiElementType::Meter,  UiElementType::Label,
+          UiElementType::Panel,  UiElementType::Tab,    UiElementType::Footswitch,
+          UiElementType::Led,    UiElementType::Image};
+}
+
+const char* EditorTypeIcon(UiElementType type)
+{
+  switch (type)
+  {
+    case UiElementType::Knob: return galah::iplug::kIconRiEqualizerLine;
+    case UiElementType::Slider: return galah::iplug::kIconRiDragMoveLine;
+    case UiElementType::Button: return galah::iplug::kIconRiCheckboxBlankCircleLine;
+    case UiElementType::Toggle: return galah::iplug::kIconRiToggleLine;
+    case UiElementType::Meter: return galah::iplug::kIconRiBarChartLine;
+    case UiElementType::Label: return galah::iplug::kIconRiText;
+    case UiElementType::Panel: return galah::iplug::kIconRiLayoutGridLine;
+    case UiElementType::Tab: return galah::iplug::kIconRiTabletLine;
+    case UiElementType::Footswitch: return galah::iplug::kIconRiFootprintLine;
+    case UiElementType::Led: return galah::iplug::kIconRiLightbulbLine;
+    case UiElementType::Image: return galah::iplug::kIconRiImageLine;
+  }
+
+  return galah::iplug::kIconRiListSettingsLine;
+}
+} // namespace
+
+/**
+ * Add/edit UI element dialog on the shared modal chrome. The left column is
+ * the reusable ListControl over the element types (scrollable as types grow),
+ * the right column edits the draft element's properties, and the footer uses
+ * CREATE/CANCEL for a new element or UPDATE/CANCEL when editing. Clicking the
+ * backdrop, pressing Escape or Cancel discards the draft.
+ */
+class ElementEditorModal final : public ModalPopupControl
 {
 public:
-  using ChooseFunc = std::function<void(UiElementType)>;
+  struct Content
+  {
+    bool editing = false;
+    UiElement element;
+    std::vector<std::string> parameters;
+    std::vector<std::string> images;
+    float canvasWidth = 960.f;
+    float canvasHeight = 640.f;
+  };
 
-  ElementPickerModal(const IRECT& bounds, const IRECT& panelBounds, const Theme& theme)
+  using ConfirmFunc = std::function<void(const UiElement&, bool editing)>;
+
+  ElementEditorModal(const IRECT& bounds, const IRECT& panelBounds, const Theme& theme)
   : ModalPopupControl(bounds, panelBounds, theme)
   , mTheme(theme)
   {
     SetIgnoreMouse(false);
-    SetAttachFunc(
-      [this](::iplug::igraphics::IContainerBase*, const IRECT&)
-      {
-        const IText textStyle =
-          IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
-        const UiElementType types[] = {
-          UiElementType::Knob,   UiElementType::Slider, UiElementType::Button,
-          UiElementType::Toggle, UiElementType::Meter,  UiElementType::Label,
-          UiElementType::Panel,  UiElementType::Tab,    UiElementType::Footswitch,
-          UiElementType::Led,    UiElementType::Image};
-        constexpr int kColumns = 2;
-        constexpr float kPad = 14.f;
-        constexpr float kGap = 8.f;
-        constexpr float kHeight = 28.f;
-        const float width = (mPanelBounds.W() - 2.f * kPad - kGap) / static_cast<float>(kColumns);
-        const float top = mPanelBounds.T + 64.f;
-
-        for (int index = 0; index < static_cast<int>(sizeof(types) / sizeof(types[0])); ++index)
-        {
-          const UiElementType type = types[index];
-          const int column = index % kColumns;
-          const int row = index / kColumns;
-          const float x = mPanelBounds.L + kPad + static_cast<float>(column) * (width + kGap);
-          const float y = top + static_cast<float>(row) * (kHeight + 6.f);
-          std::string label = UiElementTypeName(type);
-
-          for (char& character : label)
-            character = static_cast<char>(std::toupper(static_cast<unsigned char>(character)));
-
-          AddChildControl(new ActionButtonControl(
-            IRECT(x, y, x + width, y + kHeight),
-            [this, type](::iplug::igraphics::IControl*)
-            {
-              if (mOnChoose)
-                mOnChoose(type);
-
-              Hide(true);
-            },
-            label.c_str(), mTheme, mTheme.header, textStyle));
-        }
-      });
     SetEscapeAction([this]() { Hide(true); });
+    SetAttachFunc([this](::iplug::igraphics::IContainerBase*, const IRECT&)
+    {
+      const IText labelText =
+        IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+      const IText fieldText =
+        IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
+      const IRECT listBounds = TypeListBounds();
+      std::vector<ListItem> items;
+
+      for (const UiElementType type : AllUiElementTypes())
+      {
+        const std::string name = UiElementTypeName(type);
+        items.push_back({name, name, "", false, EditorTypeIcon(type)});
+      }
+
+      mTypeList = new ListControl(listBounds, mTheme, std::move(items), kRemixIconFont);
+      mTypeList->OnSelect = [this](const std::string& id)
+      {
+        UiElementType type;
+
+        if (UiElementTypeFromName(id.c_str(), type))
+          SelectType(type);
+      };
+      AddChildControl(mTypeList);
+
+      mIdEntry = new TextEntryControl(IRECT(), "", mTheme);
+      mIdEntry->OnChange = [this](const char* text)
+      { mContent.element.id = text != nullptr ? text : ""; };
+      AddChildControl(mIdEntry);
+
+      mParameterMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mParameterMenu->SetEmptyLabel("(none)");
+      mParameterMenu->OnChange = [this](const std::string& value)
+      { mContent.element.parameter = value; };
+      AddChildControl(mParameterMenu);
+
+      mRightMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mRightMenu->SetEmptyLabel("(none)");
+      mRightMenu->OnChange = [this](const std::string& value)
+      { mContent.element.parameterRight = value; };
+      AddChildControl(mRightMenu);
+
+      mActionEntry = new TextEntryControl(IRECT(), "", mTheme, "action name");
+      mActionEntry->OnChange = [this](const char* text)
+      { mContent.element.action = text != nullptr ? text : ""; };
+      AddChildControl(mActionEntry);
+
+      mAssetMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mAssetMenu->SetEmptyLabel("(none)");
+      mAssetMenu->OnChange = [this](const std::string& value)
+      { mContent.element.asset = value; };
+      AddChildControl(mAssetMenu);
+
+      mTextEntry = new TextEntryControl(IRECT(), "", mTheme);
+      mTextEntry->OnChange = [this](const char* text)
+      { mContent.element.text = text != nullptr ? text : ""; };
+      AddChildControl(mTextEntry);
+
+      mStyleMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mStyleMenu->OnChange = [this](const std::string& value)
+      {
+        for (int style = 0; style < UiStyleCount(mContent.element.type); ++style)
+        {
+          const char* name = UiStyleName(mContent.element.type, style);
+
+          if (name != nullptr && value == name)
+          {
+            mContent.element.style = style;
+            break;
+          }
+        }
+      };
+      AddChildControl(mStyleMenu);
+
+      const auto addNumberEntry = [this](TextEntryControl*& entry, const char* placeholder,
+                                         float UiElement::*member)
+      {
+        entry = new TextEntryControl(IRECT(), "", mTheme, placeholder);
+        entry->OnChange = [this, member, placeholder](const char* text)
+        {
+          if (text == nullptr || *text == '\0')
+            return;
+
+          char* end = nullptr;
+          const double parsed = std::strtod(text, &end);
+
+          if (end == text || end == nullptr || *end != '\0' || !std::isfinite(parsed))
+            return;
+
+          double value = parsed;
+
+          if (std::string(placeholder) == "W" || std::string(placeholder) == "H")
+            value = std::max(1.0, value);
+
+          mContent.element.*member = static_cast<float>(value);
+        };
+        AddChildControl(entry);
+      };
+
+      addNumberEntry(mXEntry, "X", &UiElement::x);
+      addNumberEntry(mYEntry, "Y", &UiElement::y);
+      addNumberEntry(mWEntry, "W", &UiElement::width);
+      addNumberEntry(mHEntry, "H", &UiElement::height);
+
+      const IRECT buttonRow = ButtonRowBounds();
+      constexpr float kButtonWidth = 112.f;
+      const IRECT confirmBounds(buttonRow.R - 2.f * kButtonWidth - 8.f, buttonRow.T,
+                                buttonRow.R - kButtonWidth - 8.f, buttonRow.B);
+      const IRECT cancelBounds(buttonRow.R - kButtonWidth, buttonRow.T, buttonRow.R,
+                               buttonRow.B);
+      mConfirmButton = new ActionButtonControl(
+        confirmBounds, [this](::iplug::igraphics::IControl*) { Confirm(); }, "CREATE", mTheme,
+        mTheme.accent, fieldText);
+      AddChildControl(mConfirmButton);
+      AddChildControl(new ActionButtonControl(
+        cancelBounds, [this](::iplug::igraphics::IControl*) { Hide(true); }, "CANCEL", mTheme,
+        mTheme.panel, fieldText));
+
+      (void)labelText;
+    });
   }
 
-  void Show(ChooseFunc onChoose)
+  void Show(Content content, ConfirmFunc onConfirm)
   {
-    mOnChoose = std::move(onChoose);
+    mContent = std::move(content);
+    mOnConfirm = std::move(onConfirm);
+    mEditing = mContent.editing;
+
+    if (mConfirmButton != nullptr)
+      mConfirmButton->SetLabel(mEditing ? "UPDATE" : "CREATE");
+
+    mParameterMenu->SetItems(mContent.parameters);
+    mRightMenu->SetItems(mContent.parameters);
+    std::vector<std::string> assets = mContent.images;
+    assets.insert(assets.begin(), "");
+    mAssetMenu->SetItems(std::move(assets));
+
+    if (mTypeList != nullptr)
+      mTypeList->SetSelected(UiElementTypeName(mContent.element.type));
+
+    SyncControls();
+    LayoutControls();
     SetDirty(false);
   }
 
-  void Draw(IGraphics& g) override
+  void Draw(::iplug::igraphics::IGraphics& g) override
   {
     DrawChrome(g);
-    g.DrawText(IText(mTheme.textLarge, EAlign::Center, mTheme.text).WithFont(mTheme.fontDisplay),
-               "ADD UI ELEMENT",
+    const IText titleText =
+      IText(mTheme.textLarge, EAlign::Center, mTheme.text).WithFont(mTheme.fontDisplay);
+    const IText bodyText =
+      IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody);
+    const IText labelText =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+    g.DrawText(titleText, mEditing ? "EDIT UI ELEMENT" : "ADD UI ELEMENT",
                IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 18.f, mPanelBounds.R - 20.f,
                      mPanelBounds.T + 44.f));
-    g.DrawText(
-      IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody),
-      "Choose a control type to add",
-      IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 44.f, mPanelBounds.R - 20.f,
-            mPanelBounds.T + 62.f));
+    g.DrawText(bodyText, mEditing ? "Change the element and choose UPDATE to apply."
+                                  : "Choose a type and edit its properties, then choose CREATE.",
+               IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 44.f, mPanelBounds.R - 20.f,
+                     mPanelBounds.T + 60.f));
+
+    const IRECT list = TypeListBounds();
+    const IRECT right = PropertyBounds();
+    g.DrawLine(mTheme.panelBorder, right.L - 10.f, list.T, right.L - 10.f,
+               mPanelBounds.B - 58.f, nullptr, 1.f);
+    g.DrawText(labelText, "TYPE", IRECT(list.L + 4.f, list.T - 18.f, list.R, list.T - 2.f));
+    g.DrawText(labelText, "PROPERTIES",
+               IRECT(right.L, right.T - 18.f, right.R, right.T - 2.f));
+
+    for (const auto& [label, bounds] : mLabels)
+      g.DrawText(labelText, label.c_str(), bounds);
   }
 
 private:
+  IRECT TypeListBounds() const
+  {
+    return IRECT(mPanelBounds.L + 16.f, mPanelBounds.T + 76.f, mPanelBounds.L + 196.f,
+                 mPanelBounds.B - 58.f);
+  }
+
+  IRECT PropertyBounds() const
+  {
+    return IRECT(mPanelBounds.L + 212.f, mPanelBounds.T + 76.f, mPanelBounds.R - 16.f,
+                 mPanelBounds.B - 58.f);
+  }
+
+  IRECT ButtonRowBounds() const
+  {
+    return IRECT(mPanelBounds.L + 16.f, mPanelBounds.B - 42.f, mPanelBounds.R - 16.f,
+                 mPanelBounds.B - 12.f);
+  }
+
+  void Confirm()
+  {
+    if (mContent.element.id.empty())
+      return;
+
+    const UiElement result = mContent.element;
+    const bool editing = mEditing;
+
+    if (mOnConfirm)
+      mOnConfirm(result, editing);
+
+    Hide(true);
+  }
+
+  void SelectType(UiElementType type)
+  {
+    if (mContent.element.type == type)
+      return;
+
+    const UiElementSize size = DefaultUiElementSize(type);
+    const float centerX = mContent.element.x + mContent.element.width * 0.5f;
+    const float centerY = mContent.element.y + mContent.element.height * 0.5f;
+    mContent.element.type = type;
+    mContent.element.width = size.width;
+    mContent.element.height = size.height;
+    mContent.element.x = centerX - size.width * 0.5f;
+    mContent.element.y = centerY - size.height * 0.5f;
+
+    if (mContent.canvasWidth > 0.f)
+      mContent.element.x = std::clamp(mContent.element.x, 0.f,
+                                      std::max(0.f, mContent.canvasWidth - size.width));
+    if (mContent.canvasHeight > 0.f)
+      mContent.element.y = std::clamp(mContent.element.y, 0.f,
+                                      std::max(0.f, mContent.canvasHeight - size.height));
+
+    if (mContent.element.style >= UiStyleCount(type))
+      mContent.element.style = 0;
+
+    if (type == UiElementType::Label || type == UiElementType::Panel ||
+        type == UiElementType::Image)
+    {
+      mContent.element.parameter.clear();
+      mContent.element.parameterRight.clear();
+    }
+
+    SyncControls();
+    LayoutControls();
+    SetDirty(false);
+  }
+
+  void SyncControls()
+  {
+    const UiElement& element = mContent.element;
+    mIdEntry->SetText(element.id.c_str());
+    mParameterMenu->SetValue(element.parameter);
+    mRightMenu->SetValue(element.parameterRight);
+    mActionEntry->SetText(element.action.c_str());
+    mAssetMenu->SetValue(element.asset);
+    mTextEntry->SetText(element.text.c_str());
+
+    std::vector<std::string> styles;
+
+    for (int style = 0; style < UiStyleCount(element.type); ++style)
+    {
+      const char* name = UiStyleName(element.type, style);
+      styles.push_back(name != nullptr ? name : "Default");
+    }
+
+    mStyleMenu->SetItems(std::move(styles));
+    const char* currentStyle = UiStyleName(element.type, element.style);
+    mStyleMenu->SetValue(currentStyle != nullptr ? currentStyle : "Default");
+
+    const auto format = [](double value)
+    {
+      char text[32] = {};
+      std::snprintf(text, sizeof(text), "%.6g", value);
+      return std::string(text);
+    };
+
+    mXEntry->SetText(format(element.x).c_str());
+    mYEntry->SetText(format(element.y).c_str());
+    mWEntry->SetText(format(element.width).c_str());
+    mHEntry->SetText(format(element.height).c_str());
+  }
+
+  void LayoutControls()
+  {
+    const UiElementType type = mContent.element.type;
+    const IRECT right = PropertyBounds();
+    mLabels.clear();
+
+    const auto place = [this](::iplug::igraphics::IControl* control, const char* label,
+                              IRECT& row)
+    {
+      const IRECT labelBounds(row.L, row.T, row.L + 74.f, row.T + 22.f);
+      const IRECT controlBounds(row.L + 78.f, row.T, row.R, row.T + 24.f);
+      mLabels.push_back({label, labelBounds});
+      control->SetRECT(controlBounds);
+      control->Hide(false);
+      row = row.GetReducedFromTop(28.f);
+    };
+
+    const auto hide = [](::iplug::igraphics::IControl* control) { control->Hide(true); };
+
+    hide(mParameterMenu);
+    hide(mRightMenu);
+    hide(mActionEntry);
+    hide(mAssetMenu);
+    hide(mTextEntry);
+    hide(mStyleMenu);
+    hide(mXEntry);
+    hide(mYEntry);
+    hide(mWEntry);
+    hide(mHEntry);
+
+    IRECT row = right;
+    place(mIdEntry, "Id", row);
+
+    if (type != UiElementType::Label && type != UiElementType::Panel &&
+        type != UiElementType::Image)
+      place(mParameterMenu, "Parameter", row);
+
+    if (type == UiElementType::Meter)
+      place(mRightMenu, "Right", row);
+    else if (type == UiElementType::Button)
+      place(mActionEntry, "Action", row);
+    else if (type == UiElementType::Image)
+      place(mAssetMenu, "Asset", row);
+
+    if (type != UiElementType::Image)
+      place(mTextEntry, "Text", row);
+
+    place(mStyleMenu, "Style", row);
+
+    // Position row: X and Y side by side.
+    {
+      const IRECT labelBounds(row.L, row.T, row.L + 74.f, row.T + 22.f);
+      mLabels.push_back({"Position", labelBounds});
+      const float controlLeft = row.L + 78.f;
+      const float width = (row.R - controlLeft - 6.f) * 0.5f;
+      mXEntry->SetRECT(IRECT(controlLeft, row.T, controlLeft + width, row.T + 24.f));
+      mYEntry->SetRECT(IRECT(controlLeft + width + 6.f, row.T, row.R, row.T + 24.f));
+      mXEntry->Hide(false);
+      mYEntry->Hide(false);
+      row = row.GetReducedFromTop(28.f);
+    }
+
+    // Size row: W and H side by side.
+    {
+      const IRECT labelBounds(row.L, row.T, row.L + 74.f, row.T + 22.f);
+      mLabels.push_back({"Size", labelBounds});
+      const float controlLeft = row.L + 78.f;
+      const float width = (row.R - controlLeft - 6.f) * 0.5f;
+      mWEntry->SetRECT(IRECT(controlLeft, row.T, controlLeft + width, row.T + 24.f));
+      mHEntry->SetRECT(IRECT(controlLeft + width + 6.f, row.T, row.R, row.T + 24.f));
+      mWEntry->Hide(false);
+      mHEntry->Hide(false);
+    }
+  }
+
   const Theme& mTheme;
-  ChooseFunc mOnChoose;
+  Content mContent;
+  ConfirmFunc mOnConfirm;
+  bool mEditing = false;
+  std::vector<std::pair<std::string, IRECT>> mLabels;
+  ListControl* mTypeList = nullptr;
+  TextEntryControl* mIdEntry = nullptr;
+  MenuFieldControl* mParameterMenu = nullptr;
+  MenuFieldControl* mRightMenu = nullptr;
+  TextEntryControl* mActionEntry = nullptr;
+  MenuFieldControl* mAssetMenu = nullptr;
+  TextEntryControl* mTextEntry = nullptr;
+  MenuFieldControl* mStyleMenu = nullptr;
+  TextEntryControl* mXEntry = nullptr;
+  TextEntryControl* mYEntry = nullptr;
+  TextEntryControl* mWEntry = nullptr;
+  TextEntryControl* mHEntry = nullptr;
+  ActionButtonControl* mConfirmButton = nullptr;
 };
 } // namespace galah::iplug
 
@@ -474,7 +827,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     mConfirm = nullptr;
     mInfo = nullptr;
     mThemeModal = nullptr;
-    mElementPicker = nullptr;
+    mElementEditor = nullptr;
     mCanvas = nullptr;
     mUiElementList = nullptr;
     mPreviewMeters.clear();
@@ -745,10 +1098,10 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       {
         const IRECT panelBounds(bounds.MW() - 210.f, bounds.MH() - 180.f,
                                 bounds.MW() + 210.f, bounds.MH() + 180.f);
-        mElementPicker = new galah::iplug::ElementPickerModal(bounds, panelBounds, theme);
-        pGraphics->AttachControl(mElementPicker);
-        mElementPicker->SetModalStack(&mModalStack);
-        mElementPicker->Hide(true);
+        mElementEditor = new galah::iplug::ElementEditorModal(bounds, panelBounds, theme);
+        pGraphics->AttachControl(mElementEditor);
+        mElementEditor->SetModalStack(&mModalStack);
+        mElementEditor->Hide(true);
       };
 
       AttachDesigner(pGraphics, sidebar, canvas, theme);
@@ -758,12 +1111,9 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       attachElementPicker();
       attachTheme();
 
-      // Capture hook: open the add-element picker without a click.
-      if (std::getenv("GALAH_STUDIO_ADD_ELEMENT") != nullptr && mElementPicker != nullptr)
-      {
-        mElementPicker->Show([this](galah::iplug::UiElementType type) { AddUiElement(type); });
-        mModalStack.Open(mElementPicker);
-      }
+      // Capture hook: open the add-element modal without a click.
+      if (std::getenv("GALAH_STUDIO_ADD_ELEMENT") != nullptr && mElementEditor != nullptr)
+        OpenAddElementModal();
 
       // Capture hook: open the theme editor without a click.
       if (std::getenv("GALAH_STUDIO_THEME") != nullptr)
@@ -2081,11 +2431,15 @@ galah::iplug::UiTypeScale ScaleFromTheme(const galah::iplug::Theme& theme)
 } // namespace
 
 
-void GalahStudio::AddUiElement(galah::iplug::UiElementType type)
+void GalahStudio::OpenAddElementModal()
 {
+  if (mElementEditor == nullptr)
+    return;
+
   galah::iplug::UiElement element;
-  element.type = type;
-  const galah::iplug::UiElementSize size = galah::iplug::DefaultUiElementSize(type);
+  element.type = galah::iplug::UiElementType::Knob;
+  const galah::iplug::UiElementSize size =
+    galah::iplug::DefaultUiElementSize(element.type);
   element.width = size.width;
   element.height = size.height;
   const float canvasWidth = std::max(0.f, static_cast<float>(mProject.Ui().width));
@@ -2098,25 +2452,101 @@ void GalahStudio::AddUiElement(galah::iplug::UiElementType type)
   element.y =
     std::clamp(centerY + stagger, 0.f, std::max(0.f, canvasHeight - element.height));
 
-  const std::vector<galah::ExposedParameter> exposed = mProject.Graph().ExposedParameters();
-
-  if (!exposed.empty() && type != galah::iplug::UiElementType::Label &&
-      type != galah::iplug::UiElementType::Panel &&
-      type != galah::iplug::UiElementType::Image)
-    element.parameter = exposed.front().id;
-
   int suffix = 1;
 
   while (FindUiElement("element" + std::to_string(suffix)) != nullptr)
     ++suffix;
 
   element.id = "element" + std::to_string(suffix);
-  PushUndo("ui.add");
-  mProject.Ui().elements.push_back(element);
-  mSelectedUiElement = element.id;
-  mDirty = true;
-  ReportProductStatus();
-  RequestProductLayout();
+
+  galah::iplug::ElementEditorModal::Content content;
+  content.editing = false;
+  content.element = element;
+  content.parameters.push_back("");
+  for (const galah::ExposedParameter& parameter : mProject.Graph().ExposedParameters())
+    content.parameters.push_back(parameter.id);
+  content.images = AvailableImages();
+  content.canvasWidth = canvasWidth;
+  content.canvasHeight = canvasHeight;
+
+  mModalStack.Open(mElementEditor);
+  mElementEditor->Show(std::move(content), [this](const galah::iplug::UiElement& result,
+                                                   bool editing)
+  {
+    if (editing)
+      return;
+
+    galah::iplug::UiElement element = result;
+    int suffix = 2;
+    const std::string base = element.id;
+
+    while (FindUiElement(element.id) != nullptr)
+      element.id = base + std::to_string(suffix++);
+
+    PushUndo("ui.add");
+    mProject.Ui().elements.push_back(element);
+    mSelectedUiElement = element.id;
+    mDirty = true;
+    ReportProductStatus();
+    RequestProductLayout();
+  });
+}
+
+void GalahStudio::OpenEditElementModal()
+{
+  if (mElementEditor == nullptr)
+    return;
+
+  const galah::iplug::UiElement* selected = FindUiElement(mSelectedUiElement);
+
+  if (selected == nullptr)
+    return;
+
+  const std::string originalId = selected->id;
+  galah::iplug::ElementEditorModal::Content content;
+  content.editing = true;
+  content.element = *selected;
+  content.parameters.push_back("");
+  for (const galah::ExposedParameter& parameter : mProject.Graph().ExposedParameters())
+    content.parameters.push_back(parameter.id);
+  content.images = AvailableImages();
+  content.canvasWidth = std::max(0.f, static_cast<float>(mProject.Ui().width));
+  content.canvasHeight = std::max(0.f, static_cast<float>(mProject.Ui().height));
+
+  mModalStack.Open(mElementEditor);
+  mElementEditor->Show(std::move(content), [this, originalId](const galah::iplug::UiElement& result,
+                                                              bool editing)
+  {
+    if (!editing)
+      return;
+
+    auto& elements = mProject.Ui().elements;
+    const auto entry = std::find_if(
+      elements.begin(), elements.end(),
+      [&originalId](const galah::iplug::UiElement& element)
+      { return element.id == originalId; });
+
+    if (entry == elements.end())
+      return;
+
+    galah::iplug::UiElement element = result;
+
+    if (element.id != originalId && FindUiElement(element.id) != nullptr)
+    {
+      int suffix = 2;
+      const std::string base = element.id;
+
+      while (FindUiElement(element.id) != nullptr)
+        element.id = base + std::to_string(suffix++);
+    }
+
+    PushUndo("ui.update");
+    *entry = element;
+    mSelectedUiElement = element.id;
+    mDirty = true;
+    ReportProductStatus();
+    RequestProductLayout();
+  });
 }
 
 void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
@@ -2131,10 +2561,13 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
 
   ReportProductStatus();
 
-  // ---- Left sidebar: product metadata, element list and list actions ----
+  // ---- Left sidebar: metadata, element list, actions and canvas controls ----
   IRECT column = sidebar.GetPadded(-10.f);
   const IRECT actionsArea = column.GetFromBottom(24.f);
   column = column.GetReducedFromBottom(32.f);
+  const IRECT canvasArea = column.GetFromBottom(108.f);
+  column = column.GetReducedFromBottom(116.f);
+
   pGraphics->AttachControl(new ITextControl(column.GetFromTop(16.f), "UI ELEMENTS", smallText));
   IRECT metaRows = column.GetReducedFromTop(22.f);
   const auto addMetaRow = [&metaRows, pGraphics, &theme, &smallText](
@@ -2196,29 +2629,23 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
   };
   pGraphics->AttachControl(list);
 
-  const float actionWidth = actionsArea.W() / 5.f;
+  // List actions: add, edit, duplicate, delete, reorder.
+  const float actionWidth = actionsArea.W() / 6.f;
   const IRECT addArea(actionsArea.L, actionsArea.T, actionsArea.L + actionWidth, actionsArea.B);
-  const IRECT duplicateArea(addArea.R, actionsArea.T, addArea.R + actionWidth, actionsArea.B);
+  const IRECT editArea(addArea.R, actionsArea.T, addArea.R + actionWidth, actionsArea.B);
+  const IRECT duplicateArea(editArea.R, actionsArea.T, editArea.R + actionWidth,
+                            actionsArea.B);
   const IRECT removeArea(duplicateArea.R, actionsArea.T, duplicateArea.R + actionWidth,
                          actionsArea.B);
   const IRECT upArea(removeArea.R, actionsArea.T, removeArea.R + actionWidth, actionsArea.B);
   const IRECT downArea(upArea.R, actionsArea.T, actionsArea.R, actionsArea.B);
 
   pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-    addArea,
-    [this](IControl*)
-    {
-      if (mElementPicker != nullptr)
-      {
-        mElementPicker->Show([this](galah::iplug::UiElementType type) { AddUiElement(type); });
-        mModalStack.Open(mElementPicker);
-      }
-      else
-      {
-        AddUiElement(galah::iplug::UiElementType::Knob);
-      }
-    },
-    galah::iplug::kIconRiAddLine, iconText, theme.text));
+    addArea, [this](IControl*) { OpenAddElementModal(); }, galah::iplug::kIconRiAddLine,
+    iconText, theme.text));
+  pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+    editArea, [this](IControl*) { OpenEditElementModal(); }, galah::iplug::kIconRiEditLine,
+    iconText, theme.text));
 
   pGraphics->AttachControl(new galah::iplug::IconButtonControl(
     duplicateArea,
@@ -2304,14 +2731,80 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
     downArea, [this](IControl*) { MoveSelectedUiElement(1); }, galah::iplug::kIconRiArrowDownLine,
     iconText, theme.text));
 
-  // ---- Main area: preview canvas plus an inspector column ----
-  const IRECT content = canvas.GetPadded(-10.f);
-  const float inspectorWidth =
-    std::clamp(content.W() * 0.28f, 200.f, 290.f);
-  const IRECT inspector = content.GetFromRight(inspectorWidth);
-  const IRECT preview = content.GetReducedFromRight(inspectorWidth + 12.f);
+  // Canvas controls stay in the sidebar below the list.
+  IRECT canvasRows = canvasArea;
+  const auto addCanvasRow = [&canvasRows, pGraphics, &theme, &smallText](
+                              const char* label, const std::string& value,
+                              std::function<void(const char*)> onChange)
+  {
+    const IRECT row = canvasRows.GetFromTop(22.f);
+    canvasRows = canvasRows.GetReducedFromTop(26.f);
+    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(64.f), label, smallText));
+    auto* entry =
+      new galah::iplug::TextEntryControl(row.GetReducedFromLeft(68.f), value.c_str(), theme);
+    entry->OnChange = std::move(onChange);
+    pGraphics->AttachControl(entry);
+  };
 
-  // The live preview follows the product theme and loads its resources.
+  addCanvasRow("Canvas W", std::to_string(mProject.Ui().width),
+               [this](const char* text)
+               {
+                 double value = 0.0;
+
+                 if (ParseNumber(text, value) && value > 0.0)
+                 {
+                   PushUndo("ui.canvas");
+                   mProject.Ui().width = static_cast<int>(value);
+                 }
+
+                 mDirty = true;
+                 RequestProductLayout();
+               });
+  addCanvasRow("Canvas H", std::to_string(mProject.Ui().height),
+               [this](const char* text)
+               {
+                 double value = 0.0;
+
+                 if (ParseNumber(text, value) && value > 0.0)
+                 {
+                   PushUndo("ui.canvas");
+                   mProject.Ui().height = static_cast<int>(value);
+                 }
+
+                 mDirty = true;
+                 RequestProductLayout();
+               });
+  char tempoText[32];
+  std::snprintf(tempoText, sizeof(tempoText), "%.1f",
+                 mPreviewTempo.load(std::memory_order_relaxed));
+  addCanvasRow("Tempo", tempoText, [this](const char* text)
+  {
+    double value = 0.0;
+
+    if (ParseNumber(text, value) && value > 0.0)
+    {
+      mPreviewTempo.store(value, std::memory_order_relaxed);
+      ApplyPreviewCalculations();
+    }
+  });
+
+  const IRECT toggleRow = canvasRows.GetFromTop(24.f);
+  const float halfWidth = (toggleRow.W() - 6.f) * 0.5f;
+  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+    IRECT(toggleRow.L, toggleRow.T, toggleRow.L + halfWidth, toggleRow.B),
+    [this](IControl*) { OpenThemeEditor(); }, "THEME", theme, theme.header, fieldText));
+  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+    IRECT(toggleRow.R - halfWidth, toggleRow.T, toggleRow.R, toggleRow.B),
+    [this](IControl*)
+    {
+      mPreviewLayout = !mPreviewLayout;
+      RequestProductLayout();
+    },
+    mPreviewLayout ? "LAYOUT" : "LIVE", theme, mPreviewLayout ? theme.accent : theme.header,
+    fieldText));
+
+  // ---- Main area: the full-width preview canvas ----
+  const IRECT preview = canvas.GetPadded(-10.f);
   RefreshPreviewTheme();
 
   if (!mProject.Resources().empty())
@@ -2347,400 +2840,8 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
     }
   }
 
-  galah::iplug::UiElement* selected = FindUiElement(mSelectedUiElement);
-
-  if (mSelectedUiElement.empty() && !mProject.Ui().elements.empty())
-  {
-    mSelectedUiElement = mProject.Ui().elements.front().id;
-    selected = FindUiElement(mSelectedUiElement);
-  }
-
-  if (selected == nullptr && !mProject.Ui().elements.empty())
-  {
-    mSelectedUiElement.clear();
-    selected = nullptr;
-  }
-
-  // Element inspector: binding/style fields plus bounds and the canvas controls.
-  IRECT rows = inspector;
-  pGraphics->AttachControl(new ITextControl(rows.GetFromTop(16.f), "ELEMENT", smallText));
-  rows = rows.GetReducedFromTop(22.f);
-
-  const auto addRow = [&rows, pGraphics, &theme, &smallText](
-                        const char* label, const std::string& value,
-                        std::function<void(const char*)> onChange)
-  {
-    const IRECT row = rows.GetFromTop(22.f);
-    rows = rows.GetReducedFromTop(26.f);
-    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(60.f), label, smallText));
-    auto* entry =
-      new galah::iplug::TextEntryControl(row.GetReducedFromLeft(64.f), value.c_str(), theme);
-    entry->OnChange = std::move(onChange);
-    pGraphics->AttachControl(entry);
-  };
-
-  const auto addMenuRow = [&rows, pGraphics, &theme, &smallText, &fieldText](
-                            const char* label, const std::string& value,
-                            std::vector<std::string> choices,
-                            std::function<void(const std::string&)> onChange)
-  {
-    const IRECT row = rows.GetFromTop(22.f);
-    rows = rows.GetReducedFromTop(26.f);
-    pGraphics->AttachControl(new ITextControl(row.GetFromLeft(60.f), label, smallText));
-    auto* menu = new galah::iplug::MenuFieldControl(row.GetReducedFromLeft(64.f), fieldText, theme);
-    menu->SetItems(std::move(choices));
-    menu->SetValue(value);
-    menu->OnChange = std::move(onChange);
-    pGraphics->AttachControl(menu);
-  };
-
-  if (selected == nullptr)
-  {
-    pGraphics->AttachControl(new ITextControl(
-      rows.GetFromTop(22.f), "Select or add a UI element",
-      IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody)));
-    rows = rows.GetReducedFromTop(26.f);
-  }
-  else
-  {
-    enum class UiField
-    {
-      Id,
-      Type,
-      Parameter,
-      ParameterRight,
-      Asset,
-      Text,
-      Style
-    };
-
-    const auto update = [this](UiField field, const char* text)
-    {
-      galah::iplug::UiElement* element = FindUiElement(mSelectedUiElement);
-
-      if (element == nullptr)
-        return;
-
-      PushUndo("ui.param:" + mSelectedUiElement + ":" +
-               std::to_string(static_cast<int>(field)));
-
-      const std::string value = text != nullptr ? text : "";
-
-      switch (field)
-      {
-        case UiField::Id:
-          if (!value.empty())
-          {
-            element->id = value;
-            mSelectedUiElement = value;
-          }
-          break;
-        case UiField::Type:
-        {
-          galah::iplug::UiElementType type;
-
-          if (galah::iplug::UiElementTypeFromName(value.c_str(), type))
-          {
-            if (type != element->type)
-            {
-              const galah::iplug::UiElementSize size =
-                galah::iplug::DefaultUiElementSize(type);
-              const float oldWidth = element->width;
-              const float oldHeight = element->height;
-              const float centerX = element->x + oldWidth * 0.5f;
-              const float centerY = element->y + oldHeight * 0.5f;
-              element->type = type;
-              element->width = size.width;
-              element->height = size.height;
-
-              if (oldWidth > 0.f && oldHeight > 0.f)
-              {
-                element->x = centerX - size.width * 0.5f;
-                element->y = centerY - size.height * 0.5f;
-              }
-
-              const float canvasWidth = static_cast<float>(mProject.Ui().width);
-              const float canvasHeight = static_cast<float>(mProject.Ui().height);
-
-              if (canvasWidth > 0.f)
-                element->x =
-                  std::clamp(element->x, 0.f, std::max(0.f, canvasWidth - size.width));
-              if (canvasHeight > 0.f)
-                element->y =
-                  std::clamp(element->y, 0.f, std::max(0.f, canvasHeight - size.height));
-            }
-
-            if (element->style >= galah::iplug::UiStyleCount(type))
-              element->style = 0;
-          }
-          break;
-        }
-        case UiField::Parameter: element->parameter = value; break;
-        case UiField::ParameterRight: element->parameterRight = value; break;
-        case UiField::Asset:
-        {
-          element->asset = value;
-          IGraphics* ui = GetUI();
-          IBitmap assetBitmap;
-
-          if (ui != nullptr)
-          {
-            for (const auto& [path, bytes] : mProject.Resources())
-            {
-              const std::filesystem::path resource(path);
-
-              if (resource.filename().string() == value || resource.generic_string() == value)
-              {
-                assetBitmap = ui->LoadBitmap(value.c_str(), bytes.data(),
-                                             static_cast<int>(bytes.size()));
-                break;
-              }
-            }
-
-            if (!assetBitmap.IsValid())
-            {
-              const std::filesystem::path file = FindResourceFile(mDocumentPath, value);
-
-              if (!file.empty())
-                assetBitmap = ui->LoadBitmap(file.string().c_str());
-            }
-          }
-
-          if (ui != nullptr && assetBitmap.IsValid() && assetBitmap.W() > 0 &&
-              assetBitmap.H() > 0)
-          {
-            double width = assetBitmap.W();
-            double height = assetBitmap.H();
-            const double canvasWidth = mProject.Ui().width;
-            const double canvasHeight = mProject.Ui().height;
-
-            if (canvasWidth > 0.0 && canvasHeight > 0.0 &&
-                (width > canvasWidth || height > canvasHeight))
-            {
-              const double scale = std::min(canvasWidth / width, canvasHeight / height);
-              width *= scale;
-              height *= scale;
-            }
-
-            element->width = static_cast<float>(std::max(1.0, std::round(width)));
-            element->height = static_cast<float>(std::max(1.0, std::round(height)));
-          }
-          break;
-        }
-        case UiField::Text: element->text = value; break;
-        case UiField::Style:
-          for (int style = 0; style < galah::iplug::UiStyleCount(element->type); ++style)
-          {
-            const char* name = galah::iplug::UiStyleName(element->type, style);
-
-            if (name != nullptr && value == name)
-            {
-              element->style = style;
-              break;
-            }
-          }
-          break;
-      }
-
-      mDirty = true;
-      ReportProductStatus();
-
-      if (field == UiField::Type)
-        RequestProductLayout();
-    };
-
-    addRow("Id", selected->id, [update](const char* text) { update(UiField::Id, text); });
-
-    const galah::iplug::UiElementType kUiTypes[] = {
-      galah::iplug::UiElementType::Knob,   galah::iplug::UiElementType::Slider,
-      galah::iplug::UiElementType::Button, galah::iplug::UiElementType::Toggle,
-      galah::iplug::UiElementType::Meter,  galah::iplug::UiElementType::Label,
-      galah::iplug::UiElementType::Panel,  galah::iplug::UiElementType::Tab,
-      galah::iplug::UiElementType::Footswitch, galah::iplug::UiElementType::Led,
-      galah::iplug::UiElementType::Image};
-    std::vector<std::string> typeNames;
-
-    for (const galah::iplug::UiElementType type : kUiTypes)
-      typeNames.push_back(galah::iplug::UiElementTypeName(type));
-
-    addMenuRow("Type", galah::iplug::UiElementTypeName(selected->type), std::move(typeNames),
-               [update](const std::string& value) { update(UiField::Type, value.c_str()); });
-
-    std::vector<std::string> parameterIds;
-    parameterIds.push_back("");
-    for (const galah::ExposedParameter& parameter : mProject.Graph().ExposedParameters())
-      parameterIds.push_back(parameter.id);
-
-    addMenuRow("Parameter", selected->parameter, parameterIds,
-               [update](const std::string& value) { update(UiField::Parameter, value.c_str()); });
-
-    if (selected->type == galah::iplug::UiElementType::Meter)
-    {
-      addMenuRow("Right", selected->parameterRight, parameterIds,
-                 [update](const std::string& value)
-                 { update(UiField::ParameterRight, value.c_str()); });
-    }
-
-    if (selected->type == galah::iplug::UiElementType::Image)
-    {
-      std::vector<std::string> images = AvailableImages();
-
-      if (!selected->asset.empty() &&
-          std::find(images.begin(), images.end(), selected->asset) == images.end())
-        images.push_back(selected->asset);
-
-      if (images.empty())
-      {
-        addRow("Asset", selected->asset,
-               [update](const char* text) { update(UiField::Asset, text); });
-      }
-      else
-      {
-        addMenuRow("Asset", selected->asset, std::move(images),
-                   [update](const std::string& value) { update(UiField::Asset, value.c_str()); });
-      }
-    }
-
-    addRow("Text", selected->text, [update](const char* text) { update(UiField::Text, text); });
-
-    std::vector<std::string> styleNames;
-
-    for (int style = 0; style < galah::iplug::UiStyleCount(selected->type); ++style)
-    {
-      const char* name = galah::iplug::UiStyleName(selected->type, style);
-      styleNames.push_back(name != nullptr ? name : "Default");
-    }
-
-    const char* currentStyle = galah::iplug::UiStyleName(selected->type, selected->style);
-    addMenuRow("Style", currentStyle != nullptr ? currentStyle : "Default", std::move(styleNames),
-               [update](const std::string& value) { update(UiField::Style, value.c_str()); });
-
-    // Bounds of the selected element.
-    char formatted[64];
-    const auto format = [&formatted](double value)
-    {
-      std::snprintf(formatted, sizeof(formatted), "%.6g", value);
-      return std::string(formatted);
-    };
-
-    const std::string id = selected->id;
-    enum class BoundField
-    {
-      X,
-      Y,
-      Width,
-      Height
-    };
-    const auto updateBounds = [this, id](BoundField field, const char* text)
-    {
-      galah::iplug::UiElement* element = FindUiElement(id);
-      double value = 0.0;
-
-      if (element == nullptr || !ParseNumber(text, value))
-        return;
-
-      IRECT bounds(element->x, element->y, element->x + element->width,
-                   element->y + element->height);
-
-      switch (field)
-      {
-        case BoundField::X:
-          bounds = IRECT(static_cast<float>(value), bounds.T,
-                         static_cast<float>(value) + bounds.W(), bounds.B);
-          break;
-        case BoundField::Y:
-          bounds = IRECT(bounds.L, static_cast<float>(value), bounds.R,
-                         static_cast<float>(value) + bounds.H());
-          break;
-        case BoundField::Width:
-          bounds = IRECT(bounds.L, bounds.T, bounds.L + static_cast<float>(value), bounds.B);
-          break;
-        case BoundField::Height:
-          bounds = IRECT(bounds.L, bounds.T, bounds.R, bounds.T + static_cast<float>(value));
-          break;
-      }
-
-      ApplyUiBounds(id, bounds);
-    };
-
-    addRow("X", format(selected->x),
-           [updateBounds](const char* text) { updateBounds(BoundField::X, text); });
-    addRow("Y", format(selected->y),
-           [updateBounds](const char* text) { updateBounds(BoundField::Y, text); });
-    addRow("W", format(selected->width),
-           [updateBounds](const char* text) { updateBounds(BoundField::Width, text); });
-    addRow("H", format(selected->height),
-           [updateBounds](const char* text) { updateBounds(BoundField::Height, text); });
-  }
-
-  // Canvas settings and the theme/layout toggles live in the inspector too.
-  rows = rows.GetReducedFromTop(6.f);
-  pGraphics->AttachControl(new ITextControl(rows.GetFromTop(16.f), "CANVAS", smallText));
-  rows = rows.GetReducedFromTop(22.f);
-  addRow("Canvas W", std::to_string(mProject.Ui().width),
-         [this](const char* text)
-         {
-           double value = 0.0;
-
-           if (ParseNumber(text, value) && value > 0.0)
-           {
-             PushUndo("ui.canvas");
-             mProject.Ui().width = static_cast<int>(value);
-           }
-
-           mDirty = true;
-           RequestProductLayout();
-         });
-  addRow("Canvas H", std::to_string(mProject.Ui().height),
-         [this](const char* text)
-         {
-           double value = 0.0;
-
-           if (ParseNumber(text, value) && value > 0.0)
-           {
-             PushUndo("ui.canvas");
-             mProject.Ui().height = static_cast<int>(value);
-           }
-
-           mDirty = true;
-           RequestProductLayout();
-         });
-  addRow("Tempo", [this]()
-  {
-    char text[32];
-    std::snprintf(text, sizeof(text), "%.1f",
-                   mPreviewTempo.load(std::memory_order_relaxed));
-    return std::string(text);
-  }(), [this](const char* text)
-  {
-    double value = 0.0;
-
-    if (ParseNumber(text, value) && value > 0.0)
-    {
-      mPreviewTempo.store(value, std::memory_order_relaxed);
-      ApplyPreviewCalculations();
-    }
-  });
-
-  rows = rows.GetReducedFromTop(4.f);
-  const IRECT toggleRow = rows.GetFromTop(24.f);
-  const float halfWidth = (toggleRow.W() - 6.f) * 0.5f;
-  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
-    IRECT(toggleRow.L, toggleRow.T, toggleRow.L + halfWidth, toggleRow.B),
-    [this](IControl*) { OpenThemeEditor(); }, "THEME", theme, theme.header, fieldText));
-  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
-    IRECT(toggleRow.R - halfWidth, toggleRow.T, toggleRow.R, toggleRow.B),
-    [this](IControl*)
-    {
-      mPreviewLayout = !mPreviewLayout;
-      RequestProductLayout();
-    },
-    mPreviewLayout ? "LIVE" : "LAYOUT", theme,
-    mPreviewLayout ? theme.accent : theme.header, fieldText));
-
   ConfigurePreviewParameters();
 
-  // Fit the designed canvas into the preview area.
   const galah::iplug::UiSpec& spec = mProject.Ui();
   const float specWidth = std::max(1.f, static_cast<float>(spec.width));
   const float specHeight = std::max(1.f, static_cast<float>(spec.height));
@@ -2790,8 +2891,6 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
 
       if (mUiElementList != nullptr)
         mUiElementList->SetSelected(id);
-
-      RequestProductLayout();
     };
     pGraphics->AttachControl(layout);
     pGraphics->AttachControl(

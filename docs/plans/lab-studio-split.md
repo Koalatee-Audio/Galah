@@ -257,6 +257,21 @@ current file; only the current file is editable.
   modal. Verified with a release `GalahStudio-app` build and off-screen
   captures of the unified designer (live and layout modes) and the add-element
   modal.
+- **2026-12-27 (element modal and layout fixes):** replaced the bespoke
+  add-element button grid with an `ElementEditorModal` built on the shared
+  `ModalPopupControl`: a scrollable `ListControl` of element types on the left
+  and the selected type/element's properties (`TextEntryControl`,
+  `MenuFieldControl`) on the right, with CREATE/CANCEL for new elements and
+  UPDATE/CANCEL when editing an existing one (list edit action). The right
+  inspector is gone; canvas size/tempo/theme/layout controls moved to the left
+  sidebar. `ModalPopupControl` now dismisses on a backdrop click for every
+  modal. Fixed modeless layout drags: `UiLayoutControl::OnSelect` no longer
+  rebuilds the layout mid-gesture, and layout box mode is now the designer
+  default so newly added elements are movable/scalable immediately. Verified
+  with a release `GalahStudio-app` build, off-screen captures of the new modal
+  and designer, a synthetic backdrop click closing the modal, and a synthetic
+  drag moving the sample element by (100, 50) px. `galah_tests` remains
+  4234 checks / 0 failures.
 
 ## Risks
 

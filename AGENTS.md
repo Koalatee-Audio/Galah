@@ -197,12 +197,15 @@ formats.
 - GalahLab is the pure graph editor (`.galahlab.json`); exposed parameters are
   explicit `exposed_value`/`exposed_output` nodes configured inline on the
   canvas. GalahStudio (the old product builder) is one unified designer view:
-  the left block lists UI elements and metadata with add/duplicate/delete/
-  order actions (add opens a type-picker modal, delete confirms), the main
-  area shows the live/layout preview canvas, and the right inspector edits the
-  selected element (binding/style/bounds) and canvas/theme/tempo controls.
-  Undo/redo uses 100-entry snapshot histories (`Ctrl+Z` / `Ctrl+Shift+Z` and
-  header buttons).
+  the left block has product metadata, the UI element list with add/edit/
+  duplicate/delete/order actions, and canvas size/tempo/theme/layout controls;
+  the main area is the preview canvas (layout box editing is the default and
+  LIVE toggles the interactive preview). Add/edit open a modal built on
+  `ModalPopupControl` with a `ListControl` of element types on the left and the
+  selected element's properties on the right, with CREATE/CANCEL or
+  UPDATE/CANCEL actions; delete uses the confirmation modal. Clicking a modal
+  backdrop dismisses the modal. Undo/redo uses 100-entry snapshot histories
+  (`Ctrl+Z` / `Ctrl+Shift+Z` and header buttons).
 - Product document version 7 (see `GraphDocument.cpp`): graph, positions,
   product sections (exposed parameters and product metadata only), UI spec
   with custom theme overrides, image `asset`, the meter's `parameterRight` and

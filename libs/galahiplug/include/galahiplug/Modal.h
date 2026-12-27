@@ -86,6 +86,21 @@ public:
   /** Focusing starts fresh every time the modal is shown. */
   void Hide(bool hide) override;
 
+  /** Clicking the dimmed backdrop outside the panel dismisses the modal. */
+  void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
+  {
+    if (!mod.L || IsHidden())
+      return;
+
+    if (!mPanelBounds.Contains(x, y))
+    {
+      Hide(true);
+      return;
+    }
+
+    ::iplug::igraphics::IContainerBase::OnMouseDown(x, y, mod);
+  }
+
 protected:
   void DrawChrome(::iplug::igraphics::IGraphics& g)
   {

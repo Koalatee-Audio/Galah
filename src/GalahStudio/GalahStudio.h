@@ -22,7 +22,7 @@
 namespace galah::iplug
 {
 class ConfirmModal;
-class ElementPickerModal;
+class ElementEditorModal;
 class GainMeterControl;
 class GraphCanvasControl;
 class InfoModal;
@@ -94,12 +94,13 @@ private:
   void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
   void RefreshCanvas();
   void RefreshStatus();
-  /** Unified product designer: metadata, element list/properties and live
-   *  layout preview in one view. */
+  /** Unified product designer: metadata, element list and live layout preview
+   *  in one view; element properties are edited in the element modal. */
   void AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar, const IRECT& canvas,
                       const galah::iplug::Theme& theme);
-  /** Adds a new element of the chosen type to the product UI. */
-  void AddUiElement(galah::iplug::UiElementType type);
+  /** Opens the add/edit element modal with the current element as a draft. */
+  void OpenAddElementModal();
+  void OpenEditElementModal();
   /** Whether an exposed parameter is active in the running graph. */
   bool PreviewParameterActive(const std::string& id) const;
   /** Refreshes disabled states of preview controls bound to inactive params. */
@@ -183,8 +184,8 @@ private:
   galah::iplug::InfoModal* mInfo = nullptr;
   // Owned by IGraphics; the theme editor opened from the designer.
   galah::iplug::ThemeModal* mThemeModal = nullptr;
-  // Owned by IGraphics; the add-element type picker modal.
-  galah::iplug::ElementPickerModal* mElementPicker = nullptr;
+  // Owned by IGraphics; the add/edit element modal.
+  galah::iplug::ElementEditorModal* mElementEditor = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
   // Width of the shared left block (graph palette / product editor sidebar).
@@ -205,8 +206,9 @@ private:
   std::string mSelectedUiElement;
   // Stand-in host tempo for the lab's logic-node preview.
   std::atomic<double> mPreviewTempo{120.0};
-  // Preview mode: layout boxes for dragging and resizing instead of live controls.
-  bool mPreviewLayout = false;
+  // Layout mode starts on so newly added elements are immediately draggable;
+  // the LIVE/LAYOUT button switches to the interactive preview.
+  bool mPreviewLayout = true;
   // Owned theme value so the header toggle can switch modes; controls reference
   // this object, which is rebuilt in place.
   galah::iplug::Theme mTheme;
