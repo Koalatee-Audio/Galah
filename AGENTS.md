@@ -3,8 +3,10 @@
 Galah is the shared audio platform for Koalatee Audio: a reusable sound
 transformation graph plus a UI toolkit that products (Dropbear Loader first)
 are built on. These rules apply to every agent and every change in this
-repository. Workspace-specific operational constraints live in
-`.agent/AGENT_INSTRUCTIONS.md`; read it before starting.
+repository: all tools (GalahLab, the planned GalahStudio and GalahHost), the
+libraries, the Control Gallery and the tests share them. Workspace-specific
+operational constraints live in `.agent/AGENT_INSTRUCTIONS.md`; read it before
+starting.
 
 ## Precedence
 
@@ -50,12 +52,45 @@ rules, stop and ask instead of guessing.
   `galah::host::ProductPlugin` is the base a product derives from; a product
   supplies its document, its skin and its `config.h`, not the plumbing.
 - **`docs/plans/`** - long-lived plans.
-- **`src/`** - tools: whole applications built on the platform (GalahLab).
+- **`src/`** - tools: whole applications built on the platform (GalahLab
+  today; the planned split adds GalahStudio).
 - **`tests/`** - first-party tests for the libraries.
 
 Product-specific code (pedal skins, product-specific preset data, the
 Dropbear Loader shell) stays in the product repository; the generic product
 chrome and preset browser live in `galahhost`/`galahiplug`.
+
+### Planned tool split (decided 2026-12-27, not implemented yet)
+
+The single-document product builder in GalahLab is being split into three
+parts. See `docs/plans/lab-studio-split.md` and
+`docs/design/state-versions.md` for the formats.
+
+- **GalahLab** edits a reusable pure graph document saved as
+  `.galahlab.json`: graph, node positions, wires and inline exposure
+  configuration. It owns no UI spec, theme, product metadata or resources.
+  Graphs can be reused by other lab files through a subgraph/component node
+  that references another `.galahlab.json` by relative path; only the current
+  file is editable, and a referenced component can be exploded/flattened in
+  place.
+- **GalahStudio** edits the product layer on top of a lab file: product
+  metadata, UI spec/theme and element bindings. It saves a
+  `.galahstudio.zip` containing `project.galahstudio.json`, the main
+  `.galahlab.json`, a `labs/` folder of dependency lab files and the
+  `resources/` folder.
+- **GalahHost** embeds and hosts a `.galahstudio.zip` to produce a finished
+  app/plugin. It derives exposed parameters from the graph's explicit
+  `exposed_value` and `exposed_output` nodes plus the studio project; there is
+  no separately persisted product descriptor.
+- **Graph-owned exposure:** `NodeDesc` carries a typed exposure configuration
+  block. `exposed_value` and `exposed_output` are explicit node types added in
+  GalahLab and configured inline on the node; plain `value` nodes stay internal
+  and unexposed. Deleting an exposed node removes the exposure, and the
+  Parameters tab is removed. Meter/output element binding to an exposed output
+  is a GalahStudio UI responsibility.
+- **Deliberate break:** old v7 product documents, product descriptors, host
+  state and presets are not migrated. Host parameter order follows graph node
+  order (no separate `order` field).
 
 ## Design rules
 
@@ -239,7 +274,9 @@ chrome and preset browser live in `galahhost`/`galahiplug`.
 - Commit messages are one imperative sentence about the change ("Add ...",
   "Record ...", "Fix ..."), with no type prefixes.
 - G11's details live in `docs/plans/product-from-graph.md`; the platform plan
-  links to it.
+  links to it. That single-document model is superseded by the 2026-12-27 tool
+  split in `docs/plans/lab-studio-split.md`; treat the product-document notes
+  above as the current tree until the split lands.
 - Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
   holds the shared geometry (header with the centred preset dropdown in every
   format; standalone-only footer with the status readout, the input Mono/Stereo

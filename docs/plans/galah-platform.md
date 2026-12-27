@@ -2,9 +2,10 @@
 
 **Status:** in progress (G0-G7, G9-G10 and G11's P0-P8 done; G8 has the
 pedal-board view deferred to G12; G11 is the first product, its final listening
-acceptance is still a manual check).
+acceptance is still a manual check; G13 is the planned GalahLab/GalahStudio/
+GalahHost split).
 **Created:** 2026-12-16.
-**Updated:** 2026-12-21.
+**Updated:** 2026-12-27.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
 before G1. Each later phase depends on the previous one; the product phases
 also depend on the Dropbear Loader checkout.
@@ -494,6 +495,17 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and
   acceptance to be filled in with the product adoption.
+- [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** Split product
+  authoring into a reusable pure-graph lab (`.galahlab.json`), a product UI
+  studio (`.galahstudio.zip`) and a host library that embeds the archive.
+  Exposed parameters become explicit `exposed_value`/`exposed_output` graph
+  nodes with inline typed configuration on `NodeDesc`; the Parameters tab and
+  separate product descriptor go away; subgraph/component nodes reference
+  other lab files by relative path and can be exploded/flattened. This is a
+  deliberate format break: old v7 product documents, descriptors, state and
+  presets are not migrated. Detailed decisions, checklist and acceptance are
+  in `docs/plans/lab-studio-split.md`; formats are listed in
+  `docs/design/state-versions.md`.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
@@ -507,6 +519,13 @@ None right now.
   backlog (`docs/plans/backlog.md`).
 - `galahiplug` stays in this repository: this is the "tools to build a
   plugin/app on the Galah library" repository, not a library-per-repo split.
+- **Tool split (2026-12-27):** GalahLab edits reusable pure graph files
+  (`.galahlab.json`); GalahStudio edits the product UI on top of a lab file and
+  saves `.galahstudio.zip` (project file, main lab file, `labs/` dependencies
+  and `resources/`); GalahHost embeds and hosts the archive. Exposed values and
+  outputs are explicit graph nodes configured inline on `NodeDesc`; the
+  Parameters tab, product descriptor and old v7 formats are dropped rather than
+  migrated. See `docs/plans/lab-studio-split.md`.
 - `Processor` is the public name (`Transform` was only a short form).
 - Host parameter surface: iPlug2 parameter counts are runtime ints, so a
   product registers a curated list of exposed parameters and maps them onto the
@@ -564,3 +583,4 @@ None right now.
 | 2026-12-19 | G8 (partial) | In progress | Graph editor stack moved to `galahiplug` (`GraphDocument`, `NodeCatalog`, `GraphCanvasControl`) plus `ThemePopupMenu`, `ApplyDarkTitleBar` and `ResolveDialogPath`; first Dropbear-driven kit (`Modal`/`ModalStack`, `DialKnobControl`, `OuterRoundedTabSwitchControl`, draw/text helpers) adapted to `Theme`. GalahLab-app builds in Release and `galah_tests` passes; product adoption and the remaining product controls are still open |
 | 2026-12-19 | Control gallery | Done | `examples/ControlGallery` previews the `galahiplug` kit (theme palette, chrome, parameter fields, dial knobs, tab switch, modal stack, graph canvas) as a standalone APP; builds and runs, `galah_tests` passes |
 | 2026-12-19 | Theme fonts + gallery | Done | `Theme::fontBody`/`fontDisplay`; IBM Plex Sans Medium and Space Grotesk bundled in the gallery with a root `THIRD_PARTY_NOTICES.md` and `LICENSES/`; the palette panel height now derives from the theme so the type samples never clip |
+| 2026-12-27 | G13 tool split | Decided | Split GalahLab / GalahStudio / GalahHost; pure `.galahlab.json` graphs with `exposed_value`/`exposed_output` nodes configured inline on `NodeDesc`, subgraph/component nodes for reusable lab files, `.galahstudio.zip` product archive and embedded host loading; old v7 formats rejected. Documented in `docs/plans/lab-studio-split.md`, `docs/design/state-versions.md` and `docs/design/processor-contract.md`; implementation not started |

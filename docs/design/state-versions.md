@@ -25,6 +25,28 @@ documented step instead of a silent reinterpretation.
 | Preset file (`.galahpreset`) | `libs/galahhost/include/galahhost/ProductPresets.h`, `kPresetFileVersion` | 1 | JSON: `version`, `name`, `graph` (graph JSON), `parameters` (host order). User presets live in `%APPDATA%\Koalatee Audio\<Product>\presets` on Windows (`~/Library/Application Support/...` on macOS, `$XDG_CONFIG_HOME` or `~/.config/...` elsewhere). |
 | Standalone app settings | `libs/galahhost/include/galahhost/ProductSettings.h`, `kProductSettingsVersion` | 1 | JSON next to the presets folder (`<user config>/<manufacturer>/<product>/settings.json`): `version`, `inputStereo`. Not part of host state or presets. |
 
+> **Current tree vs planned split.** The table above describes the code as it
+> stands today. The 2026-12-27 tool split below replaces the single-document
+> product formats; old product documents, descriptors, host state and presets
+> are deliberately not migrated.
+
+## Pending split (decided 2026-12-27, not implemented yet)
+
+The application split changes the persisted formats:
+
+| Format | Planned version | Notes |
+|---|---|---|
+| GalahLab graph document (`.galahlab.json`) | 8 | A reusable pure graph document: graph, node positions, wires and exposed-node configuration. It has no UI spec, theme, product metadata, resource list or product parameter sections. `exposed_value` and `exposed_output` are explicit graph node types; regular `value` nodes stay internal. The per-node exposure configuration is a typed block on `NodeDesc` and the graph state chunk is v6. v7 product documents are rejected (breaking compatibility accepted). |
+| GalahStudio project archive (`.galahstudio.zip`) | 1 | A zip containing a `project.galahstudio.json` (product metadata, UI spec/theme and element bindings), the main `main.galahlab.json`, a `labs/` subfolder with the lab files the main graph depends on (subgraph/component nodes reference them by relative path), and the `resources/` folder. `.galahstudio.zip` replaces the old product document as what GalahHost embeds and runs. |
+| Product descriptor | removed | There is no separately persisted product descriptor. GalahHost derives exposed parameters from the graph's `exposed_value`/`exposed_output` nodes plus the studio project, and embeds the studio archive at build time. |
+| Graph state chunk (`GLSG`) | 6 | Adds the typed exposure configuration to `NodeDesc` for exposed nodes (and the subgraph/component reference representation once settled). Old v5 chunks belong to v7 product documents and are rejected with them. |
+| Product state blob / `.galahpreset` | to revisit | The current v1 blobs and presets belong to the old product documents and host-parameter ordering. They will be updated or rejected when the split lands; host parameter order follows graph node order (no separate `order` field). |
+
+The split is a deliberate exception to the "older versions are upgraded"
+policy: old v7 product documents and their state/presets are not migrated.
+The new formats each start with their own version and migration/rejection
+rules as they are implemented.
+
 ## Product state migration path
 
 `galah::host::LoadProductState()` checks the magic, then switches on the

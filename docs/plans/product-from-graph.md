@@ -1,8 +1,36 @@
 # Product builder plan: from a lab file to a buildable app
 
-**Status:** complete for the first product (P0-P8 done).
+**Status:** complete for the first product (P0-P8 done); superseded by the
+G13 GalahLab/GalahStudio/GalahHost split for future work.
 Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
+**Updated:** 2026-12-27.
+
+> **2026-12-27 superseding direction:** the single-document model described in
+> this plan (a product document carrying graph, exposed parameters, UI spec,
+> theme and metadata, loaded through a separately persisted product descriptor)
+> is replaced by the split documented in
+> [`docs/plans/lab-studio-split.md`](lab-studio-split.md):
+> - **GalahLab** saves reusable pure graph documents (`.galahlab.json`, v8).
+>   Exposed parameters are explicit `exposed_value`/`exposed_output` graph nodes
+>   configured inline on `NodeDesc`, not entries in a product parameter list;
+>   the Parameters tab is removed and deleting the node removes the exposure. A
+>   subgraph/component node references another lab file by relative path and
+>   can be exploded/flattened in the current file.
+> - **GalahStudio** edits product metadata, UI spec/theme and element bindings
+>   against a lab file's exposed nodes and saves a `.galahstudio.zip` archive
+>   containing `project.galahstudio.json`, the main `.galahlab.json`, `labs/`
+>   dependency files and `resources/`. Meter/output element binding is a UI
+>   responsibility.
+> - **GalahHost** embeds and hosts `.galahstudio.zip` at build time and derives
+>   exposed parameters from the graph's exposed nodes plus the studio project.
+>   There is no separate persisted product descriptor.
+>
+> Host parameter order follows graph node order, and old v7 product documents,
+> descriptors, state and presets are deliberately not migrated. The formats are
+> tracked in `docs/design/state-versions.md`; P0-P8 below remain the record of
+> how the current pre-split tree was built.
+
 **Dependencies:** G8 (galahiplug kit) and G9 (GalahLab usability) for the designer
 side; `galah` graph/state and `galahiplug` controls for the runtime side.
 **Basis:** discussion on 2026-12-20 about turning a designed graph into a

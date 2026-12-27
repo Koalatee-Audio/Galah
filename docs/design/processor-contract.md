@@ -66,7 +66,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `NamModelProcessor` | `nam_model` | mono 1 in, 1 out | `lite` (stepped: Off/On; `RequiresPrepare`) | opaque node state for the model file; latency from the model |
 | `IrProcessor` | `ir` | mono 1 in, 1 out | none | opaque node state for the IR file; convolution latency |
 | `StereoIrProcessor` | `ir_stereo` | mono in, 2 mono out (L, R) | none | stereo IRs only; registered in the lab and standard registries alongside `ir`/`nam_model` when NAM is available |
-| `ValueNode` | `value` | no audio ports | `value` - a number | exposes a host/UI control value (an exposed parameter node in the lab); wire `value` to any parameter |
+| `ValueNode` | `value` | no audio ports | `value` - a number | internal plain value source; planned split adds explicit `exposed_value`/`exposed_output` nodes for product exposure |
 | `ScaleOffsetNode` | `scale_offset` | no audio ports | `input`, `scale`, `offset`, `out` (`Output`) | out = offset + scale * input |
 | `MathNode` | `math` | no audio ports | `operation` (Add/Subtract/Multiply/Divide), `a`, `b`, `out` (`Output`) | arithmetic control node |
 | `ClampNode` | `clamp` | no audio ports | `input`, `min`, `max`, `out` (`Output`) | limits a value between two bounds |
@@ -74,6 +74,22 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `UnitConversionNode` | `unit_conversion` | no audio ports | `input`, `from`, `to`, `out` (`Output`) | percent/linear/dB/Hz/kHz/samples/ms conversions |
 | `SelectNode` | `select` | no audio ports | `select` (stepped A/B), `a`, `b`, `out` (`Output`) | chooses A or B |
 | `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor |
+
+**Planned 2026-12-27 split (not implemented yet).** `value` remains an internal
+value source. `exposed_value` and `exposed_output` become explicit
+zero-audio-port node types carrying typed exposure configuration on `NodeDesc`
+(configured inline on the node; deleting the node removes the exposure).
+`exposed_value` exposes an input the host and UI can drive; `exposed_output`
+exposes a display-only output (meter/logic result) and binding a meter element
+to it is a UI responsibility owned by GalahStudio. GalahLab saves reusable
+`.galahlab.json` graph files containing those nodes and no UI/product
+metadata; a subgraph/component node references another lab file by relative
+path, exposes its external inputs/outputs as ports and can be
+exploded/flattened in the current file. GalahStudio builds the product UI and
+packages the studio project, main lab file, dependency lab files and resources
+into `.galahstudio.zip`; GalahHost embeds and hosts that archive. No product
+descriptor or separate exposed-parameter list remains; host parameter order
+follows graph node order.
 
 **Channel layout is derived, not a node parameter.** Each `GraphDesc` external
 input carries a `ChannelLayout` in its `GraphEndpoint` (the lab's "in" node

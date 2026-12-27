@@ -1,0 +1,164 @@
+# GalahLab / GalahStudio / GalahHost split plan
+
+**Status:** planned (decided 2026-12-27, implementation not started).
+**Created:** 2026-12-27.
+**Basis:** the 2026-12-26/27 exposed-node redesign discussion and the
+2026-12-27 decision to split the single-document product builder into separate
+tools.
+**Rules:** root `AGENTS.md`; every format is recorded in
+`docs/design/state-versions.md`.
+
+## Goal
+
+Split product authoring so reusable sound graphs and product UI work live in
+separate applications:
+
+1. **GalahLab** designs full products or reusable components as pure graph
+   files saved as `.galahlab.json`.
+2. **GalahStudio** builds the product UI on top of the exposed parameters of a
+   lab file and saves a product archive as `.galahstudio.zip`.
+3. **GalahHost** embeds and hosts that archive to produce a finished app or
+   plugin.
+
+GalahLab files must be reusable in other lab files. A referenced graph is
+represented by a subgraph/component node that can be exploded/flattened in the
+current file; only the current file is editable.
+
+## Decisions
+
+- **Graph-owned exposure.** The per-node exposure configuration is a typed
+  block on `NodeDesc`. `exposed_value` and `exposed_output` are explicit node
+  types added in GalahLab and configured inline on the node (`name`, `id`,
+  `group`, range, `skew`, unit, `displayScale`, flags/kind, `valueLabels`).
+  Plain `value` nodes remain internal and cannot be exposed. Deleting an
+  exposed node removes the exposure; there is no separate exposed-parameter
+  list and no Parameters tab.
+- **Output exposure.** `exposed_output` is an explicit graph node type for
+  output-only/meter/logic outputs. It is display-only (never a host
+  parameter). Meter/output element binding to an exposed output is a UI
+  responsibility owned by GalahStudio.
+- **Host ordering.** Host parameters follow graph node order. There is no
+  `order` field; old ordering and backwards compatibility are deliberately
+  dropped.
+- **Subgraph/component node.** A node references another `.galahlab.json` by
+  relative path, derives its ports from the referenced graph's external
+  inputs/outputs, and packages that dependency under `labs/` when saved into a
+  Studio archive. Explode/flatten expands the referenced graph's nodes into
+  the current file; only the current file is edited.
+- **GalahLab document (`.galahlab.json`, v8).** Graph, node positions, wires
+  and inline exposed-node configuration. No UI spec, theme, product metadata,
+  resource list or product parameter sections. v7 product documents are
+  rejected, not migrated.
+- **GalahStudio archive (`.galahstudio.zip`, v1).** Contains:
+  - `project.galahstudio.json`: product metadata, UI spec/theme and element
+    bindings;
+  - `main.galahlab.json`: the main lab graph file;
+  - `labs/`: the dependency lab files the main graph references;
+  - `resources/`: UI/font/image assets.
+- **GalahHost.** Embeds the `.galahstudio.zip` at build time (through the
+  product build helper) and hosts it. It derives exposed parameters from the
+  graph's `exposed_value`/`exposed_output` nodes plus the studio project.
+  There is no separately persisted product descriptor.
+- **Breaking formats.** Old v7 product documents, v3 product descriptors, v1
+  host state/presets belong to the pre-split model and are not migrated.
+  Graph state chunk v6 adds the typed exposure configuration (and the
+  subgraph/component reference representation once settled). New formats
+  version and reject as recorded in `docs/design/state-versions.md`.
+
+## Implementation checklist
+
+### Core schema and exposure
+
+- [ ] Add the typed exposure configuration block to `NodeDesc` in `Graph.h`.
+- [ ] Add `exposed_value` and `exposed_output` processor types (same
+  control-rate value behaviour as `value`, plus exposure metadata); keep
+  `value` internal; register them in the lab and standard registries.
+- [ ] Bump the graph state chunk to v6 with the exposure configuration codec
+  (and subgraph reference representation); reject v5 where appropriate with
+  the split formats.
+- [ ] Update graph validation/serialization and unit tests for exposed nodes.
+
+### GalahLab
+
+- [ ] Save/load pure `.galahlab.json` documents at v8 (graph, positions, wires,
+  exposed-node configuration); reject old v7 product documents.
+- [ ] Remove the product UI editor, theme editor, product metadata,
+  resource/product sections and the Parameters tab from GalahLab.
+- [ ] Add palette entries for `exposed_value` and `exposed_output`; edit their
+  exposure configuration inline on the graph canvas (`GraphCanvasControl`).
+- [ ] Implement the subgraph/component node: relative-path reference, ports
+  derived from the referenced graph's external inputs/outputs, resolution of
+  dependencies, explode/flatten in the current file, useful diagnostics for
+  missing/invalid referenced files.
+- [ ] Update GalahLab startup hooks/tests for pure graph documents.
+
+### GalahStudio
+
+- [ ] Add the GalahStudio application in `src/GalahStudio`.
+- [ ] Open a main `.galahlab.json`, edit product metadata, UI spec/theme and
+  element bindings against exposed value/output nodes, with live preview over
+  the graph.
+- [ ] Resolve and package referenced lab files under `labs/` and UI assets
+  under `resources/`.
+- [ ] Save/load `project.galahstudio.json` inside a `.galahstudio.zip` archive
+  (`main.galahlab.json`, `labs/`, `resources/`) at archive version 1.
+- [ ] Keep the single `galahiplug::AttachUiElements` mapping and document-driven
+  skin rules shared with GalahHost.
+
+### GalahHost
+
+- [ ] Derive exposed host parameters and UI bindings from the graph exposed
+  nodes plus the studio project; host order follows graph node order.
+- [ ] Remove the separate persisted product descriptor path and old
+  product-document loading; reject old state/presets.
+- [ ] Embed the `.galahstudio.zip` in product builds at build time and load it
+  from embedded data; update the product CMake helper and Bin Chicken product.
+- [ ] Update `ProductRuntime`, parameter registration, plugin state/presets and
+  tests for the new archive graph.
+
+### Examples, docs and verification
+
+- [ ] Convert `examples/std-effects/BinChicken` to the split formats (pure lab
+  graph plus studio archive) and update any example documents.
+- [ ] Add tests for exposed-node round-trip/rejection, subgraph dependency
+  handling, zip archive packaging/loading and host parameter mapping/state.
+- [ ] Update `docs/design/state-versions.md`,
+  `docs/design/processor-contract.md`, `docs/plans/product-from-graph.md` and
+  `AGENTS.md` as implementation lands.
+- [ ] Build, run `ctest --preset release`, run CLAP/VST3 validators and verify
+  UI changes with off-screen captures (interactive canvas editing needs a
+  Roam/manual check).
+
+## Open details
+
+- Exact `project.galahstudio.json` field names and archive zip determinism /
+  path-safety rules.
+- Exact subgraph/component node schema (reference path storage, parameter/state
+  namespace nesting, recursive dependency policy, explode/flatten behaviour
+  with existing node ids).
+- Whether any Studio element binding should accept a direct graph output path
+  in addition to an exposed output id.
+- Product state and preset format bump or replacement once the archive runtime
+  is in place.
+
+## Risks
+
+- Subgraph references introduce relative-path, recursion, missing-dependency
+  and parameter-namespace questions.
+- Zip archives need stable packaging, deduplication and safe extraction.
+- Splitting the UI/product layer out of GalahLab touches tests and examples
+  that currently assume a single v7 document.
+- Large UI and host changes cannot be fully verified interactively in Den
+  mode; plan off-screen captures and flag manual checks.
+
+## Acceptance
+
+- GalahLab saves and reloads a reusable `.galahlab.json` with exposed nodes
+  configured inline and a referenced component; another lab file can use that
+  component and explode/flatten it.
+- GalahStudio opens a lab file, binds UI elements to its exposed nodes, and
+  saves/reloads a `.galahstudio.zip` containing the project, main lab file,
+  `labs/` and `resources/`.
+- GalahHost embeds that archive into the Bin Chicken build; the app/plugin
+  registers the exposed parameters in graph node order and round-trips its
+  state.
