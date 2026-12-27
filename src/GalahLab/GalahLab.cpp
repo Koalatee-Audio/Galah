@@ -277,6 +277,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
                                                         galah::lab::LabTypes());
   mCatalog->SetSubgraphPortsResolver(
     [this](const galah::NodeDesc& node) { return SubgraphPorts(node); });
+  mCatalog->SetSubgraphParametersResolver(
+    [this](const galah::NodeDesc& node) { return SubgraphParameters(node); });
 
   // Start with a playable in -> gain -> out chain.
   const std::uint64_t initial = mDocument.AddNode("gain", {180.f, 120.f});
@@ -1556,6 +1558,61 @@ galah::iplug::NodePorts GalahLab::SubgraphPorts(const galah::NodeDesc& node)
     ports.outputNames.push_back(ports.outputs == 1 ? "Out" : "Out " + std::to_string(port + 1));
 
   return ports;
+}
+
+std::vector<galah::ParameterDesc> GalahLab::SubgraphParameters(const galah::NodeDesc& node)
+{
+  std::vector<galah::ParameterDesc> parameters;
+  const galah::GraphDesc* graph = ResolveSubgraph(node.subgraphPath);
+
+  if (graph == nullptr)
+    return parameters;
+
+  for (std::size_t index = 0; index < graph->nodes.size(); ++index)
+  {
+    const galah::NodeDesc& inner = graph->nodes[index];
+
+    if (!galah::IsExposedNodeType(inner.typeId))
+      continue;
+
+    const galah::ExposureConfig& config = inner.exposure;
+    galah::ParameterDesc desc;
+    // The composite exposes the inner node's flattened path as its parameter
+    // id, so a control wire on the parent targets the compiled inner value.
+    desc.id = "n" + std::to_string(index) + "/value";
+    desc.name = !config.name.empty()
+                  ? config.name
+                  : (inner.typeId == "exposed_output" ? "Output" : "Value");
+    desc.minValue = config.minValue;
+    desc.maxValue = config.maxValue;
+    desc.unit = config.unit;
+    desc.displayScale =
+      std::isfinite(config.displayScale) && config.displayScale > 0.0
+        ? config.displayScale
+        : 1.0;
+    // Exposure kind flags describe the inner value field; Output is a product
+    // classification and must not turn the binding row into a source-only row.
+    desc.flags = config.flags & (galah::ParameterFlags::Stepped |
+                                 galah::ParameterFlags::Boolean |
+                                 galah::ParameterFlags::Hidden);
+    desc.valueLabels = config.valueLabels;
+    desc.description =
+      "Exposed by the referenced lab file. Bind it from this graph or explode "
+      "the subgraph to edit the inner graph.";
+
+    for (const galah::ParameterValue& value : inner.parameters)
+    {
+      if (value.id == "value")
+      {
+        desc.defaultValue = value.value;
+        break;
+      }
+    }
+
+    parameters.push_back(std::move(desc));
+  }
+
+  return parameters;
 }
 
 void GalahLab::ExplodeSubgraphNode(std::uint64_t nodeId)

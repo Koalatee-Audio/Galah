@@ -32,21 +32,18 @@ class PresetMenuModal;
 namespace galah::host
 {
 /**
- * The generic product plugin: its host parameters, graph, calculations, state
- * and rebuild loop all come from the product document. A product derives from
- * it, passes the document and its iPlug config, and supplies its editor skin -
- * nothing else.
+ * The generic product plugin: its host parameters, graph, state and rebuild
+ * loop all come from the product's studio archive. A product derives from it,
+ * passes the embedded archive and its iPlug config, and supplies its editor
+ * skin - nothing else.
  *
  * The product graph is the whole audio path, including any on/off (bypass)
  * branch: there is no implicit footswitch or bypass parameter. A UI footswitch
- * element binds to an exposed parameter or macro like every other element.
+ * element binds to an exposed parameter like every other element.
  */
 class ProductPlugin : public ::iplug::Plugin
 {
 public:
-  ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
-                const char* documentJson);
-
   /** Loads the embedded `.galahstudio.zip` archive. */
   ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
                 const unsigned char* archiveData, int archiveSize);
@@ -65,9 +62,6 @@ public:
 
   /** Host parameter index of an exposed parameter id (document order), or -1. */
   int HostIndex(const std::string& exposedId) const;
-
-  /** The product document the runtime runs. */
-  const iplug::GraphDocument& Document() const { return mRuntime.Document(); }
 
   /** Highest channel count the host wrapper feeds and writes. */
   static constexpr int kMaxHostChannels = 2;

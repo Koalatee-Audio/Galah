@@ -2,7 +2,7 @@
 
 #include "IPlugEditorDelegate.h"
 
-#include "galahiplug/GraphDocument.h"
+#include "galah/Product.h"
 
 namespace galah::host
 {
@@ -15,9 +15,4 @@ int ProductParameterCount(const std::vector<galah::ExposedParameter>& parameters
  */
 void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
                                const std::vector<galah::ExposedParameter>& parameters);
-
-/** Compatibility overload deriving the exposed view from a graph document. */
-int ProductParameterCount(const iplug::GraphDocument& document);
-void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
-                               const iplug::GraphDocument& document);
 } // namespace galah::host

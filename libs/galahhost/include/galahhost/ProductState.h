@@ -18,10 +18,9 @@ namespace galah::host
 inline constexpr int kProductStateVersion = 2;
 
 /**
- * The host-visible state of a product: the graph document's binary chunk and
- * every host parameter value in host order (exposed parameters, then macros).
- * The product fills the graph from galah::SaveGraphState() and the values from
- * its iPlug parameters.
+ * The host-visible state of a product: the graph's binary chunk and every host
+ * parameter value in host order (exposed parameters). The product fills the
+ * graph from galah::SaveGraphState() and the values from its iPlug parameters.
  */
 struct ProductState
 {
@@ -49,8 +48,7 @@ struct ProductStateError
 
 /**
  * Parses a blob written by SaveProductState(). The target is only replaced on
- * success. A newer version is rejected; an older one is upgraded in place
- * before its fields are read (version 1 is currently the only version).
+ * success. Any version other than the current split format is rejected.
  */
 bool LoadProductState(const std::vector<unsigned char>& blob, ProductState& state,
                       ProductStateError& error);

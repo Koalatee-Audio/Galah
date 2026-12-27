@@ -14,7 +14,6 @@
 #include "galahiplug/PresetControls.h"
 #include "galahiplug/ProductChrome.h"
 
-#include "galahhost/ProductAssets.h"
 #include "galahhost/ProductParameters.h"
 #include "galahhost/ProductPresets.h"
 #include "galahhost/ProductSettings.h"
@@ -48,18 +47,6 @@ std::string Trimmed(const std::string& text)
   return text.substr(start, end - start);
 }
 } // namespace
-
-ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
-                             const char* documentJson)
-: ::iplug::Plugin(info, config)
-{
-  std::string error;
-
-  if (!mRuntime.Load(documentJson, error))
-    DBGMSG("Product document: %s\n", error.c_str());
-
-  FinishConstruction();
-}
 
 ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
                              const unsigned char* archiveData, int archiveSize)
@@ -123,46 +110,28 @@ void ProductPlugin::ApplyDocumentTheme()
 #if IPLUG_EDITOR
 void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
 {
-  // Fonts and images come from the studio archive resources (or, for the
-  // pre-split embedded document, the generated asset table): load them by
+  // Fonts and images come from the studio archive resources: load them by
   // name once per editor. A new IGraphics reloads them.
   if (mAssetsGraphics != &graphics)
   {
     mBitmaps.clear();
 
-    const auto& resources = mRuntime.Project().Resources();
-
-    if (!resources.empty())
+    for (const auto& [path, bytes] : mRuntime.Project().Resources())
     {
-      for (const auto& [path, bytes] : resources)
-      {
-        const std::filesystem::path file(path);
-        const std::string extension = Lowercase(file.extension().string());
-        const std::string stem = file.stem().string();
-        const std::string filename = file.filename().string();
+      const std::filesystem::path file(path);
+      const std::string extension = Lowercase(file.extension().string());
+      const std::string stem = file.stem().string();
+      const std::string filename = file.filename().string();
 
-        if (extension == ".ttf" || extension == ".otf")
-        {
-          graphics.LoadFont(stem.c_str(), const_cast<unsigned char*>(bytes.data()),
-                            static_cast<int>(bytes.size()));
-        }
-        else if (extension == ".png" || extension == ".jpg" || extension == ".jpeg")
-        {
-          mBitmaps[filename] = graphics.LoadBitmap(filename.c_str(), bytes.data(),
-                                                   static_cast<int>(bytes.size()));
-        }
+      if (extension == ".ttf" || extension == ".otf")
+      {
+        graphics.LoadFont(stem.c_str(), const_cast<unsigned char*>(bytes.data()),
+                          static_cast<int>(bytes.size()));
       }
-    }
-    else
-    {
-      for (int index = 0; index < assets::kAssetCount; ++index)
+      else if (extension == ".png" || extension == ".jpg" || extension == ".jpeg")
       {
-        const assets::Asset& asset = assets::kAssets[index];
-
-        if (asset.font)
-          graphics.LoadFont(asset.name, const_cast<unsigned char*>(asset.data), asset.size);
-        else
-          mBitmaps[asset.name] = graphics.LoadBitmap(asset.name, asset.data, asset.size);
+        mBitmaps[filename] = graphics.LoadBitmap(filename.c_str(), bytes.data(),
+                                                 static_cast<int>(bytes.size()));
       }
     }
 

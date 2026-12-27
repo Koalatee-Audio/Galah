@@ -66,7 +66,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `NamModelProcessor` | `nam_model` | mono 1 in, 1 out | `lite` (stepped: Off/On; `RequiresPrepare`) | opaque node state for the model file; latency from the model |
 | `IrProcessor` | `ir` | mono 1 in, 1 out | none | opaque node state for the IR file; convolution latency |
 | `StereoIrProcessor` | `ir_stereo` | mono in, 2 mono out (L, R) | none | stereo IRs only; registered in the lab and standard registries alongside `ir`/`nam_model` when NAM is available |
-| `ValueNode` | `value` | no audio ports | `value` - a number | internal plain value source; planned split adds explicit `exposed_value`/`exposed_output` nodes for product exposure |
+| `ValueNode` | `value` | no audio ports | `value` - a number | internal plain value source; product exposure uses explicit `exposed_value`/`exposed_output` nodes |
 | `ScaleOffsetNode` | `scale_offset` | no audio ports | `input`, `scale`, `offset`, `out` (`Output`) | out = offset + scale * input |
 | `MathNode` | `math` | no audio ports | `operation` (Add/Subtract/Multiply/Divide), `a`, `b`, `out` (`Output`) | arithmetic control node |
 | `ClampNode` | `clamp` | no audio ports | `input`, `min`, `max`, `out` (`Output`) | limits a value between two bounds |
@@ -75,7 +75,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `SelectNode` | `select` | no audio ports | `select` (stepped A/B), `a`, `b`, `out` (`Output`) | chooses A or B |
 | `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor |
 
-**2026-12-27 split (core implemented; legacy cleanup pending).** `value` remains an internal
+**2026-12-27 split (implemented; legacy formats removed).** `value` remains an internal
 value source. `exposed_value` and `exposed_output` become explicit
 zero-audio-port node types carrying typed exposure configuration on `NodeDesc`
 (configured inline on the node; deleting the node removes the exposure).

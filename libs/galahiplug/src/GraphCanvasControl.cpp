@@ -81,9 +81,9 @@ std::string UpperCase(std::string text)
 /** Body rows a node needs: one row per parameter. Audio ports sit on the top
  *  and bottom edges, control sockets on the row's left and right edges, so
  *  ports no longer consume body rows. */
-int BodyRows(const NodeTypeInfo& info, const NodePorts& /*ports*/)
+int BodyRows(int parameterCount)
 {
-  return std::max(static_cast<int>(info.parameters.size()), 1);
+  return std::max(parameterCount, 1);
 }
 
 } // namespace
@@ -117,14 +117,11 @@ int GraphCanvasControl::ParameterRowIndex(std::uint64_t nodeId,
   if (node == nullptr)
     return -1;
 
-  const NodeTypeInfo* info = mCatalog.Find(node->typeId);
+  const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(*node);
 
-  if (info == nullptr)
-    return -1;
-
-  for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+  for (int row = 0; row < static_cast<int>(parameters.size()); ++row)
   {
-    if (info->parameters[static_cast<std::size_t>(row)].id == parameterId)
+    if (parameters[static_cast<std::size_t>(row)].id == parameterId)
       return row;
   }
 
@@ -173,16 +170,20 @@ bool GraphCanvasControl::IsParameterDriven(std::uint64_t nodeId,
     return false;
 
   const NodeDesc* node = FindNode(nodeId);
-  const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
 
-  if (info != nullptr)
+  if (node == nullptr)
+    return false;
+
+  // Parameters shown on a subgraph node are bindings into the referenced lab,
+  // not values the main file edits.
+  if (galah::IsSubgraphNodeType(node->typeId))
+    return true;
+
+  for (const galah::ParameterDesc& desc : mCatalog.Parameters(*node))
   {
-    for (const galah::ParameterDesc& desc : info->parameters)
-    {
-      if (desc.id == parameterId &&
-          galah::HasFlag(desc.flags, galah::ParameterFlags::Output))
-        return true;
-    }
+    if (desc.id == parameterId &&
+        galah::HasFlag(desc.flags, galah::ParameterFlags::Output))
+      return true;
   }
 
   for (const ControlWire& wire : mDocument.Description().controlWires)
@@ -198,19 +199,19 @@ void GraphCanvasControl::UpdateLiveValues()
 {
   for (const NodeDesc& node : mDocument.Description().nodes)
   {
-    const NodeTypeInfo* info = mCatalog.Find(node.typeId);
-
-    if (info == nullptr)
+    if (mCatalog.Find(node.typeId) == nullptr)
       continue;
 
-    for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+    const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(node);
+
+    for (int row = 0; row < static_cast<int>(parameters.size()); ++row)
     {
       ParameterField* field = FindField(node.id, row);
 
       if (field == nullptr)
         continue;
 
-      const std::string& parameterId = info->parameters[static_cast<std::size_t>(row)].id;
+      const std::string& parameterId = parameters[static_cast<std::size_t>(row)].id;
       field->SetReadOnly(IsParameterDriven(node.id, parameterId));
 
       if (field == mActiveField)
@@ -238,15 +239,17 @@ IRECT GraphCanvasControl::InputLayoutBounds() const
   return IRECT(bounds.L, bounds.B + 4.f, bounds.R, bounds.B + 26.f);
 }
 
-float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& ports) const
+float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& ports,
+                                     int parameterCount) const
 {
+  (void)ports;
   const float fileRow = info.fileStateKey.empty() ? 0.f : kRowHeight;
   const float exposureRows =
     galah::IsExposedNodeType(info.typeId)
       ? kRowHeight * static_cast<float>(kExposureRowCount)
       : 0.f;
-  return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(info, ports)) + exposureRows +
-         fileRow + kFooterHeight + 6.f;
+  return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(parameterCount)) +
+         exposureRows + fileRow + kFooterHeight + 6.f;
 }
 
 IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
@@ -265,7 +268,8 @@ IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
     const NodeTypeInfo* info = mCatalog.Find(node->typeId);
 
     if (info != nullptr)
-      height = NodeHeight(*info, mCatalog.Ports(*node));
+      height = NodeHeight(*info, mCatalog.Ports(*node),
+                          static_cast<int>(mCatalog.Parameters(*node).size()));
   }
 
   return IRECT(position.x, position.y, position.x + kNodeWidth, position.y + height);
@@ -296,8 +300,7 @@ IRECT GraphCanvasControl::ExposureRowBounds(std::uint64_t id, int row) const
       row >= kExposureRowCount)
     return IRECT();
 
-  const NodeTypeInfo* info = mCatalog.Find(node->typeId);
-  const int parameterRows = info != nullptr ? static_cast<int>(info->parameters.size()) : 1;
+  const int parameterRows = static_cast<int>(mCatalog.Parameters(*node).size());
   const IRECT bounds = NodeBounds(id);
   const float top =
     bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(parameterRows + row);
@@ -531,14 +534,14 @@ void GraphCanvasControl::RebuildFields()
 
   for (const NodeDesc& node : mDocument.Description().nodes)
   {
-    const NodeTypeInfo* info = mCatalog.Find(node.typeId);
-
-    if (info == nullptr)
+    if (mCatalog.Find(node.typeId) == nullptr)
       continue;
 
-    for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+    const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(node);
+
+    for (int row = 0; row < static_cast<int>(parameters.size()); ++row)
     {
-      ParameterDesc desc = info->parameters[static_cast<std::size_t>(row)];
+      ParameterDesc desc = parameters[static_cast<std::size_t>(row)];
       double value = desc.defaultValue;
 
       for (const ParameterValue& stored : node.parameters)
@@ -554,7 +557,7 @@ void GraphCanvasControl::RebuildFields()
         int count = 1;
 
         // The type's default count first, then the node's configured one.
-        for (const ParameterDesc& sibling : info->parameters)
+        for (const ParameterDesc& sibling : parameters)
         {
           if (sibling.id == desc.countParameter)
             count = static_cast<int>(std::lround(sibling.defaultValue));
@@ -598,6 +601,8 @@ void GraphCanvasControl::RebuildFields()
 
       value = galah::SnapToDomain(desc, value);
       auto field = std::make_unique<::galah::iplug::ParameterField>(desc, mTheme);
+      if (galah::IsSubgraphNodeType(node.typeId) && !desc.name.empty())
+        field->SetLabel(desc.name);
       field->SetValue(value);
 
       const bool requiresPrepare =
@@ -639,10 +644,10 @@ void GraphCanvasControl::ApplyParameterLimits(std::uint64_t id,
   if (node == nullptr || position < 0)
     return;
 
-  const NodeTypeInfo* info = mCatalog.Find(node->typeId);
-
-  if (info == nullptr)
+  if (mCatalog.Find(node->typeId) == nullptr)
     return;
+
+  const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(*node);
 
   double count = 0.0;
 
@@ -653,7 +658,7 @@ void GraphCanvasControl::ApplyParameterLimits(std::uint64_t id,
   }
 
   // A stepped value that follows the changed parameter is clamped into it.
-  for (const ParameterDesc& desc : info->parameters)
+  for (const ParameterDesc& desc : parameters)
   {
     if (desc.countParameter != changedId || desc.valueLabels.empty())
       continue;
@@ -738,8 +743,10 @@ IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
 {
   const IRECT bounds = NodeBounds(id);
   const NodeDesc* node = FindNode(id);
-  const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
-  const int rows = info != nullptr && node != nullptr ? BodyRows(*info, mCatalog.Ports(*node)) : 1;
+  const int rows =
+    node != nullptr && mCatalog.Find(node->typeId) != nullptr
+      ? BodyRows(static_cast<int>(mCatalog.Parameters(*node).size()))
+      : 1;
   const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(rows);
   return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
@@ -1457,7 +1464,8 @@ GraphDocument::Position GraphCanvasControl::CenterPosition(float width, float he
 GraphDocument::Position GraphCanvasControl::SpawnPosition(const NodeTypeInfo& info) const
 {
   const float width = kNodeWidth;
-  const float height = NodeHeight(info, NodePorts{});
+  const float height = NodeHeight(info, NodePorts{},
+                                   static_cast<int>(info.parameters.size()));
   const IRECT view(mPanX, mPanY, mPanX + mRECT.W(), mPanY + mRECT.H());
   const IRECT usable = view.GetPadded(-kNodeOuterMargin);
   const GraphDocument::Position center = CenterPosition(width, height);
@@ -1736,12 +1744,14 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
         return {node.id, port, -1, true, false};
     }
 
+    const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(node);
+
     // Control sockets sit just inside each parameter row's left and right
     // edges. They win over the parameter value field so a click near the edge
     // grabs the socket.
-    for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+    for (int row = 0; row < static_cast<int>(parameters.size()); ++row)
     {
-      const galah::ParameterDesc& desc = info->parameters[static_cast<std::size_t>(row)];
+      const galah::ParameterDesc& desc = parameters[static_cast<std::size_t>(row)];
       const bool isOutput = galah::HasFlag(desc.flags, galah::ParameterFlags::Output);
       const std::string& parameterId = desc.id;
       const auto inSocket = ParameterSocketCenter(node.id, parameterId, false);
@@ -1768,7 +1778,7 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
       }
     }
 
-    for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+    for (int row = 0; row < static_cast<int>(parameters.size()); ++row)
     {
       if (ParameterValueBounds(node.id, row).Contains(x, y))
         return {node.id, -1, row, false, false};
@@ -1969,8 +1979,9 @@ void GraphCanvasControl::Draw(IGraphics& g)
       continue;
 
     const NodePorts ports = mCatalog.Ports(node);
+    const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(node);
 
-    for (int row = 0; row < static_cast<int>(info->parameters.size()); ++row)
+    for (int row = 0; row < static_cast<int>(parameters.size()); ++row)
     {
       ::galah::iplug::ParameterField* field = FindField(node.id, row);
 
@@ -1979,7 +1990,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
       // Control sockets sit on short stems outside the row edges so they
       // never crowd the parameter label or value field.
-      const galah::ParameterDesc& desc = info->parameters[static_cast<std::size_t>(row)];
+      const galah::ParameterDesc& desc = parameters[static_cast<std::size_t>(row)];
       const bool isOutput = galah::HasFlag(desc.flags, galah::ParameterFlags::Output);
       const std::string& parameterId = desc.id;
       const auto inSocket = ParameterSocketCenter(node.id, parameterId, false);
@@ -2428,10 +2439,13 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   if (hit.parameter >= 0)
   {
     const NodeDesc* node = FindNode(hit.node);
-    const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
+    const std::vector<galah::ParameterDesc>* parameters =
+      node != nullptr && mCatalog.Find(node->typeId) != nullptr
+        ? &mCatalog.Parameters(*node)
+        : nullptr;
     const std::string parameterId =
-      info != nullptr && hit.parameter < static_cast<int>(info->parameters.size())
-        ? info->parameters[static_cast<std::size_t>(hit.parameter)].id
+      parameters != nullptr && hit.parameter < static_cast<int>(parameters->size())
+        ? (*parameters)[static_cast<std::size_t>(hit.parameter)].id
         : std::string();
 
     if (IsParameterDriven(hit.node, parameterId))

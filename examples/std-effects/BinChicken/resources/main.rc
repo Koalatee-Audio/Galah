@@ -115,7 +115,7 @@ END
 // Generated from the TEXTINCLUDE 3 resource.
 //
 #include "..\config.h"
-// Fonts and images are embedded as data by galah_add_product(), not through
+// Fonts and images live in the studio archive packaged by galahhost, not in
 // the resource compiler.
 /////////////////////////////////////////////////////////////////////////////
 #endif    // not APSTUDIO_INVOKED

@@ -1,4 +1,4 @@
-# Regenerates BinChicken.audition.galahlab.json from the product document:
+# Regenerates BinChicken.audition.galahlab.json from the product lab graph:
 # the pedal alone, then a clean NAM amp and a cab IR for listening in the lab.
 # The product graph stays the pedal alone.
 $ErrorActionPreference = 'Stop'

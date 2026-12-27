@@ -17,7 +17,6 @@
 
 #include "galahiplug/StudioProject.h"
 #include "galahiplug/Modal.h"
-#include "galahiplug/NodeCatalog.h"
 #include "galahiplug/UiElementFactory.h"
 
 namespace galah::iplug
@@ -25,8 +24,6 @@ namespace galah::iplug
 class ConfirmModal;
 class ElementEditorModal;
 class GainMeterControl;
-class GraphCanvasControl;
-class InfoModal;
 class ListControl;
 class ThemeModal;
 class UiLayoutControl;
@@ -51,11 +48,11 @@ using namespace iplug;
 using namespace igraphics;
 
 /**
- * GalahStudio: a standalone (and Wasm) tool for designing and prototyping Galah
- * graphs with a live editor. The editor owns a GraphDocument; structural
- * edits rebuild the runtime graph on the UI thread and hand it to the audio
- * thread through GraphHandoff, while parameter edits write straight into the
- * graph-owned store.
+ * GalahStudio: a standalone (and Wasm) product UI editor over a GalahLab graph
+ * file. It owns a StudioProject (the main lab graph, product metadata, UI
+ * spec/theme, dependency labs and resources), edits the product layer, and
+ * previews the graph through a live RuntimeGraph handed to the audio thread
+ * through GraphHandoff.
  */
 class GalahStudio final : public Plugin
 {
@@ -74,11 +71,8 @@ public:
 
 private:
   void ApplyOutputGain();
-  void AddNode(const std::string& typeId);
-  /** Resets the document to the default in -> gain -> out chain. */
+  /** Resets the project to a default graph and blank product metadata. */
   void NewDocument();
-  /** Removes a node and schedules the graph rebuild. */
-  void RemoveNode(std::uint64_t nodeId);
   void SaveDocument();
   void LoadDocument();
   /** Imports a main `.galahlab.json` graph and its resources folder. */
@@ -87,14 +81,10 @@ private:
   galah::SubgraphLoader MakeSubgraphLoader();
   /** Sends the current graph to the DSP module (split Wasm builds). */
   void SendGraphToDSP();
-  void RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,
-                          const std::string& extension);
   /** Compiles the document and hands it to the audio thread. When fade is set
    *  and a graph is already running, the old one keeps playing for a short
    *  equal-power crossfade. */
   void RebuildGraph(bool fade);
-  void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
-  void RefreshCanvas();
   void RefreshStatus();
   /** Unified product designer: metadata, element list and live layout preview
    *  in one view; element properties are edited in the element modal. */
@@ -137,16 +127,12 @@ private:
   /** Seeds the editable theme overrides from the preview and opens the theme
    *  editor. */
   void OpenThemeEditor();
-  /** Opens the info modal for a node type. */
-  void ShowNodeInfo(const std::string& typeId);
 
-  // Undo/redo: full snapshots of the document and the editor selection, with
-  // separate histories for the graph canvas and the product editor.
+  // Undo/redo: full snapshots of the project graph and the UI element
+  // selection.
   struct DocumentSnapshot
   {
     galah::iplug::GraphDocument document;
-    std::string selectedExposed;
-    std::string selectedParameter;
     std::string selectedUiElement;
   };
 
@@ -160,7 +146,6 @@ private:
     std::chrono::steady_clock::time_point lastTime;
   };
 
-  DocumentHistory& ActiveHistory() { return mProductMode ? mProductHistory : mGraphHistory; }
   DocumentSnapshot Capture() const;
   void Restore(const DocumentSnapshot& snapshot);
   /** Records the state before a change. key coalesces rapid repeats. */
@@ -171,10 +156,7 @@ private:
 
   galah::iplug::StudioProject mProject;
   galah::iplug::GraphDocument& mDocument = mProject.Graph();
-  std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
-  // Owned by IGraphics; recreated on every layout.
-  galah::iplug::GraphCanvasControl* mCanvas = nullptr;
-  // Owned by IGraphics; the element list of the active product tab.
+  // Owned by IGraphics; the element list of the designer sidebar.
   galah::iplug::ListControl* mUiElementList = nullptr;
   // Element list scroll offset, kept across the layout rebuilds a selection
   // triggers so the selected row stays visible.
@@ -182,8 +164,6 @@ private:
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ConfirmModal* mConfirm = nullptr;
-  // Owned by IGraphics; recreated on every layout.
-  galah::iplug::InfoModal* mInfo = nullptr;
   // Owned by IGraphics; the theme editor opened from the designer.
   galah::iplug::ThemeModal* mThemeModal = nullptr;
   // Owned by IGraphics; the add/edit element modal.
@@ -195,15 +175,9 @@ private:
   // Persistent drag handle between the left block and main content, owned by
   // the graphics context and preserved across layout rebuilds.
   ::iplug::igraphics::IControl* mSidebarDividerInput = nullptr;
-  // Product editor mode: the body shows exposed parameters instead of the graph.
-  bool mProductMode = true;
   // Deferred re-layout: rebuilding from inside a control's callback would
   // delete that control while it runs.
   bool mProductDirty = false;
-  // Exposed parameter being edited, by product id (empty when none is shown).
-  std::string mSelectedExposed;
-  // Graph parameter selected in the parameters tab, by graph parameter path.
-  std::string mSelectedParameter;
   // UI element being edited, by element id.
   std::string mSelectedUiElement;
   // Stand-in host tempo for the lab's logic-node preview.
@@ -250,8 +224,7 @@ private:
   // applied after a structural rebuild without rebuilding the layout.
   std::vector<galah::iplug::AttachedUiElement> mPreviewAttached;
   void UpdatePreviewMeters();
-  DocumentHistory mGraphHistory;
-  DocumentHistory mProductHistory;
+  DocumentHistory mHistory;
   std::string mStatus;
   std::atomic<bool> mGraphDirty{false};
   std::atomic<double> mSampleRate{0.0};

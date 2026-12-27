@@ -1,17 +1,12 @@
-# Bin Chicken: the first Standard Line product. Its graph, exposed parameters
-# and editor come from BinChicken.galahlab.json, embedded by the helper; this
-# folder only hosts it.
+# Bin Chicken: the first Standard Line product. Its graph, exposed parameters,
+# editor and resources come from BinChicken.galahstudio.zip, embedded by the
+# helper; this folder only hosts it.
 galah_add_product(BinChicken
-  DESCRIPTOR BinChicken.galahlab.json
+  DESCRIPTOR BinChicken.galahstudio.zip
   SOURCES
     BinChicken.cpp
     BinChicken.h
     resources/resource.h
-  RESOURCES
-    resources/fonts/Roboto-Regular.ttf
-    resources/fonts/remixicon.ttf
-    resources/fonts/space-grotesk-medium.ttf
-    resources/background.png
   LINK
     Galah::galah
     Galah::galahiplug

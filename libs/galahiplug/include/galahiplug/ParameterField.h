@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "galah/Parameter.h"
 #include "galahiplug/Theme.h"
@@ -28,6 +29,8 @@ public:
   void SetValue(double value) { mValue = value; }
   double Value() const { return mValue; }
   const galah::ParameterDesc& Desc() const { return mDesc; }
+  /** Optional display label; empty shows the parameter id. */
+  void SetLabel(std::string label) { mLabel = std::move(label); }
   /** A read-only field is driven by a control wire or written by its processor:
    *  it still shows the live value but does not open an editor. */
   void SetReadOnly(bool readOnly) { mReadOnly = readOnly; }
@@ -70,6 +73,7 @@ private:
   int SegmentCount() const;
 
   galah::ParameterDesc mDesc;
+  std::string mLabel;
   const Theme& mTheme;
   double mValue = 0.0;
   bool mReadOnly = false;

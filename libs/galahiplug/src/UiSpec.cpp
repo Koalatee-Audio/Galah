@@ -485,12 +485,6 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
   return true;
 }
 
-bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
-                std::vector<std::string>& errors)
-{
-  return ValidateUi(spec, product.parameters, errors);
-}
-
 bool ValidateUi(const UiSpec& spec,
                 const std::vector<galah::ExposedParameter>& exposedParameters,
                 std::vector<std::string>& errors)

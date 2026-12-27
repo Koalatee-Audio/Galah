@@ -42,8 +42,8 @@ std::string SavePresetJson(const std::string& name, const ProductState& state);
  * are reported through error.
  *
  * Migration path: a newer preset version is rejected as a whole (a build
- * cannot know what it would drop); an older one is upgraded by a version
- * switch here before its fields are read, never reinterpreted.
+ * cannot know what it would drop); pre-split v1 files are rejected and a
+ * future layout change adds an explicit upgrade for every older version.
  */
 bool LoadPresetJson(const std::string& json, std::string& name, ProductState& state,
                      std::string& error);

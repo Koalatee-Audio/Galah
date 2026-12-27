@@ -16,8 +16,8 @@ class RuntimeGraph;
  * flattened namespace with a stable product id and its own display policy.
  *
  * The graph keeps the honest domain. The exposed range may narrow it for the
- * UI or the host, never widen it; ValidateProduct() checks that against a
- * compiled graph.
+ * UI or the host, never widen it; ValidateExposedParameters() checks that
+ * against a compiled graph.
  */
 struct ExposedParameter
 {
@@ -81,7 +81,8 @@ struct ProductMetadata
   std::vector<std::string> formats;
 };
 
-/** One problem found in a descriptor; message names the field and entry. */
+/** One problem found while validating exposure or product metadata; message
+ *  names the field and entry. */
 struct ProductError
 {
   std::string message;
@@ -106,59 +107,6 @@ bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compi
 /** Checks product metadata (name, four-character unique id). */
 bool ValidateProductMetadata(const ProductMetadata& product,
                              std::vector<ProductError>& errors);
-
-/**
- * The headless half of a product document: the graph plus the exposed
- * parameter policy and metadata that a host and the runtime need. The editor
- * half (node positions and the UI spec) lives in galahiplug and is joined by
- * the app.
- *
- * Logic (macros, calculations, control mapping) lives in the graph itself as
- * logic nodes and control wires; there are no separate product-level lists.
- */
-struct ProductDescriptor
-{
-  /** Format version written by SaveProductJson and accepted by LoadProductJson. */
-  static constexpr int kVersion = 3;
-
-  GraphDesc graph;
-  std::vector<ExposedParameter> parameters;
-  ProductMetadata product;
-};
-
-/** Serializes the descriptor as versioned JSON (the graph uses its own codec). */
-std::string SaveProductJson(const ProductDescriptor& descriptor);
-
-/**
- * Parses JSON written by SaveProductJson(). The target is only replaced on
- * success; malformed documents, a newer version and invalid fields are
- * reported through error.
- */
-bool LoadProductJson(const std::string& json, ProductDescriptor& descriptor,
-                     ProductError& error);
-
-/**
- * Serializes only the product sections (parameters, product metadata) as one
- * JSON object, so an editor document can embed them next to its own fields
- * without duplicating the codec. The graph is not included.
- */
-std::string SaveProductSectionsJson(const ProductDescriptor& descriptor);
-
-/**
- * Reads sections written by SaveProductSectionsJson() into descriptor,
- * keeping its graph. Same failure rules as LoadProductJson.
- */
-bool LoadProductSectionsJson(const std::string& json, ProductDescriptor& descriptor,
-                             ProductError& error);
-
-/**
- * Checks ids, ranges and references. When graph is non-null, every exposed
- * path must also resolve in its flattened namespace and an exposed range must
- * stay inside the graph parameter's declared domain.
- * Returns true when no error was added.
- */
-bool ValidateProduct(const ProductDescriptor& descriptor, const RuntimeGraph* graph,
-                      std::vector<ProductError>& errors);
 
 /** Index of a graph parameter path in graph's flattened namespace, or -1. */
 int FindParameterIndex(const RuntimeGraph& graph, const std::string& path);

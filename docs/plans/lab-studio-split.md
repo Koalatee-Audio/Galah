@@ -1,6 +1,6 @@
 # GalahLab / GalahStudio / GalahHost split plan
 
-**Status:** planned (decided 2026-12-27, implementation not started).
+**Status:** implemented (decided 2026-12-27; final verification in progress).
 **Created:** 2026-12-27.
 **Basis:** the 2026-12-26/27 exposed-node redesign discussion and the
 2026-12-27 decision to split the single-document product builder into separate
@@ -10,12 +10,12 @@ tools.
 
 ## Handoff - how to pick this up
 
-**Current state (2026-12-27):** decisions and planning docs are committed on
-branch `G13-split` (`bc78177`, pushed to `origin/G13-split`); implementation
-has not started. The pre-split code baseline is `cf189a7` (also the tip of
-`G11-P8`), which still uses product document v7, product descriptor v3, graph
-chunk v5 and product state v1. Work in this repository follows the active
-operating mode (new conversations start in Den unless the user enables Roam).
+**Current state (2026-12-27):** the split is implemented on branch
+`G13-split`: core exposure schema, pure `.galahlab.json` v9, subgraph/component
+nodes, `.galahstudio.zip` v1, GalahHost archive loading, GalahLab/GalahStudio,
+legacy-format cleanup and the BinChicken conversion are done. Remaining work
+is final verification and close-out; work follows the active operating mode
+(new conversations start in Den unless the user enables Roam).
 
 1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md` (if present),
    `docs/design/state-versions.md` and `docs/design/processor-contract.md`.
@@ -108,7 +108,7 @@ current file; only the current file is editable.
   inputs/outputs, and packages that dependency under `labs/` when saved into a
   Studio archive. Explode/flatten expands the referenced graph's nodes into
   the current file; only the current file is edited.
-- **GalahLab document (`.galahlab.json`, v8).** Graph, node positions, wires
+- **GalahLab document (`.galahlab.json`, v9).** Graph, node positions, wires
   and inline exposed-node configuration. No UI spec, theme, product metadata,
   resource list or product parameter sections. v7 product documents are
   rejected, not migrated.
@@ -124,9 +124,10 @@ current file; only the current file is editable.
   There is no separately persisted product descriptor.
 - **Breaking formats.** Old v7 product documents, v3 product descriptors, v1
   host state/presets belong to the pre-split model and are not migrated.
-  Graph state chunk v6 adds the typed exposure configuration (and the
-  subgraph/component reference representation once settled). New formats
-  version and reject as recorded in `docs/design/state-versions.md`.
+  Graph state chunk/JSON v7 carries the typed exposure configuration and the
+  subgraph/component reference (`NodeDesc::subgraphPath`); GalahLab document
+  v9. New formats version and reject as recorded in
+  `docs/design/state-versions.md`.
 
 ## Implementation checklist
 
@@ -148,8 +149,9 @@ current file; only the current file is editable.
 
 ### GalahLab
 
-- [x] Save/load pure `.galahlab.json` documents at v8 (graph, positions, wires,
-  exposed-node configuration); reject old v7 product documents.
+- [x] Save/load pure `.galahlab.json` documents at v9 (graph, positions, wires,
+  exposed-node configuration, subgraph references); reject old v7 product
+  documents.
 - [x] Remove the product UI editor, theme editor, product metadata,
   resource/product sections and the Parameters tab from GalahLab.
 - [x] Add palette entries for `exposed_value` and `exposed_output`; edit their
@@ -180,28 +182,35 @@ current file; only the current file is editable.
 
 ### GalahHost
 
-- [ ] Derive exposed host parameters and UI bindings from the graph exposed
+- [x] Derive exposed host parameters and UI bindings from the graph exposed
   nodes plus the studio project; host order follows graph node order.
-- [ ] Remove the separate persisted product descriptor path and old
-  product-document loading; reject old state/presets.
+- [x] Remove the separate persisted product descriptor path and old
+  product-document loading; reject old state/presets. Removed
+  `ProductDescriptor` and its codecs, `GraphDocument` legacy document
+  codecs/migrations, `ProductRuntime::Load`, the JSON `ProductPlugin`
+  constructor and the legacy `galah_add_product()` JSON branch; wrappers are
+  v2.
 - [x] Embed the `.galahstudio.zip` in product builds at build time and load it
   from embedded data; update the product CMake helper (`galah_add_product()`
-  archive branch; Bin Chicken rebuild still pending).
-- [ ] Update `ProductRuntime`, parameter registration, plugin state/presets and
+  is archive-only; Bin Chicken rebuild done).
+- [x] Update `ProductRuntime`, parameter registration, plugin state/presets and
   tests for the new archive graph.
 
 ### Examples, docs and verification
 
-- [ ] Convert `examples/std-effects/BinChicken` to the split formats (pure lab
-  graph plus studio archive) and update any example documents.
-- [ ] Add tests for exposed-node round-trip/rejection, subgraph dependency
-  handling, zip archive packaging/loading and host parameter mapping/state.
-- [ ] Update `docs/design/state-versions.md`,
-  `docs/design/processor-contract.md`, `docs/plans/product-from-graph.md` and
-  `AGENTS.md` as implementation lands.
+- [x] Convert `examples/std-effects/BinChicken` to the split formats (pure lab
+  v9 graph plus `.galahstudio.zip` v1 archive with packaged resources) and
+  update its audition lab/make script and README.
+- [x] Add tests for exposed-node round-trip/rejection, subgraph dependency
+  handling (including binding an inner exposed node by control wire), zip
+  archive packaging/loading and host parameter mapping/state.
+- [x] Update `docs/design/state-versions.md`,
+  `docs/design/processor-contract.md` and `AGENTS.md` for the implemented
+  split formats; `product-from-graph.md` is marked superseded above it.
 - [ ] Build, run `ctest --preset release`, run CLAP/VST3 validators and verify
-  UI changes with off-screen captures (interactive canvas editing needs a
-  Roam/manual check).
+  UI changes with off-screen captures. Full release build, tests, CLAP/VST3
+  validators and captures are done; interactive canvas editing still needs a
+  manual check, so this stays open.
 
 ## Open details
 
@@ -310,6 +319,36 @@ None right now.
   off-screen GalahLab capture of a subgraph node with derived ports, file row
   and explode affordance. Parameter/state namespace nesting follows the
   runtime's existing composite flattening (`n<subgraph>/n<inner>/<param>`).
+- **2026-12-27 (legacy cleanup, BinChicken archive, subgraph bindings):**
+  removed `ProductDescriptor`/old product JSON codecs, `GraphDocument` legacy
+  document codecs/migrations/UI state, `ProductRuntime::Load`, the JSON
+  `ProductPlugin` constructor, generated `ProductAssets`/`RESOURCES` embedding
+  and the legacy `galah_add_product()` branch; product state/presets reject
+  v1 (wrappers are v2). Converted BinChicken to a pure v9 lab graph with
+  inline exposure nodes plus `BinChicken.galahstudio.zip` v1 carrying the UI
+  project and resources; its audition lab was regenerated. GalahLab subgraph
+  nodes now show only the referenced lab's exposed nodes as bindable rows
+  (regular inner parameters stay hidden until explode), mapped to the
+  composite parameter path `n<inner>/value`; binding is read-only in the
+  parent and control wires target it directly. GalahStudio removed the
+  unreachable graph-canvas mode/catalog/info modal and now uses a single undo
+  history. Removed the unused `ProductPlugin::Document()` accessor and the
+  compatibility `ProductParameterCount(GraphDocument)` overloads. Verified
+  with release builds and `galah_tests` (4166 checks, 0 failures, including a
+  control-wire-into-subgraph runtime test) plus an off-screen GalahLab capture
+  showing a subgraph row bound from a top-level exposed node. Interactive
+  canvas editing still needs a Roam/manual check.
+- **2026-12-27 (final verification):** full `cmake --build --preset release`
+  passed for all targets (GalahLab, GalahStudio, ControlGallery, BinChicken
+  APP/VST3/CLAP, `galah_tests`, `clap_state_check`). `ctest --preset release`
+  passed; `galah_tests` 4166 checks / 0 failures; `clap_state_check` reported
+  state round-trip ok; VST3 validator passed 47 tests / 0 failed with all 9
+  exposed BinChicken parameters in graph order; off-screen captures verified
+  the GalahLab subgraph exposed-row binding ("Inner Mix" bound from MIX),
+  GalahStudio loading `BinChicken.galahstudio.zip` in layout and live modes
+  ("product ok", resources/controls rendered) and `BinChicken.exe` rendering
+  its archive UI/resources with audio running. Remaining: manual/interactive
+  canvas editing check.
 
 ## Risks
 

@@ -139,25 +139,6 @@ bool ProductRuntime::LoadArchive(const unsigned char* data, std::size_t size, st
   return LoadArchive(std::vector<unsigned char>(data, data + size), error);
 }
 
-bool ProductRuntime::Load(const std::string& json, std::string& error)
-{
-  // Compatibility path for the pre-split single-document model. The new
-  // runtime uses LoadArchive(); this keeps old call sites compiling until
-  // products are rebuilt as studio archives.
-  iplug::GraphDocument document;
-
-  if (!document.LoadDocumentJson(json, error))
-    return false;
-
-  iplug::StudioProject project;
-  project.Graph() = document;
-  project.Product() = document.Product().product;
-  project.Ui() = document.Ui();
-  mProject = std::move(project);
-  RefreshExposedView();
-  return true;
-}
-
 bool ProductRuntime::RestoreGraph(const std::string& json, std::string& error)
 {
   GraphDesc description;

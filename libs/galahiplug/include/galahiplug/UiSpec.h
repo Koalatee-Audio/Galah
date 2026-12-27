@@ -161,15 +161,11 @@ std::string SaveUiJson(const UiSpec& spec);
 bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error);
 
 /**
- * Checks element ids and bindings against the product's exposed parameters and
- * macros: unique non-empty ids, a positive size, a valid style, an image with
- * an asset, and a parameter that exists (empty unbinds). Appends one message
- * per problem and returns true when none was added.
+ * Checks element ids and bindings against graph-derived exposed parameters:
+ * unique non-empty ids, a positive size, a valid style, an image with an
+ * asset, and a parameter that exists (empty unbinds). Appends one message per
+ * problem and returns true when none was added.
  */
-bool ValidateUi(const UiSpec& spec, const galah::ProductDescriptor& product,
-                std::vector<std::string>& errors);
-
-/** Validates UI bindings against graph-derived exposed parameters. */
 bool ValidateUi(const UiSpec& spec,
                 const std::vector<galah::ExposedParameter>& exposedParameters,
                 std::vector<std::string>& errors);

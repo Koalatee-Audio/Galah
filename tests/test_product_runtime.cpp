@@ -406,6 +406,72 @@ void RunProductRuntimeChecks()
     runtime.Collect();
   }
 
+  // A control wire on the parent can bind to an exposed node inside a
+  // subgraph: the composite exposes the inner path ("n<inner>/value") as its
+  // parameter id, so the inner graph's own control pass follows it.
+  {
+    galah::iplug::GraphDocument innerGraph;
+    const std::uint64_t innerMix = innerGraph.AddNode("exposed_value", {0.f, 0.f});
+    innerGraph.SetParameter(innerMix, "value", 0.5);
+    galah::ExposureConfig innerExposure;
+    innerExposure.id = "innerMix";
+    innerExposure.name = "Inner Mix";
+    innerExposure.minValue = 0.0;
+    innerExposure.maxValue = 1.0;
+    CHECK(innerGraph.SetNodeExposure(innerMix, innerExposure));
+    const std::uint64_t innerGain = innerGraph.AddNode("gain", {100.f, 0.f});
+    innerGraph.SetParameter(innerGain, "gain", 0.5);
+    CHECK(innerGraph.ConnectControl(innerMix, "value", innerGain, "gain"));
+    innerGraph.SetGraphInput(innerGain, 0);
+    innerGraph.SetGraphOutput(innerGain, 0);
+    const std::string innerJson = innerGraph.SaveGraphDocumentJson();
+
+    StudioProject project;
+    const std::uint64_t mix =
+      AddExposedValue(project, "mix", "Mix", 0.0, 1.0, 0.25, galah::ParameterFlags::None);
+    const std::uint64_t sub = project.Graph().AddNode("subgraph", {200.f, 0.f});
+    CHECK(project.Graph().SetNodeSubgraph(sub, "components/drive.galahlab.json"));
+    CHECK(project.Graph().ConnectControl(mix, "value", sub, "n0/value"));
+    project.Graph().SetGraphInput(sub, 0);
+    project.Graph().SetGraphOutput(sub, 0);
+    project.Labs()["components/drive.galahlab.json"] =
+      std::vector<unsigned char>(innerJson.begin(), innerJson.end());
+    project.Product().name = "Subgraph Bind Product";
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+    {
+      CHECK(ParameterIndexAtPath(*runtime.Graph(), "n1/n0/value") >= 0);
+
+      auto render = [&runtime](double input)
+      {
+        std::vector<double> inputs(1024, input);
+        std::vector<double> outputs(1024, 0.0);
+        double* inChannels[1] = {inputs.data()};
+        double* outChannels[1] = {outputs.data()};
+        galah::AudioBlock inBlock{inChannels, 1, static_cast<int>(inputs.size())};
+        galah::AudioBlock outBlock{outChannels, 1, static_cast<int>(outputs.size())};
+        galah::AudioBlock* inPointers[1] = {&inBlock};
+        galah::AudioBlock* outPointers[1] = {&outBlock};
+        runtime.Graph()->Process(galah::ProcessContext{static_cast<int>(inputs.size())},
+                                 inPointers, outPointers);
+        return outputs.back();
+      };
+
+      CHECK_NEAR(render(2.0), 0.5, 1e-3);
+
+      runtime.SetParameter(0, 0.75);
+      CHECK_NEAR(render(2.0), 1.5, 1e-3);
+    }
+
+    runtime.Collect();
+  }
+
   // A missing packaged subgraph is reported clearly before compile fails.
   {
     StudioProject project;

@@ -25,8 +25,6 @@
 #include "galahiplug/ConfirmModal.h"
 #include "galahiplug/Controls.h"
 #include "galahiplug/FileDialogPath.h"
-#include "galahiplug/GraphCanvasControl.h"
-#include "galahiplug/InfoModal.h"
 #include "galahiplug/MenuFieldControl.h"
 #include "galahiplug/ProductChrome.h"
 #include "galahiplug/ThemeModal.h"
@@ -98,7 +96,6 @@ bool CollectSubgraphLabs(const std::filesystem::path& root, const std::string& c
 
 constexpr int kMaxBlockSize = 1024;
 
-constexpr int kCanvasTag = 9000;
 constexpr int kStatusTag = 9001;
 
 // Messages from the Wasm UI module to the DSP module.
@@ -803,8 +800,6 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
 
 
 
-  mCatalog = std::make_unique<galah::iplug::NodeCatalog>(galah::lab::MakeLabRegistry(),
-                                                        galah::lab::LabTypes());
   mProject.Product().name = "Product";
   mProject.Product().manufacturer = "Koalatee Audio";
   mProject.Product().uniqueId = "Prdt";
@@ -835,8 +830,6 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     else
       mDocumentPath = path;
   }
-
-  mProductMode = true;
 
   if (const char* tab = std::getenv("GALAH_STUDIO_TAB"))
   {
@@ -882,10 +875,8 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
 
     mModalStack.Clear();
     mConfirm = nullptr;
-    mInfo = nullptr;
     mThemeModal = nullptr;
     mElementEditor = nullptr;
-    mCanvas = nullptr;
     mUiElementList = nullptr;
     mPreviewMeters.clear();
     mPreviewAttached.clear();
@@ -1110,16 +1101,6 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       mConfirm->Hide(true);
     };
 
-    const auto attachInfo = [&]()
-    {
-      const IRECT panelBounds(bounds.MW() - 280.f, bounds.MH() - 180.f, bounds.MW() + 280.f,
-                              bounds.MH() + 180.f);
-      mInfo = new galah::iplug::InfoModal(bounds, panelBounds, theme);
-      pGraphics->AttachControl(mInfo);
-      mInfo->SetModalStack(&mModalStack);
-      mInfo->Hide(true);
-    };
-
     const auto attachTheme = [&]()
     {
       const IRECT panelBounds(bounds.MW() - 280.f, bounds.MH() - 200.f, bounds.MW() + 280.f,
@@ -1147,130 +1128,37 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       mThemeModal->Hide(true);
     };
 
-    if (mProductMode)
+    const auto attachElementPicker = [&]()
     {
-      const auto attachElementPicker = [&]()
-      {
-        const IRECT panelBounds(bounds.MW() - 210.f, bounds.MH() - 180.f,
-                                bounds.MW() + 210.f, bounds.MH() + 180.f);
-        mElementEditor = new galah::iplug::ElementEditorModal(bounds, panelBounds, theme);
-        pGraphics->AttachControl(mElementEditor);
-        mElementEditor->SetModalStack(&mModalStack);
-        mElementEditor->Hide(true);
-      };
-
-      AttachDesigner(pGraphics, sidebar, canvas, theme);
-      attachSidebarDivider();
-      attachConfirm();
-      attachInfo();
-      attachElementPicker();
-      attachTheme();
-
-      // Capture hook: open the add-element modal without a click.
-      if (std::getenv("GALAH_STUDIO_ADD_ELEMENT") != nullptr && mElementEditor != nullptr)
-        OpenAddElementModal();
-
-      // Capture hook: open the theme editor without a click.
-      if (std::getenv("GALAH_STUDIO_THEME") != nullptr)
-        mReopenThemeModal = true;
-
-      if (mReopenThemeModal)
-      {
-        mReopenThemeModal = false;
-        OpenThemeEditor();
-      }
-
-      return;
-    }
-
-    auto* canvasControl = new galah::iplug::GraphCanvasControl(canvas.GetPadded(-1.f), mDocument,
-                                                               *mCatalog, theme);
-    canvasControl->OnStructureChanged = [this]()
-    {
-      mGraphDirty = true;
-      mDirty = true;
+      const IRECT panelBounds(bounds.MW() - 210.f, bounds.MH() - 180.f,
+                              bounds.MW() + 210.f, bounds.MH() + 180.f);
+      mElementEditor = new galah::iplug::ElementEditorModal(bounds, panelBounds, theme);
+      pGraphics->AttachControl(mElementEditor);
+      mElementEditor->SetModalStack(&mModalStack);
+      mElementEditor->Hide(true);
     };
-    canvasControl->OnBeforeEdit = [this](const std::string& key) { PushUndo(key); };
-    canvasControl->OnParameterChanged =
-      [this](std::uint64_t nodeId, const std::string& parameterId, double value)
-    {
-      ApplyParameterToGraph(nodeId, parameterId, value);
-      ApplyPreviewCalculations();
-      mDirty = true;
-    };
-    canvasControl->ReadLiveParameter =
-      [this](std::uint64_t nodeId, const std::string& parameterId, double& value)
-    {
-      if (mActiveGraph == nullptr)
-        return false;
 
-      const int position = mDocument.IndexOf(nodeId);
-
-      if (position < 0)
-        return false;
-
-      const int store = galah::FindParameterIndex(
-        *mActiveGraph, "n" + std::to_string(position) + "/" + parameterId);
-
-      if (store < 0)
-        return false;
-
-      value = mActiveGraph->GetParameter(store);
-      return true;
-    };
-    canvasControl->OnRequestFile =
-      [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
-    { RequestFileForNode(nodeId, stateKey, extension); };
-    canvasControl->OnRequestInfo = [this](std::uint64_t nodeId)
-    {
-      const int index = mDocument.IndexOf(nodeId);
-
-      if (index >= 0)
-        ShowNodeInfo(mDocument.Description().nodes[static_cast<std::size_t>(index)].typeId);
-    };
-    canvasControl->OnRequestRemoveNode = [this](std::uint64_t nodeId)
-    {
-      mConfirm->Show("Remove node?", "The node and its connections are removed.", "DELETE",
-                     [this, nodeId]() { RemoveNode(nodeId); });
-      mModalStack.Open(mConfirm);
-    };
-    pGraphics->AttachControl(canvasControl, kCanvasTag);
-    mCanvas = canvasControl;
-
-    // Sidebar: search field, grouped processor list and the output gain.
-    const std::vector<galah::iplug::NodeTypeSource>& types = galah::lab::LabTypes();
-    IRECT column = sidebar.GetPadded(-10.f);
-    const IRECT outputArea = column.GetFromBottom(30.f);
-    column = column.GetReducedFromBottom(38.f);
-    const IRECT searchArea = column.GetFromTop(26.f);
-    const IRECT listArea = column.GetReducedFromTop(32.f);
-
-    std::vector<galah::iplug::ListItem> items;
-
-    for (const galah::iplug::NodeTypeSource& type : types)
-      items.push_back({type.typeId, type.typeId, type.category, /*info*/ true});
-
-    auto* pList = new galah::iplug::ListControl(listArea, theme, std::move(items));
-    pList->OnSelect = [this](const std::string& typeId) { AddNode(typeId); };
-    pList->OnInfo = [this](const std::string& typeId) { ShowNodeInfo(typeId); };
-    pGraphics->AttachControl(pList);
-
-    auto* pSearch = new galah::iplug::TextEntryControl(searchArea, "", theme, "search...");
-    pSearch->OnChange = [pList](const char* query) { pList->SetFilter(query); };
-    pGraphics->AttachControl(pSearch);
-
-    pGraphics->AttachControl(
-      new galah::iplug::SliderControl(outputArea, kOutputGain, "Output", theme));
-
+    AttachDesigner(pGraphics, sidebar, canvas, theme);
     attachSidebarDivider();
     attachConfirm();
-    attachInfo();
-    // Apply the current structural active mask to the freshly created canvas.
-    RefreshCanvas();
-    // A layout rebuild creates new parameter-bound controls: give them the
-    // current parameter values instead of the controls' default zero.
-    SendCurrentParamValuesFromDelegate();
-  };
+    attachElementPicker();
+    attachTheme();
+
+    // Capture hook: open the add-element modal without a click.
+    if (std::getenv("GALAH_STUDIO_ADD_ELEMENT") != nullptr && mElementEditor != nullptr)
+      OpenAddElementModal();
+
+    // Capture hook: open the theme editor without a click.
+    if (std::getenv("GALAH_STUDIO_THEME") != nullptr)
+      mReopenThemeModal = true;
+
+    if (mReopenThemeModal)
+    {
+      mReopenThemeModal = false;
+      OpenThemeEditor();
+    }
+
+    };
 #endif
 }
 
@@ -1504,7 +1392,6 @@ void GalahStudio::OnIdle()
     // Standalone: the editor and the audio graph share one instance.
     SyncRequiresPrepareToDocument();
     RebuildGraph(true);
-    RefreshCanvas();
     UpdatePreviewUiState();
 #else
     // Split Wasm build: the audio graph lives in the DSP module.
@@ -1636,44 +1523,12 @@ void GalahStudio::ApplyOutputGain()
                     std::memory_order_relaxed);
 }
 
-void GalahStudio::AddNode(const std::string& typeId)
-{
-  PushUndo();
-  galah::iplug::GraphDocument::Position position{24.f, 24.f};
-
-  // Spawn where the user is looking, in the nearest free spot so a new node
-  // never hides under an existing one.
-  if (mCanvas != nullptr)
-  {
-    const galah::iplug::NodeTypeInfo* info =
-      mCatalog != nullptr ? mCatalog->Find(typeId) : nullptr;
-    position = info != nullptr
-                 ? mCanvas->SpawnPosition(*info)
-                 : mCanvas->CenterPosition(galah::iplug::GraphCanvasControl::kNodeWidth,
-                                           110.f);
-  }
-  else
-  {
-    const int count = static_cast<int>(mDocument.Description().nodes.size());
-    const float offset = 18.f * static_cast<float>(count % 8);
-    position = {24.f + offset, 24.f + offset};
-  }
-
-  mDocument.Select(mDocument.AddNode(typeId, position));
-  mGraphDirty = true;
-  mDirty = true;
-  RefreshCanvas();
-  RefreshStatus();
-}
-
 void GalahStudio::NewDocument()
 {
   ClearHistories();
   mDocumentPath.clear();
   mLoadedFonts.clear();
   mBitmaps.clear();
-  mSelectedExposed.clear();
-  mSelectedParameter.clear();
   mSelectedUiElement.clear();
   mUiElementListScroll = 0.f;
   mProject = galah::iplug::StudioProject{};
@@ -1690,24 +1545,7 @@ void GalahStudio::NewDocument()
   mDirty = false;
   RequestProductLayout();
   RebuildGraph(false);
-  RefreshCanvas();
   mStatus = "new project";
-  RefreshStatus();
-}
-
-void GalahStudio::RemoveNode(std::uint64_t nodeId)
-{
-  if (mDocument.IndexOf(nodeId) < 0)
-    return;
-
-  PushUndo();
-
-  if (!mDocument.RemoveNode(nodeId))
-    return;
-
-  mDirty = true;
-  mGraphDirty = true;
-  RefreshCanvas();
   RefreshStatus();
 }
 
@@ -1788,15 +1626,12 @@ void GalahStudio::LoadDocument()
         mDocumentPath = file;
         mLoadedFonts.clear();
         mBitmaps.clear();
-        mSelectedExposed.clear();
-        mSelectedParameter.clear();
         mSelectedUiElement.clear();
         mUiElementListScroll = 0.f;
         mGraphDirty = true;
         RequestProductLayout();
         mDirty = false;
         mStatus = "loaded " + file.filename().string();
-        RefreshCanvas();
       }
       else
       {
@@ -1898,15 +1733,12 @@ void GalahStudio::LoadLabDocument()
         mDocumentPath = file;
         mLoadedFonts.clear();
         mBitmaps.clear();
-        mSelectedExposed.clear();
-        mSelectedParameter.clear();
         mSelectedUiElement.clear();
         mUiElementListScroll = 0.f;
         mGraphDirty = true;
         RequestProductLayout();
         mDirty = false;
         mStatus = "loaded lab " + file.filename().string();
-        RefreshCanvas();
       }
       else
       {
@@ -1914,40 +1746,6 @@ void GalahStudio::LoadLabDocument()
       }
 
       RefreshStatus();
-    });
-#endif
-}
-
-void GalahStudio::RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,
-                                 const std::string& extension)
-{
-#if IPLUG_EDITOR
-  IGraphics* pGraphics = GetUI();
-
-  if (pGraphics == nullptr)
-    return;
-
-  WDL_String fileName;
-  WDL_String path;
-  pGraphics->PromptForFile(
-    fileName, path, EFileAction::Open, extension.c_str(),
-    [this, nodeId, stateKey](const WDL_String& chosenName, const WDL_String& chosenPath)
-    {
-      if (chosenName.GetLength() == 0)
-        return;
-
-      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
-
-      PushUndo();
-
-      if (mDocument.SetState(nodeId, stateKey, file.string()))
-      {
-        mGraphDirty = true;
-        mDirty = true;
-        mStatus = "file: " + file.filename().string();
-        RefreshCanvas();
-        RefreshStatus();
-      }
     });
 #endif
 }
@@ -2040,79 +1838,6 @@ void GalahStudio::RebuildGraph(bool fade)
   mStatus = "graph edits preview here; audio runs in the DSP module";
 #endif
   RefreshStatus();
-}
-
-void GalahStudio::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId,
-                                    double value)
-{
-  const int index = mDocument.IndexOf(nodeId);
-
-  if (index < 0)
-    return;
-
-  const std::string path = "n" + std::to_string(index) + "/" + parameterId;
-
-#if IPLUG_DSP
-  if (mActiveGraph == nullptr)
-    return;
-
-  for (const galah::ParameterInfo& info : mParameters)
-  {
-    if (info.path == path)
-    {
-      // A parameter the processor reads in Prepare() (latency, allocation)
-      // cannot take effect through the store: keep it in the document and
-      // rebuild the graph instead.
-      if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
-      {
-        mDocument.SetParameter(nodeId, parameterId, value);
-        mGraphDirty.store(true);
-        return;
-      }
-
-      mActiveGraph->SetParameter(info.index, value);
-      return;
-    }
-  }
-#else
-  // Split Wasm build: the parameter store lives in the DSP module.
-  ParameterMessage message;
-  message.value = value;
-  std::snprintf(message.path, sizeof(message.path), "%s", path.c_str());
-  SendArbitraryMsgFromUI(kParameterMessage, kNoTag, sizeof(message), &message);
-#endif
-}
-
-void GalahStudio::RefreshCanvas()
-{
-#if IPLUG_EDITOR
-  IGraphics* pGraphics = GetUI();
-
-  if (pGraphics == nullptr)
-    return;
-
-  if (mCanvas != nullptr)
-  {
-    mCanvas->RefreshFields();
-
-    if (mActiveGraph != nullptr)
-    {
-      std::vector<std::uint64_t> activeNodes;
-      const galah::GraphDesc& graph = mActiveGraph->GetDescription();
-
-      for (int index = 0; index < static_cast<int>(graph.nodes.size()); ++index)
-      {
-        if (mActiveGraph->IsNodeEnabled(index))
-          activeNodes.push_back(graph.nodes[static_cast<std::size_t>(index)].id);
-      }
-
-      mCanvas->SetActiveNodes(std::move(activeNodes));
-    }
-  }
-
-  if (IControl* canvas = pGraphics->GetControlWithTag(kCanvasTag))
-    canvas->SetDirty(false);
-#endif
 }
 
 void GalahStudio::RefreshStatus()
@@ -3216,12 +2941,12 @@ void GalahStudio::MoveSelectedUiElement(int delta)
 
 GalahStudio::DocumentSnapshot GalahStudio::Capture() const
 {
-  return {mDocument, mSelectedExposed, mSelectedParameter, mSelectedUiElement};
+  return {mDocument, mSelectedUiElement};
 }
 
 void GalahStudio::PushUndo(const std::string& key)
 {
-  DocumentHistory& history = ActiveHistory();
+  DocumentHistory& history = mHistory;
   const auto now = std::chrono::steady_clock::now();
 
   // A drag or a held arrow key arrives as many changes: keep one entry per
@@ -3251,20 +2976,17 @@ void GalahStudio::Restore(const DocumentSnapshot& snapshot)
     mReopenThemeModal = true;
 
   mDocument = snapshot.document;
-  mSelectedExposed = snapshot.selectedExposed;
-  mSelectedParameter = snapshot.selectedParameter;
   mSelectedUiElement = snapshot.selectedUiElement;
   mDirty = true;
   RequestProductLayout();
   // The graph may be an older one: recompile and hand it over.
   RebuildGraph(false);
-  RefreshCanvas();
   ReportProductStatus();
 }
 
 void GalahStudio::Undo()
 {
-  DocumentHistory& history = ActiveHistory();
+  DocumentHistory& history = mHistory;
 
   if (history.undo.empty())
     return;
@@ -3278,7 +3000,7 @@ void GalahStudio::Undo()
 
 void GalahStudio::Redo()
 {
-  DocumentHistory& history = ActiveHistory();
+  DocumentHistory& history = mHistory;
 
   if (history.redo.empty())
     return;
@@ -3292,8 +3014,7 @@ void GalahStudio::Redo()
 
 void GalahStudio::ClearHistories()
 {
-  mGraphHistory = {};
-  mProductHistory = {};
+  mHistory = {};
 }
 
 void GalahStudio::ConfigurePreviewParameters()
@@ -3456,19 +3177,4 @@ void GalahStudio::OpenThemeEditor()
 }
 #endif
 
-void GalahStudio::ShowNodeInfo(const std::string& typeId)
-{
-#if IPLUG_EDITOR
-  if (mInfo == nullptr)
-    return;
-
-  const galah::iplug::NodeTypeInfo* info = mCatalog->Find(typeId);
-
-  if (info == nullptr)
-    return;
-
-  mInfo->Show(typeId.c_str(), galah::iplug::NodeTypeInfoText(*info));
-  mModalStack.Open(mInfo);
-#endif
-}
 

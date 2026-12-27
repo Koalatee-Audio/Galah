@@ -33,9 +33,6 @@ public:
   bool LoadArchive(const std::vector<unsigned char>& bytes, std::string& error);
   bool LoadArchive(const unsigned char* data, std::size_t size, std::string& error);
 
-  /** Compatibility loader for the pre-split single-document model. */
-  bool Load(const std::string& json, std::string& error);
-
   /** Replaces the project's graph from its graph JSON (state restore). The
    *  caller re-prepares afterwards. */
   bool RestoreGraph(const std::string& json, std::string& error);

@@ -1,25 +1,27 @@
 # Bin Chicken (STD)
 
 The first Standard Line product: a boutique black-metal distortion pedal,
-built by `galahhost` from its product document.
+built by `galahhost` from its product studio archive.
 
 ## Files
 
-- `BinChicken.galahlab.json` - the product document: the pedal graph, the
-  exposed parameters (Drive, Bias, Low, High, Presence, Level, Fat) and the
-  Mix macro, the UI spec and the product metadata. It opens in GalahLab like
-  any document.
+- `BinChicken.galahlab.json` - the pure pedal graph: nodes, wires, positions
+  and the inline exposure nodes (Drive, Bias, Low, High, Presence, Level, Fat,
+  Mix and Bypass). It opens in GalahLab like any lab file.
+- `BinChicken.galahstudio.zip` - the product project: metadata, UI spec/theme,
+  the main lab file and the packaged fonts/background image. GalahStudio edits
+  it and `galah_add_product()` embeds it into the product binary.
 - `BinChicken.audition.galahlab.json` - the lab test rig: the same pedal
   followed by a clean NAM amp model and a cab IR. Lab only; the product graph
   stays the pedal alone. The amp and cab paths are relative to the repository
   root, so launch the lab from there (`run-galahlab.bat` does).
 - `BinChicken.cpp` / `config.h` - the thin iPlug2 host target; `galahhost`
   builds the parameters, graph, editor chrome and preset browser from the
-  document and this product adds only the embedded document and the
+  archive and this product adds only the embedded archive and the
   `ID_PREFERENCES` settings action.
-- `resources/` - the fonts and `background.png` embedded by
-  `galah_add_product()` (`RESOURCES` in `CMakeLists.txt`); the document
-  references them by file name, so a new font or image must be listed there.
+- `resources/` - the source fonts and `background.png`, packaged into the
+  archive and referenced by file name; a new font or image must be added to
+  both the archive and the theme/UI references.
 
 ## Header, footer and presets
 

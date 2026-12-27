@@ -7,14 +7,12 @@
 #include "galah/Graph.h"
 #include "galah/Product.h"
 
-#include "galahiplug/UiSpec.h"
-
 namespace galah::iplug
 {
 /**
- * The product document's editor: the editable graph plus editor-only state
- * (stable node ids, node positions, selection), the product sections from
- * galah (exposed parameters, macros, metadata) and the UI spec.
+ * The pure graph document's editor: the editable graph plus editor-only state
+ * (stable node ids, node positions, selection). Product metadata and the UI
+ * spec live in StudioProject, not here.
  *
  * Structural edits (add/remove/connect/disconnect) bump Revision() so the
  * owner can rebuild the runtime graph; moving a node or changing a parameter
@@ -107,15 +105,6 @@ public:
   const GraphDesc& Description() const { return mDescription; }
   int Revision() const { return mRevision; }
 
-  /** Product sections (exposed parameters, macros, metadata); its graph
-   *  mirrors Description() after a save or load. */
-  const galah::ProductDescriptor& Product() const { return mProduct; }
-  galah::ProductDescriptor& Product() { return mProduct; }
-
-  /** Designed product UI (elements and their bounds). */
-  const UiSpec& Ui() const { return mUi; }
-  UiSpec& Ui() { return mUi; }
-
   std::uint64_t Selected() const { return mSelected; }
   void Select(std::uint64_t id) { mSelected = id; }
 
@@ -124,37 +113,6 @@ public:
 
   /** Node id of a wire's source or target, 0 when the index is invalid. */
   std::uint64_t NodeIdAt(int index) const;
-
-  /** Node index referenced by a graph parameter path ("n<index>/<id>"), or -1. */
-  static int NodeIndexFromPath(const std::string& path);
-
-  /** How a graph parameter is exposed to the product host. */
-  struct ParameterExposure
-  {
-    enum class Kind
-    {
-      None,              // ordinary internal value
-      Direct,            // this parameter is the exposed host value itself
-      FromExposedSource, // a control wire drives it from an exposed value
-      FromLogic          // a control wire drives it from unexposed logic
-    };
-    Kind kind = Kind::None;
-    /** Exposed product parameter id when kind is Direct or FromExposedSource. */
-    std::string exposedId;
-    /** Source path for the wired kinds, or the parameter's own path for Direct. */
-    std::string sourcePath;
-  };
-
-  /** Classifies a node parameter by node index and parameter id. */
-  ParameterExposure ExposureOf(int nodeIndex, const std::string& parameterId) const;
-  /** Classifies a parameter by its graph parameter path ("n<index>/<id>"). */
-  ParameterExposure ExposureOfPath(const std::string& path) const;
-
-  /** Serializes the graph plus editor state (node positions, next id). */
-  std::string SaveDocumentJson() const;
-
-  /** Replaces the document; keeps it on failure and reports why. */
-  bool LoadDocumentJson(const std::string& json, std::string& error);
 
   /** Serializes the pure reusable GalahLab graph document (v9): graph,
    *  positions and next id only, with no UI/product metadata. */
@@ -170,8 +128,6 @@ public:
 
 private:
   GraphDesc mDescription;
-  galah::ProductDescriptor mProduct;
-  UiSpec mUi;
   galah::ChannelLayout mInputLayout = galah::ChannelLayout::Mono;
   std::map<std::uint64_t, Position> mPositions;
   // 1 and 2 are the editor's boundary nodes.

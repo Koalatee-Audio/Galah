@@ -111,15 +111,4 @@ void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
     InitializeHostParameter(*hostParameter, parameter);
   }
 }
-
-int ProductParameterCount(const iplug::GraphDocument& document)
-{
-  return ProductParameterCount(document.ExposedParameters());
-}
-
-void RegisterProductParameters(::iplug::IEditorDelegate& plugin,
-                               const iplug::GraphDocument& document)
-{
-  RegisterProductParameters(plugin, document.ExposedParameters());
-}
 } // namespace galah::host

@@ -95,8 +95,22 @@ public:
     mPortCache.clear();
   }
 
-  /** Drops cached port shapes (for example after a subgraph file was reloaded). */
-  void ClearPortCache() { mPortCache.clear(); }
+  /** Resolver for a subgraph node's bindable rows: only the exposed nodes of
+   *  the referenced lab, keyed by their inner graph parameter path (for
+   *  example "n2/value") so control wires target the compiled composite. */
+  void SetSubgraphParametersResolver(
+    std::function<std::vector<ParameterDesc>(const NodeDesc&)> resolver)
+  {
+    mSubgraphParameters = std::move(resolver);
+    mParameterCache.clear();
+  }
+
+  /** Drops cached shape data (for example after a subgraph file was reloaded). */
+  void ClearPortCache()
+  {
+    mPortCache.clear();
+    mParameterCache.clear();
+  }
 
   const NodeTypeInfo* Find(const std::string& typeId) const
   {
@@ -108,6 +122,26 @@ public:
   {
     const NodeTypeInfo* info = Find(typeId);
     return info != nullptr ? &info->parameters : nullptr;
+  }
+
+  /** Parameters one configured node shows. Ordinary types use their static
+   *  catalog entry; a subgraph resolves the exposed rows of its referenced
+   *  file and caches them by path. */
+  const std::vector<ParameterDesc>& Parameters(const NodeDesc& node) const
+  {
+    if (galah::IsSubgraphNodeType(node.typeId) && mSubgraphParameters)
+    {
+      const std::string key = "subgraph|" + node.subgraphPath;
+      const auto cached = mParameterCache.find(key);
+
+      if (cached != mParameterCache.end())
+        return cached->second;
+
+      return mParameterCache.emplace(key, mSubgraphParameters(node)).first->second;
+    }
+
+    const NodeTypeInfo* info = Find(node.typeId);
+    return info != nullptr ? info->parameters : mEmptyParameters;
   }
 
   /**
@@ -174,7 +208,10 @@ private:
   ProcessorRegistry mRegistry;
   std::map<std::string, NodeTypeInfo> mTypes;
   mutable std::map<std::string, NodePorts> mPortCache;
+  mutable std::map<std::string, std::vector<ParameterDesc>> mParameterCache;
+  std::vector<ParameterDesc> mEmptyParameters;
   std::function<NodePorts(const NodeDesc&)> mSubgraphPorts;
+  std::function<std::vector<ParameterDesc>(const NodeDesc&)> mSubgraphParameters;
 };
 
 /**

@@ -43,14 +43,15 @@ rules, stop and ask instead of guessing.
   and channel layouts, wires and mixers, graph compilation, latency
   compensation and graph state. Headless and unit-testable.
 - **`libs/galahiplug`** - reusable iPlug2 controls and transformation views.
-  Depends on `galah`; never the reverse. It also owns the editor half of the
-  product document (`UiSpec.h`, `GraphDocument.h`) and the single
-  element-to-control mapping (`UiElementFactory.h`).
+  Depends on `galah`; never the reverse. It also owns the pure graph document
+  (`GraphDocument.h`), the studio project archive (`StudioProject.h`,
+  `UiSpec.h`) and the single element-to-control mapping
+  (`UiElementFactory.h`).
 - **`libs/galahhost`** - the generic product wrapper: it owns everything a
   product shares - host parameter registration, the product runtime graph,
-  calculations, bypass, the versioned product state and the rebuild loop.
-  `galah::host::ProductPlugin` is the base a product derives from; a product
-  supplies its document, its skin and its `config.h`, not the plumbing.
+  the versioned product state and the rebuild loop. `galah::host::ProductPlugin`
+  is the base a product derives from; a product supplies its embedded studio
+  archive, its skin and its `config.h`, not the plumbing.
 - **`docs/plans/`** - long-lived plans.
 - **`src/`** - tools: whole applications built on the platform (`GalahLab`
   pure graph editor and `GalahStudio` product UI editor).
@@ -60,14 +61,13 @@ Product-specific code (pedal skins, product-specific preset data, the
 Dropbear Loader shell) stays in the product repository; the generic product
 chrome and preset browser live in `galahhost`/`galahiplug`.
 
-### Tool split (decided 2026-12-27, in progress)
+### Tool split (decided 2026-12-27, implemented)
 
-The single-document product builder is being split into three parts. The core
-exposure schema, pure lab document, studio archive, host loading and the
-GalahLab/GalahStudio UI split are implemented; the subgraph/component node,
-legacy-format cleanup and BinChicken rebuild are still pending. See
-`docs/plans/lab-studio-split.md` and `docs/design/state-versions.md` for the
-formats.
+The single-document product builder is split into three parts: GalahLab,
+GalahStudio and GalahHost. The exposure schema, pure lab document, subgraph
+node, studio archive, host loading, legacy cleanup and BinChicken conversion
+are implemented. See `docs/plans/lab-studio-split.md` and
+`docs/design/state-versions.md` for the formats.
 
 - **GalahLab** edits a reusable pure graph document saved as
   `.galahlab.json`: graph, node positions, wires and inline exposure
@@ -75,7 +75,9 @@ formats.
   Graphs can be reused by other lab files through a subgraph/component node
   that references another `.galahlab.json` by relative path; only the current
   file is editable, and a referenced component can be exploded/flattened in
-  place.
+  place. A subgraph node shows only the referenced lab's exposed nodes as
+  bindable rows (regular inner parameters stay internal; explode to edit them
+  or copy them into the working graph).
 - **GalahStudio** edits the product layer on top of a lab file: product
   metadata, UI spec/theme and element bindings. It saves a
   `.galahstudio.zip` containing `project.galahstudio.json`, the main
@@ -92,8 +94,11 @@ formats.
   Parameters tab is removed. Meter/output element binding to an exposed output
   is a GalahStudio UI responsibility.
 - **Deliberate break:** old v7 product documents, product descriptors, host
-  state and presets are not migrated. Host parameter order follows graph node
-  order (no separate `order` field).
+  state and presets are not migrated (state/preset wrappers are v2). There is
+  no separately persisted descriptor. Exposed nodes inside a referenced
+  subgraph stay internal to it; the main graph must add its own top-level
+  exposed nodes to expose something to the product. Host parameter order
+  follows graph node order (no separate `order` field).
 
 ## Design rules
 
@@ -196,7 +201,7 @@ formats.
   driver scripts under `.agent/temp/<branch>/`.
 - GalahLab is the pure graph editor (`.galahlab.json`); exposed parameters are
   explicit `exposed_value`/`exposed_output` nodes configured inline on the
-  canvas. GalahStudio (the old product builder) is one unified designer view:
+  canvas. GalahStudio is one unified designer view:
   the left block has product metadata, the UI element list with add/edit/
   duplicate/delete/order actions, and canvas size/tempo/theme/layout controls;
   the main area is the preview canvas (layout box editing is the default and
@@ -206,20 +211,21 @@ formats.
   UPDATE/CANCEL actions; delete uses the confirmation modal. Clicking a modal
   backdrop dismisses the modal. Undo/redo uses 100-entry snapshot histories
   (`Ctrl+Z` / `Ctrl+Shift+Z` and header buttons).
-- Product document version 7 (see `GraphDocument.cpp`): graph, positions,
-  product sections (exposed parameters and product metadata only), UI spec
-  with custom theme overrides, image `asset`, the meter's `parameterRight` and
-  a UI element's named `action` (buttons). Version 7 adds the exposed
-  parameter's `displayScale` (a display-only multiplier; v6 and older documents
-  default it to 1.0) and the product descriptor is version 3. Logic blocks
-  (value, math, scale_offset, clamp, tempo_sync, unit_conversion, select) are
-  graph nodes connected by plain `GraphDesc::controlWires`; exposed parameters
-  are named `value` nodes wired to the parameters they drive, and
-  `ProductDescriptor` no longer has separate macros/calculations lists.
-  Footswitch and LED elements bind to an exposed parameter through their
-  ordinary `parameter` field; there is no implicit host footswitch or bypass
-  parameter. Node channel layouts are derived by `Compile` from external input
-  layouts (stored on `GraphEndpoint`), not from a per-node parameter.
+- Current split formats (see `docs/design/state-versions.md`):
+  `.galahlab.json` v9 (pure graph, positions, inline exposed-node config and
+  `subgraph` relative paths; graph chunk/JSON v7); `.galahstudio.zip` v1
+  (`project.galahstudio.json` with metadata/UI spec/theme, `main.galahlab.json`,
+  `labs/` dependency lab files and `resources/`); product state and
+  `.galahpreset` v2. Legacy `ProductDescriptor`, old single product documents,
+  `ProductRuntime::Load`, the JSON `ProductPlugin` constructor and legacy
+  `galah_add_product()` JSON branch are removed; old formats are rejected.
+  Logic blocks (value, math, scale_offset, clamp, tempo_sync, unit_conversion,
+  select) are graph nodes connected by plain `GraphDesc::controlWires`;
+  exposure is configured inline on explicit `exposed_value`/`exposed_output`
+  nodes. Footswitch and LED elements bind to an exposed parameter through
+  their ordinary `parameter` field; there is no implicit host footswitch or
+  bypass parameter. Node channel layouts are derived by `Compile` from external
+  input layouts (stored on `GraphEndpoint`), not from a per-node parameter.
   `UiSpec.h`/`UiSpec.cpp` are compiled headlessly into `galah_tests`, so they
   must never reference iPlug2 types (colors are stored as plain `UiColor`).
 - `galah::ParameterFlags::Output` marks parameters written by a processor for
@@ -230,14 +236,15 @@ formats.
   `clap::helpers::Plugin`'s injected class name, not the `iplug::Plugin` alias,
   so a product must write `iplug::Plugin` in its constructor initializer and
   in qualified base calls (`iplug::Plugin::OnRestoreState()`).
-- Assets / `RESOURCES`: `galah_add_product()` (`libs/galahhost/cmake/
-  Galahhost.cmake`) embeds every file listed in `RESOURCES` as data in the
-  binary and the wrapper loads it by name - fonts under their file stem, images
-  under their file name. The product document references assets by those names;
-  nothing needs to be listed in `main.rc` or deployed next to the binary.
-  iPlug2's NanoVG `LoadBitmap` only decodes `.png`, `.jpg` and `.jpeg`
-  (`BitmapExtSupported`), so keep image assets to those. The example document
-  copy in `src/GalahLab/copy-example.cmake` is optional by design: removing
+- Assets: the `.galahstudio.zip` archive carries them under `resources/`
+  (GalahStudio imports the `resources/` folder next to an imported lab file).
+  `galah_add_product()` (`libs/galahhost/cmake/Galahhost.cmake`) embeds the
+  whole archive as `kProductArchiveData`/`kProductArchiveSize`; the wrapper
+  loads archive fonts under their file stem and images by file name. Nothing
+  needs to be listed in `main.rc` or deployed next to the binary. iPlug2's
+  NanoVG `LoadBitmap` only decodes `.png`, `.jpg` and `.jpeg`
+  (`BitmapExtSupported`), so keep image assets to those. The example lab copy
+  in `src/GalahLab/copy-example.cmake` is optional by design: removing
   `examples/GalahLab` must never break the build.
 - iPlug2 gotcha: `IVStyle`'s default label/value text is black
   (`DEFAULT_TEXT_FGCOLOR`). A theme-driven control must build its `IVStyle`
@@ -267,11 +274,11 @@ formats.
   `GetWindowRect`. The black band around a printed capture is that unpainted
   frame, not app chrome: the client area is the
   `(8, 31, width - 16, height - 39)` sub-rect (420x620 for Bin Chicken).
-- iPlug2 gotcha: every image/font a product document references must be listed
-  in the product's `galah_add_product() RESOURCES`. A missing image fails
-  silently in the product (invalid bitmap, nothing drawn) while GalahLab still
-  shows it because it loads from the document's `resources/` folder on disk -
-  when the product looks different from the lab, check `RESOURCES` first.
+- iPlug2 gotcha: every image/font a product UI references must be packaged
+  under `resources/` in its `.galahstudio.zip`. A missing image fails silently
+  in the product (invalid bitmap, nothing drawn) while GalahStudio still shows
+  it from disk - when the product looks different from Studio, check the
+  archive's `resources/` first.
 - Product presets and host state: when a preset is applied from the editor,
   call `DirtyParametersFromUI()` after writing parameter values so a VST3 host
   updates its parameter view in a group edit; host-initiated restores keep
@@ -288,8 +295,8 @@ formats.
   "Record ...", "Fix ..."), with no type prefixes.
 - G11's details live in `docs/plans/product-from-graph.md`; the platform plan
   links to it. That single-document model is superseded by the 2026-12-27 tool
-  split in `docs/plans/lab-studio-split.md`; treat the product-document notes
-  above as the current tree until the split lands.
+  split in `docs/plans/lab-studio-split.md`; the split formats above are the
+  current tree.
 - Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
   holds the shared geometry (header with the centred preset dropdown in every
   format; standalone-only footer with the status readout, the input Mono/Stereo

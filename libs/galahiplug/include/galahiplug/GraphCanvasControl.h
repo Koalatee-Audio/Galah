@@ -127,7 +127,7 @@ private:
    *  state. */
   void UpdateLiveValues();
   ::iplug::igraphics::IRECT NodeBounds(std::uint64_t id) const;
-  float NodeHeight(const NodeTypeInfo& info, const NodePorts& ports) const;
+  float NodeHeight(const NodeTypeInfo& info, const NodePorts& ports, int parameterCount) const;
   ::iplug::igraphics::IRECT ParameterRowBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT ParameterValueBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT ExposureRowBounds(std::uint64_t id, int row) const;

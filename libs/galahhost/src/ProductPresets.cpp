@@ -166,8 +166,8 @@ bool LoadPresetJson(const std::string& json, std::string& name, ProductState& st
     return false;
   }
 
-  // Migration hook: version 1 is current. An older version is upgraded here
-  // before its fields are read, never reinterpreted.
+  // Version 2 is the current split format; pre-split v1 files are rejected,
+  // not reinterpreted.
   if (version != kPresetFileVersion)
   {
     error = "preset version " + std::to_string(version) + " is not supported";

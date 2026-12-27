@@ -1,7 +1,7 @@
 # Product builder plan: from a lab file to a buildable app
 
 **Status:** complete for the first product (P0-P8 done); superseded by the
-G13 GalahLab/GalahStudio/GalahHost split for future work.
+implemented G13 GalahLab/GalahStudio/GalahHost split for future work.
 Scoped by G11 to the first product only.
 **Created:** 2026-12-20.
 **Updated:** 2026-12-27.
@@ -11,7 +11,7 @@ Scoped by G11 to the first product only.
 > theme and metadata, loaded through a separately persisted product descriptor)
 > is replaced by the split documented in
 > [`docs/plans/lab-studio-split.md`](lab-studio-split.md):
-> - **GalahLab** saves reusable pure graph documents (`.galahlab.json`, v8).
+> - **GalahLab** saves reusable pure graph documents (`.galahlab.json`, v9).
 >   Exposed parameters are explicit `exposed_value`/`exposed_output` graph nodes
 >   configured inline on `NodeDesc`, not entries in a product parameter list;
 >   the Parameters tab is removed and deleting the node removes the exposure. A

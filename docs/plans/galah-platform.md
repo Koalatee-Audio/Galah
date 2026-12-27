@@ -3,9 +3,9 @@
 **Status:** in progress (G0-G7, G9-G10 and G11's P0-P8 done; G8 has the
 pedal-board view deferred to G12; G11 is the first product, its final listening
 acceptance is still a manual check; G13's GalahLab/GalahStudio/GalahHost split
-is in progress - core exposure, pure lab documents, studio archives, host
-loading and the UI app split are implemented; subgraph/component nodes and the
-BinChicken rebuild remain).
+is implemented - core exposure, pure lab documents, subgraph/component nodes,
+studio archives, host loading, the UI app split, legacy cleanup and the
+BinChicken conversion are done; final verification remains).
 **Created:** 2026-12-16.
 **Updated:** 2026-12-27.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
@@ -586,4 +586,4 @@ None right now.
 | 2026-12-19 | G8 (partial) | In progress | Graph editor stack moved to `galahiplug` (`GraphDocument`, `NodeCatalog`, `GraphCanvasControl`) plus `ThemePopupMenu`, `ApplyDarkTitleBar` and `ResolveDialogPath`; first Dropbear-driven kit (`Modal`/`ModalStack`, `DialKnobControl`, `OuterRoundedTabSwitchControl`, draw/text helpers) adapted to `Theme`. GalahLab-app builds in Release and `galah_tests` passes; product adoption and the remaining product controls are still open |
 | 2026-12-19 | Control gallery | Done | `examples/ControlGallery` previews the `galahiplug` kit (theme palette, chrome, parameter fields, dial knobs, tab switch, modal stack, graph canvas) as a standalone APP; builds and runs, `galah_tests` passes |
 | 2026-12-19 | Theme fonts + gallery | Done | `Theme::fontBody`/`fontDisplay`; IBM Plex Sans Medium and Space Grotesk bundled in the gallery with a root `THIRD_PARTY_NOTICES.md` and `LICENSES/`; the palette panel height now derives from the theme so the type samples never clip |
-| 2026-12-27 | G13 tool split | Decided | Split GalahLab / GalahStudio / GalahHost; pure `.galahlab.json` graphs with `exposed_value`/`exposed_output` nodes configured inline on `NodeDesc`, subgraph/component nodes for reusable lab files, `.galahstudio.zip` product archive and embedded host loading; old v7 formats rejected. Documented in `docs/plans/lab-studio-split.md`, `docs/design/state-versions.md` and `docs/design/processor-contract.md`; implementation not started |
+| 2026-12-27 | G13 tool split | Decided | Split GalahLab / GalahStudio / GalahHost; pure `.galahlab.json` graphs with `exposed_value`/`exposed_output` nodes configured inline on `NodeDesc`, subgraph/component nodes for reusable lab files, `.galahstudio.zip` product archive and embedded host loading; old v7 formats rejected. Documented in `docs/plans/lab-studio-split.md`, `docs/design/state-versions.md` and `docs/design/processor-contract.md`; implemented with legacy formats removed and BinChicken converted |

@@ -68,7 +68,8 @@ void ParameterField::Draw(IGraphics& g, const IRECT& bounds) const
 {
   const IRECT valueBounds = ValueBounds(bounds);
   g.DrawText(IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody),
-             mDesc.id.c_str(), bounds.GetReducedFromRight(valueBounds.W() + 6.f));
+             (mLabel.empty() ? mDesc.id : mLabel).c_str(),
+             bounds.GetReducedFromRight(valueBounds.W() + 6.f));
 
   // Enumerated values read better as a row of segments (A|B|C) than as text:
   // the labels are visible at a glance and one click picks a value.

@@ -1,4 +1,6 @@
 {
+    "version":  9,
+    "nextId":  32,
     "graph":  {
                   "inputs":  [
                                  {
@@ -181,7 +183,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "mix",
+                                                     "name":  "Mix",
+                                                     "group":  "Output",
+                                                     "min":  0.0,
+                                                     "max":  1.0,
+                                                     "skew":  1.0,
+                                                     "unit":  "",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  19,
@@ -191,7 +209,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "bypass",
+                                                     "name":  "Bypass",
+                                                     "group":  "Output",
+                                                     "min":  0.0,
+                                                     "max":  1.0,
+                                                     "skew":  1.0,
+                                                     "unit":  "",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  20,
@@ -235,7 +269,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "drive",
+                                                     "name":  "Drive",
+                                                     "group":  "Gain",
+                                                     "min":  -24.0,
+                                                     "max":  48.0,
+                                                     "skew":  1.0,
+                                                     "unit":  "dB",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  24,
@@ -245,7 +295,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "bias",
+                                                     "name":  "Bias",
+                                                     "group":  "Gain",
+                                                     "min":  -0.5,
+                                                     "max":  0.5,
+                                                     "skew":  1.0,
+                                                     "unit":  "",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  25,
@@ -255,7 +321,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "low",
+                                                     "name":  "Low",
+                                                     "group":  "Tone",
+                                                     "min":  20.0,
+                                                     "max":  2000.0,
+                                                     "skew":  0.5,
+                                                     "unit":  "Hz",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  26,
@@ -265,7 +347,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "high",
+                                                     "name":  "High",
+                                                     "group":  "Tone",
+                                                     "min":  1000.0,
+                                                     "max":  12000.0,
+                                                     "skew":  0.5,
+                                                     "unit":  "Hz",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  27,
@@ -275,7 +373,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "presence",
+                                                     "name":  "Presence",
+                                                     "group":  "Tone",
+                                                     "min":  -12.0,
+                                                     "max":  12.0,
+                                                     "skew":  1.0,
+                                                     "unit":  "dB",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  28,
@@ -285,7 +399,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "level",
+                                                     "name":  "Level",
+                                                     "group":  "Output",
+                                                     "min":  -48.0,
+                                                     "max":  0.0,
+                                                     "skew":  1.0,
+                                                     "unit":  "dB",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  29,
@@ -295,7 +425,23 @@
                                     "state":  {
 
                                               },
-                                    "type":  "value"
+                                    "type":  "exposed_value",
+                                    "exposure":  {
+                                                     "id":  "fat",
+                                                     "name":  "Fat",
+                                                     "group":  "Output",
+                                                     "min":  0.0,
+                                                     "max":  1.0,
+                                                     "skew":  1.0,
+                                                     "unit":  "",
+                                                     "displayScale":  1.0,
+                                                     "flags":  [
+
+                                                               ],
+                                                     "valueLabels":  [
+
+                                                                     ]
+                                                 }
                                 },
                                 {
                                     "id":  30,
@@ -324,7 +470,7 @@
                                       "port":  0
                                   }
                               ],
-                  "version":  5,
+                  "version":  7,
                   "wires":  [
                                 {
                                     "fromNode":  0,
@@ -522,162 +668,6 @@
                                        }
                                    ]
               },
-    "nextId":  32,
-    "parameters":  [
-                       {
-                           "default":  18.0,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Gain",
-                           "id":  "drive",
-                           "max":  48.0,
-                           "min":  -24.0,
-                           "name":  "Drive",
-                           "path":  "n20/value",
-                           "skew":  1.0,
-                           "unit":  "dB",
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "default":  0.2,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Gain",
-                           "id":  "bias",
-                           "max":  0.5,
-                           "min":  -0.5,
-                           "name":  "Bias",
-                           "path":  "n21/value",
-                           "skew":  1.0,
-                           "unit":  "",
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "default":  120.0,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Tone",
-                           "id":  "low",
-                           "max":  2000.0,
-                           "min":  20.0,
-                           "name":  "Low",
-                           "path":  "n22/value",
-                           "skew":  0.5,
-                           "unit":  "Hz",
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "default":  6000.0,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Tone",
-                           "id":  "high",
-                           "max":  12000.0,
-                           "min":  1000.0,
-                           "name":  "High",
-                           "path":  "n23/value",
-                           "skew":  0.5,
-                           "unit":  "Hz",
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "default":  4.0,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Tone",
-                           "id":  "presence",
-                           "max":  12.0,
-                           "min":  -12.0,
-                           "name":  "Presence",
-                           "path":  "n24/value",
-                           "skew":  1.0,
-                           "unit":  "dB",
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "default":  -20.0,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Output",
-                           "id":  "level",
-                           "max":  0.0,
-                           "min":  -48.0,
-                           "name":  "Level",
-                           "path":  "n25/value",
-                           "skew":  1.0,
-                           "unit":  "dB",
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "default":  0.25,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Output",
-                           "id":  "fat",
-                           "max":  1.0,
-                           "min":  0.0,
-                           "name":  "Fat",
-                           "path":  "n26/value",
-                           "skew":  1.0,
-                           "unit":  "",
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "default":  0.5,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Output",
-                           "id":  "mix",
-                           "max":  1.0,
-                           "min":  0.0,
-                           "name":  "Mix",
-                           "path":  "n15/value",
-                           "skew":  1.0,
-                           "unit":  "",
-                           "valueLabels":  [
-
-                                           ]
-                       },
-                       {
-                           "default":  0.0,
-                           "flags":  [
-
-                                     ],
-                           "group":  "Output",
-                           "id":  "bypass",
-                           "max":  1.0,
-                           "min":  0.0,
-                           "name":  "Bypass",
-                           "path":  "n16/value",
-                           "skew":  1.0,
-                           "unit":  "",
-                           "valueLabels":  [
-
-                                           ]
-                       }
-                   ],
     "positions":  {
                       "11":  {
                                  "x":  304.0,
@@ -803,225 +793,5 @@
                                  "y":  1180,
                                  "x":  864
                              }
-                  },
-    "product":  {
-                    "formats":  [
-                                    "app",
-                                    "vst3"
-                                ],
-                    "manufacturer":  "Koalatee Audio",
-                    "name":  "Bin Chicken",
-                    "uniqueId":  "BnCk"
-                },
-    "ui":  {
-               "elements":  [
-                                {
-                                    "asset":  "background.png",
-                                    "bounds":  [
-                                                   0.0,
-                                                   392.0,
-                                                   208.0,
-                                                   190.0
-                                               ],
-                                    "id":  "background",
-                                    "parameter":  "",
-                                    "style":  0,
-                                    "text":  "",
-                                    "type":  "image"
-                                },
-                                {
-                                    "bounds":  [
-                                                   20.0,
-                                                   40.0,
-                                                   380.0,
-                                                   28.0
-                                               ],
-                                    "id":  "wordmark",
-                                    "parameter":  "",
-                                    "style":  1,
-                                    "text":  "BIN CHICKEN",
-                                    "type":  "label"
-                                },
-                                {
-                                    "bounds":  [
-                                                   20.0,
-                                                   70.0,
-                                                   380.0,
-                                                   16.0
-                                               ],
-                                    "id":  "subtitle",
-                                    "parameter":  "",
-                                    "style":  2,
-                                    "text":  "BLACK METAL DISTORTION",
-                                    "type":  "label"
-                                },
-                                {
-                                    "bounds":  [
-                                                   30.0,
-                                                   90.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "drive",
-                                    "parameter":  "drive",
-                                    "style":  0,
-                                    "text":  "DRIVE",
-                                    "type":  "knob"
-                                },
-                                {
-                                    "bounds":  [
-                                                   160.0,
-                                                   90.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "bias",
-                                    "parameter":  "bias",
-                                    "style":  0,
-                                    "text":  "BIAS",
-                                    "type":  "knob"
-                                },
-                                {
-                                    "bounds":  [
-                                                   290.0,
-                                                   90.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "low",
-                                    "parameter":  "low",
-                                    "style":  0,
-                                    "text":  "LOW",
-                                    "type":  "knob"
-                                },
-                                {
-                                    "bounds":  [
-                                                   30.0,
-                                                   196.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "high",
-                                    "parameter":  "high",
-                                    "style":  0,
-                                    "text":  "HIGH",
-                                    "type":  "knob"
-                                },
-                                {
-                                    "bounds":  [
-                                                   160.0,
-                                                   196.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "presence",
-                                    "parameter":  "presence",
-                                    "style":  0,
-                                    "text":  "PRESENCE",
-                                    "type":  "knob"
-                                },
-                                {
-                                    "bounds":  [
-                                                   290.0,
-                                                   196.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "level",
-                                    "parameter":  "level",
-                                    "style":  0,
-                                    "text":  "LEVEL",
-                                    "type":  "knob"
-                                },
-                                {
-                                    "bounds":  [
-                                                   90.0,
-                                                   302.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "mix",
-                                    "parameter":  "mix",
-                                    "style":  0,
-                                    "text":  "MIX",
-                                    "type":  "knob"
-                                },
-                                {
-                                    "bounds":  [
-                                                   230.0,
-                                                   302.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "fat",
-                                    "parameter":  "fat",
-                                    "style":  0,
-                                    "text":  "FAT",
-                                    "type":  "knob"
-                                },
-                                {
-                                    "bounds":  [
-                                                   190.0,
-                                                   406.0,
-                                                   40.0,
-                                                   40.0
-                                               ],
-                                    "id":  "led",
-                                    "parameter":  "bypass",
-                                    "style":  1,
-                                    "text":  "",
-                                    "type":  "led"
-                                },
-                                {
-                                    "bounds":  [
-                                                   160.0,
-                                                   452.0,
-                                                   100.0,
-                                                   100.0
-                                               ],
-                                    "id":  "footswitch",
-                                    "parameter":  "bypass",
-                                    "style":  0,
-                                    "text":  "",
-                                    "type":  "footswitch"
-                                },
-                                {
-                                    "bounds":  [
-                                                   20.0,
-                                                   564.0,
-                                                   380.0,
-                                                   16.0
-                                               ],
-                                    "id":  "manufacturer",
-                                    "parameter":  "",
-                                    "style":  2,
-                                    "text":  "KOALATEE AUDIO",
-                                    "type":  "label"
-                                }
-                            ],
-               "height":  620,
-               "theme":  {
-                             "colors":  {
-                                            "accent":  "#3460A0",
-                                            "background":  "#121418",
-                                            "danger":  "#BA4242",
-                                            "dimText":  "#B2BAC6",
-                                            "header":  "#1A1D23",
-                                            "panel":  "#262930",
-                                            "panelBorder":  "#3C404A",
-                                            "text":  "#ECEEF2"
-                                        },
-                             "fontBody":  "Roboto-Regular",
-                             "fontDisplay":  "space-grotesk-medium",
-                             "mode":  "light",
-                             "textSizes":  {
-                                               "large":  20.0,
-                                               "normal":  16.0,
-                                               "small":  14.0,
-                                               "title":  26.0
-                                           }
-                         },
-               "width":  420
-           },
-    "version":  6
+                  }
 }
