@@ -87,7 +87,9 @@ chrome and preset browser live in `galahhost`/`galahiplug`.
   (`libs/galahiplug/include/galahiplug/UiElementFactory.h`); never add an
   element type to one of them only. Element order in a `UiSpec` is draw order
   (first element is the background); `style` is a named per-type preset
-  (`UiStyleName`). New elements must have a positive size.
+  (`UiStyleName`). A new `UiSpec` defaults to a 960x640 canvas, and newly added
+  elements take `DefaultUiElementSize(type)`; every element must have a
+  positive size.
 - **Document-driven skin.** A product's `ui.theme` (mode dark/light/custom,
   fonts, palette, type scale) is its only skin source; both the lab preview and
   `galahhost::ProductPlugin` apply it through `galah::iplug::ApplyUiTheme`.

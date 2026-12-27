@@ -121,6 +121,184 @@ const galah::ExposedParameter* HostExposedAt(
 
   return nullptr;
 }
+
+// Left sidebar geometry shared by the graph palette and the product editor's
+// tabs. The divider sits in the gap between the two rounded panels.
+constexpr float kDefaultSidebarWidth = 190.f;
+constexpr float kMinSidebarWidth = 150.f;
+constexpr float kSidebarGap = 8.f;
+
+/**
+ * Persistent mouse handle for the divider between the left block and main
+ * content. It owns the drag gesture and stays attached across layout rebuilds,
+ * so live resizing never deletes the captured control mid-drag. Its bounds
+ * cover the body so the visual overlay can draw the divider line unclipped;
+ * only the narrow divider strip is hit-testable.
+ */
+class SidebarResizeInputControl final : public IControl
+{
+public:
+  using DragFunc = std::function<void(float)>;
+
+  SidebarResizeInputControl(const IRECT& bounds, DragFunc onDrag)
+  : IControl(bounds)
+  , mOnDrag(std::move(onDrag))
+  {
+  }
+
+  void SetDivider(float centerX, float minCenterX, float maxCenterX)
+  {
+    mDividerX = centerX;
+    mMinCenterX = minCenterX;
+    mMaxCenterX = maxCenterX;
+  }
+
+  float DividerX() const { return mDragging ? mDragX : mDividerX; }
+  bool IsDragging() const { return mDragging; }
+  bool IsHovered() const { return mMouseIsOver; }
+
+  bool IsHit(float x, float y) const override
+  {
+    return mRECT.Contains(x, y) && std::abs(x - DividerX()) <= 6.f;
+  }
+
+  void Draw(IGraphics& /*g*/) override {}
+
+  void OnMouseDown(float /*x*/, float /*y*/, const IMouseMod& mod) override
+  {
+    if (!mod.L)
+      return;
+
+    mDragging = true;
+    mDragX = mDividerX;
+
+    if (IGraphics* ui = GetUI())
+    {
+      ui->SetMouseCursor(::iplug::igraphics::ECursor::SIZEWE);
+      ui->SetAllControlsDirty();
+    }
+
+    SetDirty(false);
+  }
+
+  void OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
+                   const IMouseMod& /*mod*/) override
+  {
+    (void)y;
+
+    if (!mDragging)
+      return;
+
+    const float next = std::clamp(x, mMinCenterX, mMaxCenterX);
+
+    if (std::abs(next - mDragX) < 0.5f)
+      return;
+
+    mDragX = next;
+
+    if (mOnDrag)
+      mOnDrag(next);
+  }
+
+  void OnMouseUp(float x, float y, const IMouseMod& /*mod*/) override
+  {
+    (void)y;
+
+    if (!mDragging)
+      return;
+
+    mDragging = false;
+    mDragX = std::clamp(x, mMinCenterX, mMaxCenterX);
+
+    if (IGraphics* ui = GetUI())
+    {
+      ui->SetMouseCursor(::iplug::igraphics::ECursor::ARROW);
+      ui->SetAllControlsDirty();
+    }
+
+    SetDirty(false);
+
+    // The last drag event normally already applied this width; this covers a
+    // release coordinate that moved without a preceding drag.
+    if (mOnDrag)
+      mOnDrag(mDragX);
+  }
+
+  void OnMouseOver(float x, float y, const IMouseMod& mod) override
+  {
+    IControl::OnMouseOver(x, y, mod);
+
+    if (!mDragging)
+      if (IGraphics* ui = GetUI())
+      {
+        ui->SetMouseCursor(::iplug::igraphics::ECursor::SIZEWE);
+        ui->SetAllControlsDirty();
+      }
+
+    SetDirty(false);
+  }
+
+  void OnMouseOut() override
+  {
+    IControl::OnMouseOut();
+
+    if (!mDragging)
+      if (IGraphics* ui = GetUI())
+      {
+        ui->SetMouseCursor(::iplug::igraphics::ECursor::ARROW);
+        ui->SetAllControlsDirty();
+      }
+
+    SetDirty(false);
+  }
+
+private:
+  DragFunc mOnDrag;
+  float mDividerX = 0.f;
+  float mDragX = 0.f;
+  float mMinCenterX = 0.f;
+  float mMaxCenterX = 0.f;
+  bool mDragging = false;
+};
+
+/**
+ * Topmost visual for the divider: a subtle grip at rest and an accent line
+ * across the full body while dragging. It ignores the mouse and is recreated
+ * above every content control after each live layout pass, so the line never
+ * hides behind the panels or product chrome. Modals attached later stay above
+ * it.
+ */
+class SidebarDividerOverlayControl final : public IControl
+{
+public:
+  SidebarDividerOverlayControl(const IRECT& bounds, const galah::iplug::Theme& theme,
+                               const SidebarResizeInputControl& input)
+  : IControl(bounds)
+  , mTheme(theme)
+  , mInput(input)
+  {
+    mIgnoreMouse = true;
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    const float centerX = mInput.DividerX();
+    const bool active = mInput.IsDragging() || mInput.IsHovered();
+
+    if (active)
+    {
+      g.DrawLine(mTheme.accent, centerX, mRECT.T + 2.f, centerX, mRECT.B - 2.f, &mBlend,
+                 1.f);
+    }
+
+    const IRECT grip(centerX - 2.f, mRECT.MH() - 18.f, centerX + 2.f, mRECT.MH() + 18.f);
+    g.FillRoundRect(active ? mTheme.accent : mTheme.panelBorder, grip, 2.f, &mBlend);
+  }
+
+private:
+  const galah::iplug::Theme& mTheme;
+  const SidebarResizeInputControl& mInput;
+};
 } // namespace
 
 GalahLab::GalahLab(const InstanceInfo& info)
@@ -195,12 +373,23 @@ GalahLab::GalahLab(const InstanceInfo& info)
     // changes size, so the canvas/sidebar ratio follows the window. Layout runs
     // again on every resize, so only the first call attaches the resizer and
     // later calls rebuild everything above it (keeping the captured resizer).
+    // The sidebar divider input control is also retained so dragging it can
+    // drive live layout rebuilds without losing mouse capture.
     if (pGraphics->NControls() == 0)
+    {
       pGraphics->AttachCornerResizer(EUIResizerMode::Size, true);
+      mSidebarDividerInput = nullptr;
+    }
     else
-      // Keep nothing: the first control is the panel background, and keeping
-      // it would leave the old theme color painting over the new one.
-      pGraphics->RemoveControls(0);
+    {
+      for (int index = pGraphics->NControls() - 1; index >= 0; --index)
+      {
+        IControl* control = pGraphics->GetControl(index);
+
+        if (control != mSidebarDividerInput)
+          pGraphics->RemoveControl(index);
+      }
+    }
 
     mModalStack.Clear();
     mConfirm = nullptr;
@@ -260,12 +449,66 @@ GalahLab::GalahLab(const InstanceInfo& info)
     const IRECT bounds = pGraphics->GetBounds();
     const IRECT header = bounds.GetFromTop(44.f);
     const IRECT body = bounds.GetReducedFromTop(44.f).GetPadded(-8.f);
-    const IRECT sidebar = body.GetFromLeft(190.f);
-    const IRECT canvas = body.GetReducedFromLeft(198.f);
+    const float maxSidebarWidth = std::max(kMinSidebarWidth, body.W() * 0.5f);
+    mSidebarWidth = std::clamp(mSidebarWidth, kMinSidebarWidth, maxSidebarWidth);
+    const IRECT sidebar = body.GetFromLeft(mSidebarWidth);
+    const IRECT canvas = body.GetReducedFromLeft(mSidebarWidth + kSidebarGap);
+    const float dividerCenterX = body.L + mSidebarWidth + kSidebarGap * 0.5f;
+    const float minCenterX = body.L + kMinSidebarWidth + kSidebarGap * 0.5f;
+    const float maxCenterX = body.L + maxSidebarWidth + kSidebarGap * 0.5f;
+
+    // The divider's mouse handle lives for the whole editor session; the
+    // rest of the layout is rebuilt around it during a drag.
+    SidebarResizeInputControl* sidebarInput = nullptr;
+
+    if (mSidebarDividerInput == nullptr)
+    {
+      auto* input = new SidebarResizeInputControl(
+        body,
+        [this](float centerX)
+        {
+          IGraphics* ui = GetUI();
+
+          if (ui == nullptr)
+            return;
+
+          const IRECT currentBody =
+            ui->GetBounds().GetReducedFromTop(44.f).GetPadded(-8.f);
+          const float maxWidth = std::max(kMinSidebarWidth, currentBody.W() * 0.5f);
+          const float width = std::clamp(centerX - currentBody.L - kSidebarGap * 0.5f,
+                                         kMinSidebarWidth, maxWidth);
+
+          if (std::abs(width - mSidebarWidth) < 0.5f)
+            return;
+
+          mSidebarWidth = width;
+          LayoutUI(ui);
+        });
+      mSidebarDividerInput = input;
+      pGraphics->AttachControl(input);
+      sidebarInput = input;
+    }
+    else
+    {
+      sidebarInput = static_cast<SidebarResizeInputControl*>(mSidebarDividerInput);
+      const IRECT oldBounds = sidebarInput->GetRECT();
+
+      if (oldBounds.L != body.L || oldBounds.T != body.T || oldBounds.R != body.R ||
+          oldBounds.B != body.B)
+        sidebarInput->SetRECT(body);
+    }
+
+    sidebarInput->SetDivider(dividerCenterX, minCenterX, maxCenterX);
 
     pGraphics->AttachControl(new galah::iplug::HeaderBackgroundControl(header, theme));
     pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(sidebar, theme));
     pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(canvas, theme));
+
+    const auto attachSidebarDivider = [&]()
+    {
+      pGraphics->AttachControl(
+        new SidebarDividerOverlayControl(body, theme, *sidebarInput));
+    };
 
     const IRECT titleArea = header.GetPadded(-12.f, 0.f, -12.f, 0.f);
     pGraphics->AttachControl(new IBitmapControl(titleArea.GetFromLeft(24.f), badge));
@@ -413,6 +656,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     if (mProductMode)
     {
       AttachProductEditor(pGraphics, sidebar, canvas, theme);
+      attachSidebarDivider();
       attachConfirm();
       attachInfo();
       attachTheme();
@@ -509,6 +753,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachControl(
       new galah::iplug::SliderControl(outputArea, kOutputGain, "Output", theme));
 
+    attachSidebarDivider();
     attachConfirm();
     attachInfo();
     // Apply the current structural active mask to the freshly created canvas.
@@ -925,10 +1170,11 @@ void GalahLab::NewDocument()
   mBitmaps.clear();
   mSelectedExposed.clear();
   mSelectedParameter.clear();
+  mSelectedUiElement.clear();
   mUiElementListScroll = 0.f;
-
-  while (!mDocument.Description().nodes.empty())
-    mDocument.RemoveNode(mDocument.NodeIdAt(0));
+  // Start a fresh product document so the canvas and UI spec take their
+  // defaults instead of carrying over the previous product's design.
+  mDocument = galah::iplug::GraphDocument{};
 
   const std::uint64_t node = mDocument.AddNode("gain", {180.f, 120.f});
   mDocument.SetParameter(node, "gain", 1.0);
@@ -2284,16 +2530,19 @@ void GalahLab::AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const 
     {
       galah::iplug::UiElement element;
       element.type = galah::iplug::UiElementType::Knob;
-      // A new element must be visible and grabbable: zero-size elements could
-      // neither render nor be selected in the layout editor.
-      element.width = 100.f;
-      element.height = 100.f;
-      const float centerX = std::max(0.f, (static_cast<float>(mDocument.Ui().width) - 100.f) * 0.5f);
-      const float centerY = std::max(0.f, (static_cast<float>(mDocument.Ui().height) - 100.f) * 0.5f);
+      const galah::iplug::UiElementSize size =
+        galah::iplug::DefaultUiElementSize(element.type);
+      element.width = size.width;
+      element.height = size.height;
+      const float canvasWidth = std::max(0.f, static_cast<float>(mDocument.Ui().width));
+      const float canvasHeight = std::max(0.f, static_cast<float>(mDocument.Ui().height));
+      const float centerX = std::max(0.f, (canvasWidth - element.width) * 0.5f);
+      const float centerY = std::max(0.f, (canvasHeight - element.height) * 0.5f);
       const float stagger =
         12.f * static_cast<float>(static_cast<int>(mDocument.Ui().elements.size()) % 6);
-      element.x = centerX + stagger;
-      element.y = centerY + stagger;
+      element.x = std::clamp(centerX + stagger, 0.f, std::max(0.f, canvasWidth - element.width));
+      element.y =
+        std::clamp(centerY + stagger, 0.f, std::max(0.f, canvasHeight - element.height));
 
       if (!mDocument.Product().parameters.empty())
         element.parameter = mDocument.Product().parameters.front().id;
@@ -2433,7 +2682,38 @@ void GalahLab::AttachUiEditor(IGraphics* pGraphics, const IRECT& sidebar, const 
 
         if (galah::iplug::UiElementTypeFromName(value.c_str(), type))
         {
-          element->type = type;
+          if (type != element->type)
+          {
+            const galah::iplug::UiElementSize size =
+              galah::iplug::DefaultUiElementSize(type);
+            const float oldWidth = element->width;
+            const float oldHeight = element->height;
+            const float centerX = element->x + oldWidth * 0.5f;
+            const float centerY = element->y + oldHeight * 0.5f;
+
+            element->type = type;
+            element->width = size.width;
+            element->height = size.height;
+
+            // Keep the control's centre when switching to a differently sized
+            // type, and keep it inside a valid canvas.
+            if (oldWidth > 0.f && oldHeight > 0.f)
+            {
+              element->x = centerX - size.width * 0.5f;
+              element->y = centerY - size.height * 0.5f;
+            }
+
+            const float canvasWidth = static_cast<float>(mDocument.Ui().width);
+            const float canvasHeight = static_cast<float>(mDocument.Ui().height);
+
+            if (canvasWidth > 0.f)
+              element->x =
+                std::clamp(element->x, 0.f, std::max(0.f, canvasWidth - size.width));
+
+            if (canvasHeight > 0.f)
+              element->y =
+                std::clamp(element->y, 0.f, std::max(0.f, canvasHeight - size.height));
+          }
 
           // A style index from the old type may not exist on the new one.
           if (element->style >= galah::iplug::UiStyleCount(type))

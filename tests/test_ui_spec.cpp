@@ -160,6 +160,43 @@ void RunUiSpecChecks()
     CHECK(UiStyleName(UiElementType::Image, 9) == nullptr);
   }
 
+  // A fresh UI spec starts with the standard canvas size, and every control
+  // type has a positive standard size for newly added elements.
+  {
+    UiSpec spec;
+    CHECK_EQ(spec.width, 960);
+    CHECK_EQ(spec.height, 640);
+
+    UiSpec loaded;
+    std::string error;
+    CHECK(LoadUiJson("{}", loaded, error));
+    CHECK_EQ(loaded.width, 960);
+    CHECK_EQ(loaded.height, 640);
+
+    UiElement fresh;
+    CHECK_NEAR(fresh.width, 100.f, 1e-6f);
+    CHECK_NEAR(fresh.height, 100.f, 1e-6f);
+
+    const auto knob = galah::iplug::DefaultUiElementSize(UiElementType::Knob);
+    CHECK_NEAR(knob.width, 100.f, 1e-6f);
+    CHECK_NEAR(knob.height, 100.f, 1e-6f);
+
+    const auto slider = galah::iplug::DefaultUiElementSize(UiElementType::Slider);
+    CHECK_NEAR(slider.width, 200.f, 1e-6f);
+    CHECK_NEAR(slider.height, 40.f, 1e-6f);
+
+    for (const UiElementType type :
+         {UiElementType::Knob, UiElementType::Slider, UiElementType::Button,
+          UiElementType::Toggle, UiElementType::Meter, UiElementType::Label,
+          UiElementType::Panel, UiElementType::Tab, UiElementType::Footswitch,
+          UiElementType::Led, UiElementType::Image})
+    {
+      const auto size = galah::iplug::DefaultUiElementSize(type);
+      CHECK(size.width > 0.f);
+      CHECK(size.height > 0.f);
+    }
+  }
+
   // Validation: unknown parameter, bad style, an image without an asset.
   {
     galah::ProductDescriptor product;

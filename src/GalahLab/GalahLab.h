@@ -193,6 +193,11 @@ private:
   galah::iplug::ThemeModal* mThemeModal = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
+  // Width of the shared left block (graph palette / product editor sidebar).
+  float mSidebarWidth = 190.f;
+  // Persistent drag handle between the left block and main content, owned by
+  // the graphics context and preserved across layout rebuilds.
+  ::iplug::igraphics::IControl* mSidebarDividerInput = nullptr;
   // Product editor mode: the body shows exposed parameters instead of the graph.
   bool mProductMode = false;
   // Deferred re-layout: rebuilding from inside a control's callback would

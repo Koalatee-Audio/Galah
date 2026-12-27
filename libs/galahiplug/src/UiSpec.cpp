@@ -325,6 +325,26 @@ bool UiElementTypeFromName(const char* name, UiElementType& type)
   return false;
 }
 
+UiElementSize DefaultUiElementSize(UiElementType type)
+{
+  switch (type)
+  {
+    case UiElementType::Knob: return {100.f, 100.f};
+    case UiElementType::Slider: return {200.f, 40.f};
+    case UiElementType::Button: return {120.f, 32.f};
+    case UiElementType::Toggle: return {160.f, 48.f};
+    case UiElementType::Meter: return {80.f, 140.f};
+    case UiElementType::Label: return {200.f, 28.f};
+    case UiElementType::Panel: return {240.f, 160.f};
+    case UiElementType::Tab: return {200.f, 32.f};
+    case UiElementType::Footswitch: return {100.f, 100.f};
+    case UiElementType::Led: return {40.f, 40.f};
+    case UiElementType::Image: return {160.f, 100.f};
+  }
+
+  return {};
+}
+
 int UiStyleCount(UiElementType type)
 {
   int count = 1;

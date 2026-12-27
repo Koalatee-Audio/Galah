@@ -1214,6 +1214,80 @@ product proves it needs the CPU or the topology difference.
         Not verified: a native DAW host's parameter display for output-only or
         scaled/skewed entries (standalone uses the same galahhost registration
         path; DAW hosts were not driven).
+    - **2026-12-26 (UI element and canvas defaults, branch G11-P8):** a fresh
+      product opened the layout editor at a 0x0 canvas and adding an element
+      left it without a usable standard size for its type.
+      - `UiSpec` now defaults to `960x640` (landscape 3:2, matching the design
+        example and leaving room for a full control set while fitting a DAW
+        editor window). `DefaultUiElementSize(type)` in `UiSpec.h/.cpp` defines
+        the standard sizes: knob 100x100, slider 200x40, button 120x32,
+        toggle 160x48, meter 80x140, label 200x28, panel 240x160, tab 200x32,
+        footswitch 100x100, LED 40x40, image 160x100. `UiElement` defaults to
+        the 100x100 knob size instead of 0x0.
+      - GalahLab's add button places a new element at its standard size,
+        centred (with stagger and clamped inside the canvas). Changing an
+        element's Type applies the new type's standard size, keeps the old
+        centre and clamps it inside the canvas; choosing the same type again
+        leaves custom bounds untouched. `NewDocument()` now resets the whole
+        document (including UI spec, product metadata and canvas) so a fresh
+        project starts at the standard canvas instead of inheriting the
+        previous product's design. No state schema or version changed.
+      - **Verified:** full `release` build; `ctest --preset release`;
+        `galah_tests` 4083 checks, 0 failures (new defaults and per-type size
+        checks in `test_ui_spec.cpp`). Roam checks: a fresh project's UI
+        element addition landed at X 430 / Y 270 / W 100 / H 100 on a 960x640
+        canvas; switching Type to Slider resized it to 200x40 around the same
+        centre (X 380 / Y 300), with the layout canvas rendering the 960x640
+        design and chrome placeholders correctly; File > New on Bin Chicken
+        cleared its UI/product and started at 960x640 with no stale elements.
+        Not verified interactively: every remaining type's rendered control at
+        its default size (all sizes and positive values are covered by tests;
+        slider and knob were driven in the app).
+    - **2026-12-26 (resizable left blocks, branch G11-P8; updated 2026-12-27):**
+      the graph processor list and the product editor's EXPOSED / UI ELEMENTS
+      / LAYOUT EDITOR left blocks shared a fixed 190 px width.
+      - The shared left block is horizontally resizable by dragging a grip in
+        the 8 px gap between the two rounded panels (with a horizontal resize
+        cursor and an accent preview line while dragging). The width is
+        clamped to 150 px minimum and half the body width (the main content
+        keeps at least the other half), is kept in memory across mode/tab
+        switches for the session, and persists across product-editor and graph
+        mode switches.
+      - **Live resize and overlay (2026-12-27):** the divider input is now a
+        persistent control preserved across layout rebuilds, and each drag
+        event synchronously re-lays out the content controls around it, so
+        both sections resize live under the pointer instead of only on mouse
+        release. A separate full-body visual overlay is recreated above all
+        content (and below modals) on every layout pass, so the accent bar and
+        grip are no longer clipped behind panels or product chrome while
+        dragging.
+      - **Verified:** `GalahLab-app` rebuilt successfully; `ctest --preset
+        release` and `galah_tests` still pass (4083 checks, 0 failures). Roam
+        checks on the first pass: dragged the graph divider from 190 px to
+        ~310 px and the processor list, search field, output slider and graph
+        canvas resized cleanly; in Bin Chicken's product editor dragged EXPOSED
+        from 190 px to ~300 px, then switched through UI ELEMENTS and LAYOUT
+        EDITOR with the wider block preserved in both and the preview
+        re-fitting its content correctly; dragging to the far right clamped at
+        half the body width and dragging far left clamped at 150 px; the width
+        also carried across a product-editor-to-graph-mode switch. After the
+        live-resize/overlay change, verified an off-screen Den capture of the
+        layout editor (static layout and grip intact); the live drag itself was
+        not re-driven interactively because the follow-up was in Den mode and
+        needs a Roam/manual check. Not verified visually: the platform resize
+        cursor glyph while hovering. Sidebar width is a session UI preference,
+        not part of the document state (no schema change).
+    - **2026-12-27 (dark-mode knob indicator track, branch G11-P8):**
+      `DialKnobControl` drew its ring, dot, label and value from the Theme but
+      passed `DEFAULT_STYLE` to iPlug's `IVKnobControl`, whose `kX1` track-arc
+      color defaults to black (`DEFAULT_X1COLOR`). In dark mode the indicator
+      arc on the outside of the knob was therefore black instead of following
+      the theme. `DialKnobControl::ThemedStyle` now also sets `kX1` to
+      `theme.dimText` (the Control Gallery's knob row had a manual workaround
+      for the same issue). Verified with a full `release` build, `ctest
+      --preset release` (4083 checks, 0 failures), CLAP state round-trip, and
+      an off-screen Den capture of the dark product layout editor showing the
+      arc in the theme's muted stroke color. No schema change.
 
 ## Open questions
 

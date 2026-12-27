@@ -71,6 +71,16 @@ struct UiTypeScale
   float textTitle = 26.f;
 };
 
+/** Standard size of a control type when it is added to a product layout. */
+struct UiElementSize
+{
+  float width = 100.f;
+  float height = 100.f;
+};
+
+/** Standard size for a new control of this type. */
+UiElementSize DefaultUiElementSize(UiElementType type);
+
 /** One placed control in the designed product UI. */
 struct UiElement
 {
@@ -78,8 +88,8 @@ struct UiElement
   UiElementType type = UiElementType::Knob;
   float x = 0.f;
   float y = 0.f;
-  float width = 0.f;
-  float height = 0.f;
+  float width = 100.f;
+  float height = 100.f;
   /** Exposed parameter or macro id this element binds to; empty for labels,
    *  panels and action buttons. */
   std::string parameter;
@@ -122,6 +132,11 @@ struct UiTheme
   std::optional<UiTypeScale> sizes;
 };
 
+/** Standard product canvas for a new design: landscape 3:2 so a DAW editor
+ *  window has room for a full set of controls without being oversized. */
+inline constexpr int kDefaultUiWidth = 960;
+inline constexpr int kDefaultUiHeight = 640;
+
 /**
  * The editor half of the product document: the designed UI layout. Declarative
  * on purpose - galahhost and the lab preview both render it through the same
@@ -129,8 +144,8 @@ struct UiTheme
  */
 struct UiSpec
 {
-  int width = 0;
-  int height = 0;
+  int width = kDefaultUiWidth;
+  int height = kDefaultUiHeight;
   UiTheme theme;
   std::vector<UiElement> elements;
 };

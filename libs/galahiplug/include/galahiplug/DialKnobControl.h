@@ -100,8 +100,9 @@ public:
   }
 
 private:
-  // iPlug's IVStyle defaults label and value text to black; the knob draws
-  // them from the Theme instead so they stay legible in both modes.
+  // iPlug's IVStyle defaults label/value text and the kX1 track-arc color to
+  // black; the knob draws them from the Theme instead so they stay legible in
+  // both modes.
   static ::iplug::igraphics::IVStyle ThemedStyle(const Theme& theme,
                                                  const ::iplug::igraphics::IVStyle& base)
   {
@@ -114,6 +115,7 @@ private:
     ::iplug::igraphics::IVStyle themed = base;
     themed.labelText = labelText;
     themed.valueText = valueText;
+    themed = themed.WithColor(::iplug::igraphics::kX1, theme.dimText);
     return themed;
   }
 
