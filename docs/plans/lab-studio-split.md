@@ -8,6 +8,59 @@ tools.
 **Rules:** root `AGENTS.md`; every format is recorded in
 `docs/design/state-versions.md`.
 
+## Handoff - how to pick this up
+
+**Current state (2026-12-27):** decisions and planning docs are committed on
+branch `G13-split` (`bc78177`, pushed to `origin/G13-split`); implementation
+has not started. The pre-split code baseline is `cf189a7` (also the tip of
+`G11-P8`), which still uses product document v7, product descriptor v3, graph
+chunk v5 and product state v1. Work in this repository follows the active
+operating mode (new conversations start in Den unless the user enables Roam).
+
+1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md` (if present),
+   `docs/design/state-versions.md` and `docs/design/processor-contract.md`.
+2. Confirm the branch and working tree (`git branch --show-current`,
+   `git status`). Keep scratch files under `.agent/temp/<branch>/`.
+3. Build and test the baseline before changing code:
+   ```powershell
+   cmake --preset windows-x64
+   cmake --build --preset release
+   ctest --preset release
+   ```
+4. Work through the checklist below in order: **core schema/exposure ->
+   GalahLab pure graph + subgraph node -> GalahStudio -> GalahHost -> examples,
+   docs and verification**. Keep changes reviewable; tick an item only when it
+   is built, tested and (for UI) captured. Record deviations and decisions in
+   this plan and update `docs/design/state-versions.md` whenever a format
+   version changes.
+5. Confirm the items under **Open details** with the user before locking any
+   persisted schema they affect (archive field names, subgraph node schema, UI
+   binding form, state/preset version).
+
+### Where the code lives
+
+- **Core model/formats:** `libs/galah/include/galah/Graph.h`,
+  `Product.h`, `GraphState.h`; `libs/galah/src/Product.cpp`,
+  `GraphState.cpp`, `GraphJson.cpp`, `Logic.cpp`; node registrations in
+  `libs/galah/CMakeLists.txt`.
+- **Editor, document, exposure lookup and UI binding:**
+  `libs/galahiplug/include/galahiplug/GraphDocument.h`,
+  `GraphCanvasControl.h`, `UiSpec.h` and their `.cpp` files;
+  `UiElementFactory.h`.
+- **GalahLab app:** `src/GalahLab/GalahLab.cpp`, `GalahLab.h`,
+  `LabRegistry.cpp`, `copy-example.cmake`.
+- **Host/runtime:** `libs/galahhost/include/galahhost/ProductPlugin.h`,
+  `ProductParameters.h`, `ProductState.h`, `ProductPresets.h`;
+  `libs/galahhost/src/*.cpp`, `StandardRegistry.cpp`,
+  `libs/galahhost/cmake/Galahhost.cmake`.
+- **Tests and example:** `tests/test_product.cpp`,
+  `tests/test_product_runtime.cpp`, `tests/test_logic.cpp`,
+  `tests/test_ui_spec.cpp`, `tests/CMakeLists.txt`;
+  `examples/std-effects/BinChicken/BinChicken.galahlab.json`.
+- **Build targets/presets:** `GalahLab-app`, `BinChicken-app`,
+  `BinChicken-vst3`, `BinChicken-clap`, `ControlGallery-app`, `galah_tests`;
+  presets `windows-x64`, `release`, `debug`, `asan`, `wasm` (see `AGENTS.md`).
+
 ## Goal
 
 Split product authoring so reusable sound graphs and product UI work live in
