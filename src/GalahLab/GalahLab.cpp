@@ -767,7 +767,10 @@ void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
       graph->Process(galah::ProcessContext{chunk, tempo}, newInputPointers, newOutputPointers);
 
       if (graph->RequiresPrepareChanged())
+      {
+        mRequiresPrepareSync.store(true, std::memory_order_release);
         mGraphDirty.store(true, std::memory_order_release);
+      }
     }
     else
     {
@@ -876,8 +879,12 @@ void GalahLab::OnIdle()
   if (mGraphDirty.exchange(false))
   {
 #if IPLUG_DSP
-    // Standalone: the editor and the audio graph share one instance.
-    SyncRequiresPrepareToDocument();
+    // Standalone: the editor and the audio graph share one instance. Only
+    // persist live RequiresPrepare values when the control layer changed
+    // them; direct edits are already in the document.
+    if (mRequiresPrepareSync.exchange(false))
+      SyncRequiresPrepareToDocument();
+
     RebuildGraph(true);
     RefreshCanvas();
 #else
@@ -917,6 +924,7 @@ bool GalahLab::OnMessage(int msgTag, int /*ctrlTag*/, int dataSize, const void* 
                                error))
       return false;
 
+    mRequiresPrepareSync.store(false, std::memory_order_release);
     mDocument.ReplaceGraph(std::move(description));
     RebuildGraph(false);
     return true;
@@ -1005,6 +1013,7 @@ void GalahLab::AddNode(const std::string& typeId)
 void GalahLab::NewDocument()
 {
   ClearHistories();
+  mRequiresPrepareSync.store(false, std::memory_order_release);
   mDocumentPath.clear();
   mSubgraphCache.clear();
   if (mCatalog != nullptr)
@@ -1125,6 +1134,7 @@ void GalahLab::LoadDocument()
       if (mDocument.LoadGraphDocumentJson(json, error))
       {
         ClearHistories();
+        mRequiresPrepareSync.store(false, std::memory_order_release);
         mDocumentPath = file;
         mSubgraphCache.clear();
         if (mCatalog != nullptr)
@@ -1295,6 +1305,7 @@ void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& pa
       if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
       {
         mDocument.SetParameter(nodeId, parameterId, value);
+        mActiveGraph->SetParameter(info.index, value);
         mGraphDirty.store(true);
         return;
       }
@@ -1428,6 +1439,7 @@ void GalahLab::PushUndo(const std::string& key)
 
 void GalahLab::Restore(const DocumentSnapshot& snapshot)
 {
+  mRequiresPrepareSync.store(false, std::memory_order_release);
   mDocument = snapshot.document;
   mDirty = true;
   // The graph may be an older one: recompile and hand it over.

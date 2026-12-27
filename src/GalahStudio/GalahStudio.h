@@ -227,6 +227,9 @@ private:
   DocumentHistory mHistory;
   std::string mStatus;
   std::atomic<bool> mGraphDirty{false};
+  // Set only when the control layer changed a RequiresPrepare value; direct
+  // edits and document swaps already updated the document.
+  std::atomic<bool> mRequiresPrepareSync{false};
   std::atomic<double> mSampleRate{0.0};
   std::atomic<double> mOutputGain{1.0};
   // Crossfade from the previous graph: the pointer stays valid because the

@@ -1284,7 +1284,10 @@ void GalahStudio::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
       graph->Process(galah::ProcessContext{chunk, tempo}, newInputPointers, newOutputPointers);
 
       if (graph->RequiresPrepareChanged())
+      {
+        mRequiresPrepareSync.store(true, std::memory_order_release);
         mGraphDirty.store(true, std::memory_order_release);
+      }
     }
     else
     {
@@ -1393,8 +1396,12 @@ void GalahStudio::OnIdle()
   if (mGraphDirty.exchange(false))
   {
 #if IPLUG_DSP
-    // Standalone: the editor and the audio graph share one instance.
-    SyncRequiresPrepareToDocument();
+    // Standalone: the editor and the audio graph share one instance. Only
+    // persist live RequiresPrepare values when the control layer changed
+    // them; direct edits are already in the document.
+    if (mRequiresPrepareSync.exchange(false))
+      SyncRequiresPrepareToDocument();
+
     RebuildGraph(true);
     UpdatePreviewUiState();
 #else
@@ -1436,6 +1443,7 @@ bool GalahStudio::OnMessage(int msgTag, int /*ctrlTag*/, int dataSize, const voi
                                error))
       return false;
 
+    mRequiresPrepareSync.store(false, std::memory_order_release);
     mDocument.ReplaceGraph(std::move(description));
     RebuildGraph(false);
     return true;
@@ -1530,6 +1538,7 @@ void GalahStudio::ApplyOutputGain()
 void GalahStudio::NewDocument()
 {
   ClearHistories();
+  mRequiresPrepareSync.store(false, std::memory_order_release);
   mDocumentPath.clear();
   mLoadedFonts.clear();
   mBitmaps.clear();
@@ -1626,6 +1635,7 @@ void GalahStudio::LoadDocument()
       if (loaded.LoadArchiveFile(file, error))
       {
         ClearHistories();
+        mRequiresPrepareSync.store(false, std::memory_order_release);
         mProject = std::move(loaded);
         mDocumentPath = file;
         mLoadedFonts.clear();
@@ -1734,6 +1744,7 @@ void GalahStudio::LoadLabDocument()
       if (LoadLabFile(file, error))
       {
         ClearHistories();
+        mRequiresPrepareSync.store(false, std::memory_order_release);
         mDocumentPath = file;
         mLoadedFonts.clear();
         mBitmaps.clear();
@@ -2979,6 +2990,7 @@ void GalahStudio::Restore(const DocumentSnapshot& snapshot)
   if (mThemeModal != nullptr && mModalStack.IsOpen(mThemeModal))
     mReopenThemeModal = true;
 
+  mRequiresPrepareSync.store(false, std::memory_order_release);
   mDocument = snapshot.document;
   mSelectedUiElement = snapshot.selectedUiElement;
   mDirty = true;
