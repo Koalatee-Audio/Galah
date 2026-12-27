@@ -48,9 +48,8 @@ public:
 
   void Draw(::iplug::igraphics::IGraphics& g) override
   {
-    // No backdrop: the point of editing here is watching the preview change.
-    g.FillRoundRect(mTheme.panel, mPanelBounds, 8.f);
-    g.DrawRoundRect(mTheme.panelBorder, mPanelBounds, 8.f, nullptr, 1.f);
+    // Same modal chrome as the other dialogs: dimmed backdrop and panel ring.
+    DrawChrome(g);
     g.DrawText(::iplug::igraphics::IText(mTheme.textLarge, ::iplug::igraphics::EAlign::Center,
                                         mTheme.text)
                  .WithFont(mTheme.fontDisplay),

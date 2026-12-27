@@ -1065,9 +1065,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
 
     const auto attachTheme = [&]()
     {
-      // Placed left of center so the product preview stays visible while the
-      // colors change.
-      const IRECT panelBounds(bounds.MW() - 460.f, bounds.MH() - 200.f, bounds.MW() + 100.f,
+      const IRECT panelBounds(bounds.MW() - 280.f, bounds.MH() - 200.f, bounds.MW() + 280.f,
                               bounds.MH() + 200.f);
       std::vector<std::string> families;
 

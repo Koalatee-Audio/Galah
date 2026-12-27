@@ -272,6 +272,11 @@ current file; only the current file is editable.
   and designer, a synthetic backdrop click closing the modal, and a synthetic
   drag moving the sample element by (100, 50) px. `galah_tests` remains
   4234 checks / 0 failures.
+- **2026-12-27 (theme modal chrome):** `ThemeModal` now draws the standard
+  `ModalPopupControl::DrawChrome` backdrop/panel instead of its old custom
+  no-backdrop draw, and GalahStudio centers its 560x400 panel instead of
+  anchoring it left of center. Verified with a release build and an off-screen
+  capture of the centered, dimmed Theme modal.
 
 ## Risks
 
