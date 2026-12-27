@@ -1,9 +1,10 @@
 # STD effects
 
 The Standard Line (STD): the pedal set that ships with Dropbear Loader's
-effect chains and is designed in this repository with GalahLab. Each pedal is
-a Galah graph document built from small processors; `galahhost` turns one into
-an app.
+effect chains and is designed in this repository with GalahLab and
+GalahStudio. Each pedal is a pure Galah graph built from small processors; its
+product UI and metadata live in a GalahStudio archive, which `galahhost`
+embeds and runs.
 
 ## Conventions
 
@@ -16,8 +17,10 @@ an app.
 - **One folder per pedal,** named after the pedal. The effect type is product
   metadata, not part of the path, so a pedal can change category without a
   move.
-- **Documents:** `<Pedal>.galahlab.json` is the pedal graph;
+- **Lab files:** `<Pedal>.galahlab.json` is the pedal graph (with inline
+  `exposed_value`/`exposed_output` nodes and any subgraph references);
   `<Pedal>.audition.galahlab.json` is the lab test rig (the pedal into a clean
   amp and cab). The product graph stays the pedal alone.
-- **Product document:** the exposed parameters and UI spec are added with
-  `galahhost`; authored graphs stay loadable in the lab.
+- **Studio archive:** `<Pedal>.galahstudio.zip` carries the product metadata,
+  UI spec/theme, main lab file, referenced labs and resources, and is what
+  `galah_add_product()` embeds in the product build.

@@ -1326,7 +1326,7 @@ private:
 
 GalahStudio::GalahStudio(const InstanceInfo& info)
 : iplug::Plugin(info, MakeConfig(kNumParams, kNumPresets))
-, mTheme(galah::iplug::DefaultDarkTheme())
+, mTheme(galah::iplug::DefaultLightTheme())
 {
   GetParam(kOutputGain)->InitDouble("Output", 0.0, -60.0, 12.0, 0.1, "dB");
 

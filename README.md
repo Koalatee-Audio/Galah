@@ -1,20 +1,64 @@
 # Galah
 
-Galah is the shared audio platform for Koalatee Audio: a modular graph of
-sound transformations plus a reusable iPlug2 UI toolkit.
+<p align="center">
+  <img src="assets/galah-logo-dark-1024.png" alt="Galah logo" width="140">
+</p>
 
-| Library | Purpose |
+Galah is Koalatee Audio's shared audio platform: a headless modular graph of
+sound transformations, an iPlug2 UI toolkit, and tools for designing reusable
+graphs and building products on top of them.
+
+Product authoring is split across three parts:
+
+1. **GalahLab** designs reusable graphs and components, saved as
+   `.galahlab.json` lab files.
+2. **GalahStudio** builds the product UI, metadata and theme on top of a lab
+   file (collecting referenced lab files and resources), saved as a
+   `.galahstudio.zip` project archive.
+3. **GalahHost** embeds and hosts that archive to produce a finished app or
+   plugin (standalone, VST3 or CLAP).
+
+Exposed parameters live in the graph as explicit `exposed_value` and
+`exposed_output` nodes configured inline in GalahLab. Exposed nodes inside a
+referenced subgraph stay internal to that subgraph; a product that needs to
+expose one adds its own top-level node in the main graph. Old pre-split
+product documents and descriptors are not supported.
+
+## Screenshots
+
+### GalahLab
+
+![GalahLab graph editor editing the BinChicken lab graph](docs/images/galahlab.png)
+
+### GalahStudio
+
+![GalahStudio product UI designer previewing the BinChicken product](docs/images/galahstudio.png)
+
+## Repository layout
+
+| Path | Purpose |
 |---|---|
-| `libs/galah` | Headless transformation graph: processors, ports, wires, mixers, latency compensation, graph state, product descriptor |
-| `libs/galahiplug` | Reusable iPlug2 controls, the product document's UI spec and the shared element-to-control factory |
-| `libs/galahhost` | Generic product wrapper: host parameters, runtime graph, state, `ProductPlugin` base, `galah_add_product()` |
-| `src/GalahLab` | The graph and product designer tool (standalone + Wasm) |
-| `examples/std-effects/BinChicken` | The first product built from a document (APP, VST3, CLAP) |
+| `libs/galah` | Headless platform core: processors, ports, wires, mixers, latency compensation, control wires, graph compilation and versioned graph state |
+| `libs/galahnam` | Neural Amp Modeler and impulse response processor integration |
+| `libs/galahiplug` | Reusable iPlug2 controls, the pure graph document, the studio project archive, UI spec and the single element-to-control factory |
+| `libs/galahhost` | Generic product wrapper: host parameter registration, runtime graph, product state/presets, `ProductPlugin` and `galah_add_product()` |
+| `src/GalahLab` | Pure graph editor (standalone + Wasm), including reusable subgraph/component nodes and explode |
+| `src/GalahStudio` | Product UI designer (standalone + Wasm): metadata, UI elements/theme, live preview and studio archive save/load |
+| `examples/ControlGallery` | Visual reference gallery for the `galahiplug` control kit |
+| `examples/std-effects/BinChicken` | First Standard Line product: a pure lab graph plus a studio archive built as APP, VST3 and CLAP |
+| `tests` | Headless unit tests for the libraries, graph formats, studio projects and host runtime |
+| `docs/plans` | Platform and tool-split plans |
+| `docs/design` | State formats (`state-versions.md`) and processor contract (`processor-contract.md`) |
+| `installer` + `scripts` | Inno Setup script, capture/validation helpers and installer build script |
 
-The architecture and migration plan live in
-[`docs/plans/galah-platform.md`](docs/plans/galah-platform.md).
+## Build and test
 
-## Build
+Prerequisites on Windows x64:
+
+- CMake 3.21+
+- Visual Studio 2022 or 2026 with the C++20 toolchain
+- Git submodules (`external/iPlug2`, `external/NeuralAmpModelerCore`):
+  `git submodule update --init --recursive`
 
 ```powershell
 cmake --preset windows-x64
@@ -22,9 +66,66 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-Requirements: CMake 3.21+ and a C++20 compiler (MSVC 2022/2026 on Windows).
+`build/out/` receives the standalone tools and product builds, including
+`GalahLab.exe`, `GalahStudio.exe`, `ControlGallery.exe` and `BinChicken.exe`
+(plus VST3/CLAP plugin bundles). Build one target at a time when iterating,
+for example:
+
+```powershell
+cmake --build --preset release --target GalahLab-app
+cmake --build --preset release --target GalahStudio-app
+```
+
+For local development, `run-galahlab.bat`, `run-galahstudio.bat` and
+`run-control-gallery.bat` build and launch the corresponding standalone tool.
+
+Only Windows has been built and run so far. Tests can also be run with the
+`asan` or `debug` presets; the `wasm` preset builds the web/Wasm modules.
+
+## Formats and product builds
+
+- **GalahLab document** (`.galahlab.json`, v9): pure graph, node positions,
+  inline exposed-node config and relative subgraph references. No UI spec,
+  theme, product metadata or resources.
+- **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v2):
+  `project.galahstudio.json` (metadata including semantic `product.version`,
+  UI spec/theme and element bindings), `main.galahlab.json`, `labs/` for
+  referenced lab files and `resources/` for fonts/images.
+- **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2.
+- **`galah_add_product()`** embeds the studio archive in the product binary
+  and derives iPlug's `PLUG_VERSION_HEX` / `PLUG_VERSION_STR` from the
+  archive's `product.version`. Products link `Galah::galahhost` and derive
+  from `galah::host::ProductPlugin`.
+
+The full format registry and migration/rejection rules are in
+[`docs/design/state-versions.md`](docs/design/state-versions.md); the
+processor/node contract is in
+[`docs/design/processor-contract.md`](docs/design/processor-contract.md). The
+platform history lives in
+[`docs/plans/galah-platform.md`](docs/plans/galah-platform.md) and the tool
+split in [`docs/plans/lab-studio-split.md`](docs/plans/lab-studio-split.md).
+
+## Installer (Windows)
+
+GalahLab and GalahStudio can be packaged into one Windows installer with Inno
+Setup:
+
+```powershell
+./scripts/build-installer.ps1
+```
+
+The script builds both apps, finds `ISCC.exe` (Inno Setup 7 or 6), and writes
+`build/installer/Galah-Setup-<version>.exe`. The installer is per-user (no
+admin prompt), offers GalahLab and GalahStudio as selectable components (both
+selected by default), creates Start Menu entries and optional desktop
+shortcuts, and includes the license and third-party notices. The version comes
+from the root `CMakeLists.txt`; use `-Version` to override it or `-SkipBuild`
+to reuse existing `build/out/` executables. The Inno script is
+`installer/Galah.iss`.
 
 ## License
 
-Not decided yet. Every dependency and contribution must stay compatible with
-an eventual MIT release; see `AGENTS.md`.
+Galah is released under the MIT License; see [`LICENSE`](LICENSE). Bundled
+third-party software and assets remain under their own licenses, listed in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) with full texts in
+`LICENSES/`.

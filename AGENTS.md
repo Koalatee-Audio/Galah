@@ -19,10 +19,10 @@ rules, stop and ask instead of guessing.
 
 ## Project invariants
 
-- **Stay MIT-compatible.** The license is not decided yet, but no code, asset,
-  dependency or other resource may prevent releasing this project under the
-  MIT license. Prefer MIT/BSD/Apache/zlib/OFL/public-domain inputs and flag any
-  conflict before adding it.
+- **Stay MIT-compatible.** Galah is released under the MIT License (see
+  `LICENSE`). No code, asset, dependency or other resource may prevent
+  distributing the project under MIT. Prefer MIT/BSD/Apache/zlib/OFL/public-
+  domain inputs and flag any conflict before adding it.
 - **Leave changes uncommitted** unless the user explicitly asks for a commit.
 - **Keep the audio thread real-time-safe:** no allocation, locks, file I/O,
   logging or blocking calls while processing audio.
@@ -297,6 +297,11 @@ are implemented. See `docs/plans/lab-studio-split.md` and
 - iPlug2 gotcha: Windows headers define `small` (and `near`/`far`) as macros,
   so never use those identifiers as struct field or variable names in headers
   compiled with iPlug2 on Windows.
+- Installer: `installer/Galah.iss` (Inno Setup, per-user) packages both
+  `GalahLab.exe` and `GalahStudio.exe` as selectable components plus the
+  notices/licenses. `scripts/build-installer.ps1` builds the app targets and
+  writes `build/installer/Galah-Setup-<version>.exe` using ISCC from Inno Setup
+  7/6; the version defaults to the root `CMakeLists.txt` project version.
 - Commit messages are one imperative sentence about the change ("Add ...",
   "Record ...", "Fix ..."), with no type prefixes.
 - G11's details live in `docs/plans/product-from-graph.md`; the platform plan

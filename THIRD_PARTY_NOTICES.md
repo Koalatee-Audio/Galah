@@ -1,8 +1,9 @@
 # Third-party notices
 
-This project builds on the third-party software listed below. The full license
-texts for bundled assets are in the `LICENSES` directory; the libraries under
-`external/` carry their own license files in their source trees.
+Galah itself is licensed under the MIT License (see `LICENSE`). This project
+builds on the third-party software listed below. The full license texts for
+bundled assets are in the `LICENSES` directory; the libraries under `external/`
+carry their own license files in their source trees.
 
 ## iPlug 2
 

@@ -9,8 +9,8 @@ iplug_add_plugin(GalahStudio
   RESOURCES
     resources/fonts/Roboto-Regular.ttf
     resources/fonts/remixicon.ttf
-    resources/img/galah-badge.png
-    resources/img/galah-badge@2x.png
+    resources/img/galah-badge-pink.png
+    resources/img/galah-badge-pink@2x.png
   LINK
     Galah::galah
     Galah::galahiplug
