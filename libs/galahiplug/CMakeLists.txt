@@ -18,6 +18,7 @@ target_sources(galahiplug INTERFACE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/GraphCanvasControl.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/GraphDocument.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ParameterField.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/StudioProject.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/UiElementFactory.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/UiLayoutControl.cpp

@@ -359,6 +359,14 @@ std::uint64_t GraphDocument::AddNode(std::string typeId, Position position)
   NodeDesc node;
   node.id = id;
   node.typeId = std::move(typeId);
+
+  if (galah::IsExposedNodeType(node.typeId))
+  {
+    node.exposure.id = (node.typeId == "exposed_value" ? "value_" : "output_") +
+                       std::to_string(id);
+    node.exposure.name = node.typeId == "exposed_value" ? "Value" : "Output";
+  }
+
   mDescription.nodes.push_back(std::move(node));
   mPositions[id] = position;
   ++mRevision;
@@ -592,6 +600,15 @@ GraphDocument::ParameterExposure GraphDocument::ExposureOf(int nodeIndex,
     return result;
 
   const std::string path = "n" + std::to_string(nodeIndex) + "/" + parameterId;
+  const NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(nodeIndex)];
+
+  if (galah::IsExposedNodeType(node.typeId) && parameterId == "value")
+  {
+    result.kind = ParameterExposure::Kind::Direct;
+    result.exposedId = node.exposure.id;
+    result.sourcePath = path;
+    return result;
+  }
 
   for (const galah::ExposedParameter& parameter : mProduct.parameters)
   {
@@ -611,6 +628,20 @@ GraphDocument::ParameterExposure GraphDocument::ExposureOf(int nodeIndex,
 
     result.sourcePath = "n" + std::to_string(wire.fromNode) + "/" + wire.fromParameter;
     result.kind = ParameterExposure::Kind::FromLogic;
+
+    if (wire.fromNode >= 0 &&
+        wire.fromNode < static_cast<int>(mDescription.nodes.size()))
+    {
+      const NodeDesc& source =
+        mDescription.nodes[static_cast<std::size_t>(wire.fromNode)];
+
+      if (source.typeId == "exposed_value" && wire.fromParameter == "value")
+      {
+        result.kind = ParameterExposure::Kind::FromExposedSource;
+        result.exposedId = source.exposure.id;
+        return result;
+      }
+    }
 
     for (const galah::ExposedParameter& parameter : mProduct.parameters)
     {
@@ -710,6 +741,35 @@ int GraphDocument::IndexOf(std::uint64_t id) const
   return -1;
 }
 
+const galah::NodeDesc* GraphDocument::Node(std::uint64_t id) const
+{
+  const int index = IndexOf(id);
+  return index >= 0 ? &mDescription.nodes[static_cast<std::size_t>(index)] : nullptr;
+}
+
+bool GraphDocument::SetNodeExposure(std::uint64_t id,
+                                    const galah::ExposureConfig& exposure)
+{
+  const int index = IndexOf(id);
+
+  if (index < 0)
+    return false;
+
+  NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(index)];
+
+  if (!galah::IsExposedNodeType(node.typeId))
+    return false;
+
+  node.exposure = exposure;
+  ++mRevision;
+  return true;
+}
+
+std::vector<galah::ExposedParameter> GraphDocument::ExposedParameters() const
+{
+  return galah::DeriveExposedParameters(mDescription);
+}
+
 GraphDocument::Position GraphDocument::NodePosition(std::uint64_t id) const
 {
   const auto it = mPositions.find(id);
@@ -755,6 +815,130 @@ std::string GraphDocument::SaveDocumentJson() const
 
   root["ui"] = nlohmann::json::parse(SaveUiJson(mUi));
   return root.dump(2);
+}
+
+std::string GraphDocument::SaveGraphDocumentJson() const
+{
+  constexpr int kGraphDocumentVersion = 8;
+
+  nlohmann::json root;
+  root["version"] = kGraphDocumentVersion;
+  root["nextId"] = mNextId;
+  root["graph"] = nlohmann::json::parse(galah::SaveGraphJson(mDescription));
+
+  nlohmann::json positions = nlohmann::json::object();
+
+  for (const auto& [id, position] : mPositions)
+    positions[std::to_string(id)] = nlohmann::json{{"x", position.x}, {"y", position.y}};
+
+  root["positions"] = std::move(positions);
+  return root.dump(2);
+}
+
+bool GraphDocument::LoadGraphDocumentJson(const std::string& json, std::string& error)
+{
+  error.clear();
+  const nlohmann::json root = nlohmann::json::parse(json, nullptr, false);
+
+  if (root.is_discarded() || !root.is_object())
+  {
+    error = "not a GalahLab graph document";
+    return false;
+  }
+
+  const auto versionIt = root.find("version");
+
+  if (versionIt == root.end() || !versionIt->is_number_integer())
+  {
+    error = "missing integer document version";
+    return false;
+  }
+
+  const int version = versionIt->get<int>();
+
+  if (version != 8)
+  {
+    error = "unsupported document version " + std::to_string(version) +
+            " (GalahLab graph documents are v8; pre-split product documents are rejected)";
+    return false;
+  }
+
+  const auto graphIt = root.find("graph");
+
+  if (graphIt == root.end())
+  {
+    error = "missing graph";
+    return false;
+  }
+
+  GraphDesc description;
+  galah::GraphStateError stateError;
+
+  if (!galah::LoadGraphJson(graphIt->dump(), description, stateError))
+  {
+    error = stateError.message;
+    return false;
+  }
+
+  std::map<std::uint64_t, Position> positions;
+  positions[kGraphInputId] = {24.f, 150.f};
+  positions[kGraphOutputId] = {520.f, 150.f};
+
+  const auto positionsIt = root.find("positions");
+
+  if (positionsIt != root.end())
+  {
+    if (!positionsIt->is_object())
+    {
+      error = "positions must be an object";
+      return false;
+    }
+
+    for (const auto& [key, value] : positionsIt->items())
+    {
+      if (!value.is_object() || !value.contains("x") || !value.contains("y") ||
+          !value["x"].is_number() || !value["y"].is_number())
+      {
+        error = "position " + key + " must be {x, y}";
+        return false;
+      }
+
+      positions[std::strtoull(key.c_str(), nullptr, 10)] = {value["x"].get<float>(),
+                                                           value["y"].get<float>()};
+    }
+  }
+
+  std::uint64_t nextId = 3;
+  const auto nextIt = root.find("nextId");
+
+  if (nextIt != root.end())
+  {
+    if (!nextIt->is_number_unsigned())
+    {
+      error = "nextId must be an unsigned integer";
+      return false;
+    }
+
+    nextId = nextIt->get<std::uint64_t>();
+  }
+
+  for (const NodeDesc& node : description.nodes)
+    nextId = std::max(nextId, node.id + 1);
+
+  nextId = std::max(nextId, std::uint64_t{3});
+
+  mDescription = std::move(description);
+  mInputLayout = mDescription.inputs.empty()
+                    ? galah::ChannelLayout::Mono
+                    : mDescription.inputs.front().layout;
+  mPositions = std::move(positions);
+  mNextId = nextId;
+  mProduct = {};
+  mProduct.graph = mDescription;
+  mUi = {};
+  mSelected = 0;
+  ++mRevision;
+  return true;
 }
 
 bool GraphDocument::LoadDocumentJson(const std::string& json, std::string& error)

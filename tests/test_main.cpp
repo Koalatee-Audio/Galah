@@ -28,6 +28,7 @@ void RunProductPresetsChecks();
 void RunProductRuntimeChecks();
 void RunProductSettingsChecks();
 void RunProductStateChecks();
+void RunStudioProjectChecks();
 void RunUiSpecChecks();
 #endif
 
@@ -71,6 +72,7 @@ int main()
   RunProductRuntimeChecks();
   RunProductSettingsChecks();
   RunProductStateChecks();
+  RunStudioProjectChecks();
   RunUiSpecChecks();
 #endif
 

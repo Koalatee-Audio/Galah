@@ -83,6 +83,16 @@ public:
   /** Position of the node in GraphDesc::nodes, or -1. */
   int IndexOf(std::uint64_t id) const;
 
+  /** Read-only node lookup by stable id, or null. */
+  const galah::NodeDesc* Node(std::uint64_t id) const;
+
+  /** Replaces an exposed node's inline exposure configuration. Bumps
+   *  Revision() so editor fields rebuild; the DSP topology does not change. */
+  bool SetNodeExposure(std::uint64_t id, const galah::ExposureConfig& exposure);
+
+  /** Exposed parameters derived from the graph's exposed nodes, node order. */
+  std::vector<galah::ExposedParameter> ExposedParameters() const;
+
   const GraphDesc& Description() const { return mDescription; }
   int Revision() const { return mRevision; }
 
@@ -134,6 +144,14 @@ public:
 
   /** Replaces the document; keeps it on failure and reports why. */
   bool LoadDocumentJson(const std::string& json, std::string& error);
+
+  /** Serializes the pure reusable GalahLab graph document (v8): graph,
+   *  positions and next id only, with no UI/product metadata. */
+  std::string SaveGraphDocumentJson() const;
+
+  /** Replaces the document from a pure `.galahlab.json` (v8); v7 and older
+   *  product documents are rejected. Keeps the current document on failure. */
+  bool LoadGraphDocumentJson(const std::string& json, std::string& error);
 
   /** Replaces the graph description (used when the DSP module receives one
    *  from the UI); existing positions for surviving ids are kept. */

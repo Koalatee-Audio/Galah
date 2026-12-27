@@ -208,6 +208,15 @@ current file; only the current file is editable.
   `galah_core`/`galah_tests` release build and `galah_tests` (4149 checks,
   0 failures). The pre-split document/host/UI code still uses the old
   product-level list until the next implementation step.
+- **2026-12-27 (headless project/archive codec):** `GraphDocument` gained pure
+  `.galahlab.json` v8 save/load (graph, positions and next id only; v7 and
+  older rejected) and inline exposure editing/lookup by exposed node type.
+  `galahiplug::StudioProject` now owns the product layer (metadata, UI spec,
+  dependency labs and resources) and saves/loads deterministic store-only
+  `.galahstudio.zip` archives with project v1, `main.galahlab.json`, `labs/`
+  and `resources/`; paths are validated and corrupt/unsafe archives are
+  rejected without replacing the target. Verified with `galah_tests`
+  (4193 checks, 0 failures, including the new `test_studio_project.cpp`).
 
 ## Risks
 

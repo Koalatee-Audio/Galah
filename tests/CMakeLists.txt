@@ -55,6 +55,7 @@ target_compile_features(galah_tests PRIVATE cxx_std_20)
 if(TARGET galahhost)
   target_sources(galah_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/GraphDocument.cpp
+    ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/StudioProject.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/UiSpec.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductPresets.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductRuntime.cpp
@@ -66,7 +67,8 @@ if(TARGET galahhost)
     ${CMAKE_SOURCE_DIR}/libs/galahhost/include
     ${CMAKE_SOURCE_DIR}/external/json)
   target_compile_definitions(galah_tests PRIVATE GALAH_TESTS_HAVE_GALAHHOST=1)
-  target_sources(galah_tests PRIVATE test_product_settings.cpp test_ui_spec.cpp)
+  target_sources(galah_tests PRIVATE test_product_settings.cpp test_studio_project.cpp
+    test_ui_spec.cpp)
 endif()
 target_compile_definitions(galah_tests PRIVATE
   GALAH_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")
