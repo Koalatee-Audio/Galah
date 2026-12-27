@@ -336,6 +336,93 @@ void RunProductRuntimeChecks()
     runtime.Collect();
   }
 
+  // A packaged subgraph node loads its referenced lab from Labs() and compiles
+  // as a nested RuntimeGraph composite with nested parameter paths.
+  {
+    galah::iplug::GraphDocument innerGraph;
+    const std::uint64_t innerGain = innerGraph.AddNode("gain", {0.f, 0.f});
+    innerGraph.SetParameter(innerGain, "gain", 0.5);
+    innerGraph.SetGraphInput(innerGain, 0);
+    innerGraph.SetGraphOutput(innerGain, 0);
+    const std::string innerJson = innerGraph.SaveGraphDocumentJson();
+
+    StudioProject project;
+    const std::uint64_t sub =
+      project.Graph().AddNode("subgraph", {0.f, 0.f});
+    CHECK(project.Graph().SetNodeSubgraph(sub, "components/gain.galahlab.json"));
+    project.Graph().SetGraphInput(sub, 0);
+    project.Graph().SetGraphOutput(sub, 0);
+    project.Labs()["components/gain.galahlab.json"] =
+      std::vector<unsigned char>(innerJson.begin(), innerJson.end());
+    project.Product().name = "Subgraph Product";
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+    {
+      const int innerParam =
+        ParameterIndexAtPath(*runtime.Graph(), "n0/n0/gain");
+      CHECK(innerParam >= 0);
+
+      auto process = [&runtime](double input)
+      {
+        double output = 0.0;
+        double* inChannels[1] = {&input};
+        double* outChannels[1] = {&output};
+        galah::AudioBlock inBlock{inChannels, 1, 1};
+        galah::AudioBlock outBlock{outChannels, 1, 1};
+        galah::AudioBlock* inPointers[1] = {&inBlock};
+        galah::AudioBlock* outPointers[1] = {&outBlock};
+        runtime.Graph()->Process(galah::ProcessContext{1}, inPointers, outPointers);
+        return output;
+      };
+
+      CHECK_NEAR(process(2.0), 1.0, 1e-12);
+
+      if (innerParam >= 0)
+      {
+        runtime.Graph()->SetParameter(innerParam, 0.25);
+
+        // The gain node smooths parameter jumps over 10 ms; render enough
+        // samples for the new value to settle.
+        std::vector<double> input(1024, 2.0);
+        std::vector<double> output(1024, 0.0);
+        double* inChannels[1] = {input.data()};
+        double* outChannels[1] = {output.data()};
+        galah::AudioBlock inBlock{inChannels, 1, static_cast<int>(input.size())};
+        galah::AudioBlock outBlock{outChannels, 1, static_cast<int>(output.size())};
+        galah::AudioBlock* inPointers[1] = {&inBlock};
+        galah::AudioBlock* outPointers[1] = {&outBlock};
+        runtime.Graph()->Process(galah::ProcessContext{static_cast<int>(input.size())},
+                                 inPointers, outPointers);
+        CHECK_NEAR(output.back(), 0.5, 1e-3);
+      }
+    }
+
+    runtime.Collect();
+  }
+
+  // A missing packaged subgraph is reported clearly before compile fails.
+  {
+    StudioProject project;
+    const std::uint64_t sub = project.Graph().AddNode("subgraph", {0.f, 0.f});
+    CHECK(project.Graph().SetNodeSubgraph(sub, "components/missing.galahlab.json"));
+    project.Graph().SetGraphInput(sub, 0);
+    project.Graph().SetGraphOutput(sub, 0);
+    project.Product().name = "Missing Subgraph Product";
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(!runtime.Prepare(registry, setup, error));
+    CHECK(error.find("subgraph") != std::string::npos);
+    CHECK(error.find("missing.galahlab.json") != std::string::npos);
+  }
+
   // An exposed value drives a target parameter through the control pass.
   {
     StudioProject project;

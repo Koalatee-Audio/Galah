@@ -1,4 +1,4 @@
-#include "galahhost/ProductPresets.h"
+﻿#include "galahhost/ProductPresets.h"
 
 #include <filesystem>
 #include <fstream>
@@ -86,11 +86,11 @@ void RunProductPresetsChecks()
     const std::string newer = [&json]()
     {
       std::string copy = json;
-      const std::size_t version = copy.find("\"version\": 1");
+      const std::size_t version = copy.find("\"version\": 2");
       CHECK(version != std::string::npos);
 
       if (version != std::string::npos)
-        copy.replace(version, std::string("\"version\": 1").size(), "\"version\": 99");
+        copy.replace(version, std::string("\"version\": 2").size(), "\"version\": 99");
 
       return copy;
     }();
@@ -105,11 +105,11 @@ void RunProductPresetsChecks()
     CHECK(!LoadPresetJson("not json", name, loaded, error));
     CHECK(!error.empty());
 
-    CHECK(!LoadPresetJson("{\"version\": 1, \"name\": \"\", \"graph\": {}, \"parameters\": []}",
+    CHECK(!LoadPresetJson("{\"version\": 2, \"name\": \"\", \"graph\": {}, \"parameters\": []}",
                            name, loaded, error));
     CHECK(!error.empty());
 
-    CHECK(!LoadPresetJson("{\"version\": 1, \"name\": \"x\", \"graph\": {}, \"parameters\": "
+    CHECK(!LoadPresetJson("{\"version\": 2, \"name\": \"x\", \"graph\": {}, \"parameters\": "
                            "[\"bad\"]}",
                            name, loaded, error));
     CHECK(!error.empty());
@@ -201,3 +201,4 @@ void RunProductPresetsChecks()
     std::filesystem::remove_all(directory, cleanupError);
   }
 }
+

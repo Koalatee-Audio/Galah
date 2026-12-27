@@ -159,14 +159,15 @@ bool LoadProductState(const std::vector<unsigned char>& blob, ProductState& stat
     return false;
   }
 
-  // Migration hook: version 1 is current. An older version would be upgraded
-  // here, in order, before its fields are read - never reinterpreted.
+  // Version 2 is the current split format; older pre-split blobs (v1) are
+  // rejected, not reinterpreted.
   switch (version)
   {
-    case 1: break;
+    case 2: break;
     default:
       error = MakeError(ProductStateErrorCode::UnknownVersion,
-                        "state version " + std::to_string(version) + " is not supported");
+                        "state version " + std::to_string(version) +
+                          " is not supported (pre-split state is rejected)");
       return false;
   }
 

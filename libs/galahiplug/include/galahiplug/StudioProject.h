@@ -20,7 +20,7 @@ namespace galah::iplug
  *
  * Archive v1 layout:
  * - `project.galahstudio.json` - version, product metadata, UI spec/theme
- * - `main.galahlab.json`       - the main pure graph document (v8)
+ * - `main.galahlab.json`       - the main pure graph document (v9)
  * - `labs/<path>`              - dependency lab files
  * - `resources/<path>`         - UI fonts/images and other assets
  */

@@ -24,6 +24,7 @@ add_library(galah_core STATIC
   src/Reverb.cpp
   src/RuntimeGraph.cpp
   src/SvfProcessor.cpp
+  src/Subgraph.cpp
   src/Switch.cpp
   src/Version.cpp
   src/Waveshaper.cpp)

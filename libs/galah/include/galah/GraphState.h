@@ -8,9 +8,10 @@
 namespace galah
 {
 /** Version of the graph state chunk written by SaveGraphState(). */
-// Version 6 adds the typed inline exposure configuration on exposed nodes.
-// The pre-split versions (v5 and older) are rejected with the split formats.
-inline constexpr int kGraphStateVersion = 6;
+// Version 7 adds NodeDesc::subgraphPath for reusable subgraph/component nodes.
+// Version 6 added the typed inline exposure config; pre-split versions are
+// rejected with the split formats.
+inline constexpr int kGraphStateVersion = 7;
 
 /**
  * Serializes a graph description into the versioned binary graph chunk. Node

@@ -75,7 +75,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `SelectNode` | `select` | no audio ports | `select` (stepped A/B), `a`, `b`, `out` (`Output`) | chooses A or B |
 | `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor |
 
-**Planned 2026-12-27 split (not implemented yet).** `value` remains an internal
+**2026-12-27 split (core implemented; legacy cleanup pending).** `value` remains an internal
 value source. `exposed_value` and `exposed_output` become explicit
 zero-audio-port node types carrying typed exposure configuration on `NodeDesc`
 (configured inline on the node; deleting the node removes the exposure).

@@ -275,6 +275,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
 
   mCatalog = std::make_unique<galah::iplug::NodeCatalog>(galah::lab::MakeLabRegistry(),
                                                         galah::lab::LabTypes());
+  mCatalog->SetSubgraphPortsResolver(
+    [this](const galah::NodeDesc& node) { return SubgraphPorts(node); });
 
   // Start with a playable in -> gain -> out chain.
   const std::uint64_t initial = mDocument.AddNode("gain", {180.f, 120.f});
@@ -560,6 +562,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
       mDirty = true;
       RefreshStatus();
     };
+    canvasControl->OnExplodeSubgraph = [this](std::uint64_t nodeId)
+    { ExplodeSubgraphNode(nodeId); };
     canvasControl->OnParameterChanged =
       [this](std::uint64_t nodeId, const std::string& parameterId, double value)
     {
@@ -1000,6 +1004,9 @@ void GalahLab::NewDocument()
 {
   ClearHistories();
   mDocumentPath.clear();
+  mSubgraphCache.clear();
+  if (mCatalog != nullptr)
+    mCatalog->ClearPortCache();
   mDocument = galah::iplug::GraphDocument{};
 
   const std::uint64_t node = mDocument.AddNode("gain", {180.f, 120.f});
@@ -1117,6 +1124,9 @@ void GalahLab::LoadDocument()
       {
         ClearHistories();
         mDocumentPath = file;
+        mSubgraphCache.clear();
+        if (mCatalog != nullptr)
+          mCatalog->ClearPortCache();
         mGraphDirty = true;
         mLayoutDirty = true;
         mDirty = false;
@@ -1155,7 +1165,36 @@ void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& state
 
       PushUndo();
 
-      if (mDocument.SetState(nodeId, stateKey, file.string()))
+      if (stateKey == "subgraph")
+      {
+        std::error_code relativeError;
+        const std::filesystem::path root =
+          mDocumentPath.empty() ? std::filesystem::current_path(relativeError)
+                                : mDocumentPath.parent_path();
+        const std::filesystem::path relative =
+          std::filesystem::relative(file, root, relativeError);
+        const std::string relativeText = relative.generic_string();
+
+        if (relativeError || relative.empty() || relativeText.rfind("..", 0) == 0)
+        {
+          mStatus = "subgraph must be inside the document folder";
+          RefreshStatus();
+          return;
+        }
+
+        if (mDocument.SetNodeSubgraph(nodeId, relativeText))
+        {
+          mSubgraphCache.clear();
+          if (mCatalog != nullptr)
+            mCatalog->ClearPortCache();
+          mGraphDirty = true;
+          mDirty = true;
+          mStatus = "subgraph: " + relativeText;
+          RefreshCanvas();
+          RefreshStatus();
+        }
+      }
+      else if (mDocument.SetState(nodeId, stateKey, file.string()))
       {
         mGraphDirty = true;
         mDirty = true;
@@ -1170,7 +1209,23 @@ void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& state
 void GalahLab::RebuildGraph(bool fade)
 {
 #if IPLUG_DSP
-  galah::CompileResult compiled = galah::Compile(mDocument.Description(), galah::lab::MakeLabRegistry());
+  galah::ProcessorRegistry registry = galah::lab::MakeLabRegistry();
+  galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader();
+  std::vector<std::string> subgraphErrors;
+
+  if (!galah::ValidateSubgraphs(mDocument.Description(), subgraphLoader, subgraphErrors))
+  {
+    mStatus = "subgraph: " + subgraphErrors.front();
+
+    if (subgraphErrors.size() > 1)
+      mStatus += " (+" + std::to_string(subgraphErrors.size() - 1) + ")";
+
+    RefreshStatus();
+    return;
+  }
+
+  galah::RegisterSubgraph(registry, std::move(subgraphLoader));
+  galah::CompileResult compiled = galah::Compile(mDocument.Description(), registry);
 
   if (!compiled.graph)
   {
@@ -1425,5 +1480,111 @@ void GalahLab::ShowNodeInfo(const std::string& typeId)
   mInfo->Show(typeId.c_str(), galah::iplug::NodeTypeInfoText(*info));
   mModalStack.Open(mInfo);
 #endif
+}
+
+const galah::GraphDesc* GalahLab::ResolveSubgraph(const std::string& relativePath)
+{
+  const auto cached = mSubgraphCache.find(relativePath);
+
+  if (cached != mSubgraphCache.end())
+    return &cached->second;
+
+  std::error_code filesystemError;
+  const std::filesystem::path root =
+    mDocumentPath.empty() ? std::filesystem::current_path(filesystemError)
+                          : mDocumentPath.parent_path();
+  const std::filesystem::path file = root / relativePath;
+  std::ifstream input(file, std::ios::binary);
+
+  if (!input)
+    return nullptr;
+
+  const std::string json{std::istreambuf_iterator<char>(input),
+                         std::istreambuf_iterator<char>()};
+  galah::GraphDesc graph;
+  std::string error;
+
+  if (!galah::iplug::ParseLabDocumentGraph(json, graph, error))
+    return nullptr;
+
+  return &mSubgraphCache.emplace(relativePath, std::move(graph)).first->second;
+}
+
+galah::SubgraphLoader GalahLab::MakeSubgraphLoader()
+{
+  galah::SubgraphLoader loader;
+  loader.load = [this](const std::string& relativePath, std::string& json, std::string& error)
+  {
+    std::error_code filesystemError;
+    const std::filesystem::path root =
+      mDocumentPath.empty() ? std::filesystem::current_path(filesystemError)
+                            : mDocumentPath.parent_path();
+    std::ifstream input(root / relativePath, std::ios::binary);
+
+    if (!input)
+    {
+      error = "cannot read subgraph " + relativePath;
+      return false;
+    }
+
+    json.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    return true;
+  };
+  loader.parse = [](const std::string& json, galah::GraphDesc& graph, std::string& error)
+  { return galah::iplug::ParseLabDocumentGraph(json, graph, error); };
+  loader.makeBaseRegistry = []() { return galah::lab::MakeLabRegistry(); };
+  loader.currentPath = mDocumentPath.empty() ? std::string()
+                                             : mDocumentPath.filename().generic_string();
+  return loader;
+}
+
+galah::iplug::NodePorts GalahLab::SubgraphPorts(const galah::NodeDesc& node)
+{
+  galah::iplug::NodePorts ports;
+  const galah::GraphDesc* graph = ResolveSubgraph(node.subgraphPath);
+
+  if (graph == nullptr)
+    return ports;
+
+  ports.inputs = static_cast<int>(graph->inputs.size());
+  ports.outputs = static_cast<int>(graph->outputs.size());
+
+  for (int port = 0; port < ports.inputs; ++port)
+    ports.inputNames.push_back(ports.inputs == 1 ? "In" : "In " + std::to_string(port + 1));
+
+  for (int port = 0; port < ports.outputs; ++port)
+    ports.outputNames.push_back(ports.outputs == 1 ? "Out" : "Out " + std::to_string(port + 1));
+
+  return ports;
+}
+
+void GalahLab::ExplodeSubgraphNode(std::uint64_t nodeId)
+{
+  const galah::NodeDesc* node = mDocument.Node(nodeId);
+
+  if (node == nullptr || !galah::IsSubgraphNodeType(node->typeId))
+    return;
+
+  const std::string path = node->subgraphPath;
+  const galah::GraphDesc* referenced = ResolveSubgraph(path);
+
+  if (referenced == nullptr)
+  {
+    mStatus = "subgraph not found: " + path;
+    RefreshStatus();
+    return;
+  }
+
+  PushUndo("explode");
+  const galah::GraphDesc copy = *referenced;
+
+  if (mDocument.ExplodeSubgraph(nodeId, copy))
+  {
+    mGraphDirty = true;
+    mDirty = true;
+    mStatus = "exploded " + path;
+    RefreshCanvas();
+    RefreshStatus();
+  }
 }
 

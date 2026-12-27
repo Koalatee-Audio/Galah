@@ -35,14 +35,19 @@ void RunProductStateChecks()
     CHECK(loaded.parameters.empty());
   }
 
-  // A different version is rejected as a whole, never reinterpreted.
+  // A different version is rejected as a whole, never reinterpreted; old
+  // pre-split v1 blobs are rejected too.
   {
-    std::vector<unsigned char> blob = SaveProductState({});
-    blob[4] = 99; // the version is the first U32 after the magic
-    ProductState loaded;
-    ProductStateError error;
-    CHECK(!LoadProductState(blob, loaded, error));
-    CHECK(error.code == ProductStateErrorCode::UnknownVersion);
+    for (const unsigned char version : {static_cast<unsigned char>(1),
+                                        static_cast<unsigned char>(99)})
+    {
+      std::vector<unsigned char> blob = SaveProductState({});
+      blob[4] = version; // the version is the first U32 after the magic
+      ProductState loaded;
+      ProductStateError error;
+      CHECK(!LoadProductState(blob, loaded, error));
+      CHECK(error.code == ProductStateErrorCode::UnknownVersion);
+    }
   }
 
   // A blob that is not ours is rejected.

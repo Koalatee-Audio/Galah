@@ -90,6 +90,17 @@ public:
    *  Revision() so editor fields rebuild; the DSP topology does not change. */
   bool SetNodeExposure(std::uint64_t id, const galah::ExposureConfig& exposure);
 
+  /** Sets a subgraph node's relative lab file reference ("" clears it). */
+  bool SetNodeSubgraph(std::uint64_t id, const std::string& path);
+
+  /**
+   * Flattens a subgraph node into the current graph using its referenced
+   * description: inner nodes/wires are cloned with fresh stable ids, external
+   * wires and endpoints are reattached through the referenced graph's
+   * external inputs/outputs, and the subgraph node is removed.
+   */
+  bool ExplodeSubgraph(std::uint64_t id, const galah::GraphDesc& referenced);
+
   /** Exposed parameters derived from the graph's exposed nodes, node order. */
   std::vector<galah::ExposedParameter> ExposedParameters() const;
 
@@ -145,12 +156,12 @@ public:
   /** Replaces the document; keeps it on failure and reports why. */
   bool LoadDocumentJson(const std::string& json, std::string& error);
 
-  /** Serializes the pure reusable GalahLab graph document (v8): graph,
+  /** Serializes the pure reusable GalahLab graph document (v9): graph,
    *  positions and next id only, with no UI/product metadata. */
   std::string SaveGraphDocumentJson() const;
 
-  /** Replaces the document from a pure `.galahlab.json` (v8); v7 and older
-   *  product documents are rejected. Keeps the current document on failure. */
+  /** Replaces the document from a pure `.galahlab.json` (v9); older product
+   *  documents are rejected. Keeps the current document on failure. */
   bool LoadGraphDocumentJson(const std::string& json, std::string& error);
 
   /** Replaces the graph description (used when the DSP module receives one
@@ -168,4 +179,9 @@ private:
   std::uint64_t mSelected = 0;
   int mRevision = 0;
 };
+
+/** Parses the graph part of a `.galahlab.json` document. Used by subgraph
+ *  resolution to load referenced lab files without editing positions. */
+bool ParseLabDocumentGraph(const std::string& json, galah::GraphDesc& graph,
+                           std::string& error);
 } // namespace galah::iplug

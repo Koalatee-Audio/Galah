@@ -1,4 +1,4 @@
-#include "galahiplug/UiSpec.h"
+﻿#include "galahiplug/UiSpec.h"
 
 #include <string>
 
@@ -280,7 +280,7 @@ void RunUiSpecChecks()
 
     // Older documents still load: v6 (before exposed displayScale), v5
     // (named action field), v4 and v3.
-    const std::size_t versionPos = json.find("\"version\": 7");
+    const std::size_t versionPos = json.rfind("\"version\": 7");
     CHECK(versionPos != std::string::npos);
 
     for (const char* version :
@@ -557,7 +557,7 @@ void RunUiSpecChecks()
 
     std::string legacy = json;
     const std::string version = "\"version\": 7";
-    const std::size_t versionPos = legacy.find(version);
+    const std::size_t versionPos = legacy.rfind(version);
     CHECK(versionPos != std::string::npos);
 
     if (versionPos != std::string::npos)
@@ -578,3 +578,4 @@ void RunUiSpecChecks()
       CHECK_EQ(migrated.Product().parameters[0].displayScale, 1.0);
   }
 }
+

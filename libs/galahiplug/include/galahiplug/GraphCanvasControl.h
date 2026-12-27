@@ -58,6 +58,8 @@ public:
   std::function<void(std::uint64_t, const std::string&, const std::string&)> OnRequestFile;
   /** An exposed node's inline exposure configuration changed. */
   std::function<void(std::uint64_t)> OnExposureChanged;
+  /** The explode action on a subgraph node was clicked. */
+  std::function<void(std::uint64_t)> OnExplodeSubgraph;
   /** The node trash was clicked. When set, the owner confirms or otherwise
    *  handles the removal; otherwise the node is removed immediately. */
   std::function<void(std::uint64_t)> OnRequestRemoveNode;
@@ -97,6 +99,7 @@ private:
     bool file = false;
     bool power = false;
     bool info = false;
+    bool explode = false;
     int exposure = -1;
     int wire = -1;           // index into GraphDesc::wires
     int boundary = 0;        // 1 = graph input wire, 2 = graph output wire
@@ -135,6 +138,7 @@ private:
   ::iplug::igraphics::IRECT TrashBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT PowerBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT InfoBounds(std::uint64_t id) const;
+  ::iplug::igraphics::IRECT ExplodeBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT FileIconBounds(std::uint64_t id) const;
   std::pair<float, float> PortCenter(std::uint64_t id, int port, bool output) const;
 

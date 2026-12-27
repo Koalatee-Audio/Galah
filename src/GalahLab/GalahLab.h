@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@
 
 #include "galah/GraphHandoff.h"
 #include "galah/RuntimeGraph.h"
+#include "galah/Subgraph.h"
 
 #include "galahiplug/GraphDocument.h"
 #include "galahiplug/Modal.h"
@@ -85,6 +87,12 @@ private:
   void SyncRequiresPrepareToDocument();
   /** Opens the info modal for a node type. */
   void ShowNodeInfo(const std::string& typeId);
+  /** Resolves/loads a referenced subgraph lab file from disk (cached). */
+  const galah::GraphDesc* ResolveSubgraph(const std::string& relativePath);
+  galah::SubgraphLoader MakeSubgraphLoader();
+  galah::iplug::NodePorts SubgraphPorts(const galah::NodeDesc& node);
+  /** Flattens a subgraph node into the current graph. */
+  void ExplodeSubgraphNode(std::uint64_t nodeId);
 
   // Undo/redo: full snapshots of the graph document.
   struct DocumentSnapshot
@@ -135,8 +143,11 @@ private:
   // Owned theme value so the header toggle can switch modes; controls reference
   // this object, which is rebuilt in place.
   galah::iplug::Theme mTheme;
-  // The opened document's file, for resolving file-backed node state.
+  // The opened document's file, for resolving file-backed node state and
+  // relative subgraph references.
   std::filesystem::path mDocumentPath;
+  // Loaded referenced subgraph descriptions, keyed by normalized relative path.
+  std::map<std::string, galah::GraphDesc> mSubgraphCache;
   // The toggle defers its layout rebuild to OnIdle: re-laying out from the
   // button's own action would delete the button mid-callback.
   bool mThemeDirty = false;

@@ -327,6 +327,9 @@ std::string SaveGraphJson(const GraphDesc& graph)
     if (!node.enabled)
       entry["enabled"] = false;
 
+    if (!node.subgraphPath.empty())
+      entry["subgraph"] = node.subgraphPath;
+
     if (HasExposureConfig(node))
       entry["exposure"] = WriteExposureJson(node.exposure);
 
@@ -392,13 +395,12 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     return false;
   }
 
-  // Version 6 is the current split graph format. Older documents belong to
-  // the pre-split product format and are deliberately rejected.
+  // Version 7 is the current split graph format. Older documents are rejected,
+  // never reinterpreted.
   if (version != kGraphStateVersion)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
-                      "document version " + std::to_string(version) +
-                        " is not supported (pre-split graph documents are rejected)");
+                      "document version " + std::to_string(version) + " is not supported");
     return false;
   }
 
@@ -519,6 +521,21 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
       }
 
       node.enabled = enabledIt->get<bool>();
+    }
+
+    const auto subgraphIt = entry.find("subgraph");
+
+    if (subgraphIt != entry.end())
+    {
+      if (!subgraphIt->is_string())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          "nodes[" + std::to_string(index) +
+                            "].subgraph must be a string");
+        return false;
+      }
+
+      node.subgraphPath = subgraphIt->get<std::string>();
     }
 
     const auto exposureIt = entry.find("exposure");

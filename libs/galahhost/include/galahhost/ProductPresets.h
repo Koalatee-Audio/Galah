@@ -8,8 +8,10 @@
 
 namespace galah::host
 {
-/** Version of the preset file written by SavePresetJson(). */
-inline constexpr int kPresetFileVersion = 1;
+/** Version of the preset file written by SavePresetJson(). Version 2 belongs
+ *  to the split formats and carries the v7 graph JSON; pre-split v1 preset
+ *  files are rejected. */
+inline constexpr int kPresetFileVersion = 2;
 
 /** File extension of a user preset. */
 inline constexpr const char* kPresetFileExtension = ".galahpreset";

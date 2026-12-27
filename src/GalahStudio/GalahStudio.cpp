@@ -42,6 +42,60 @@
 
 namespace
 {
+bool CollectSubgraphLabs(const std::filesystem::path& root, const std::string& currentPath,
+                         const galah::GraphDesc& graph,
+                         std::map<std::string, std::vector<unsigned char>>& labs,
+                         std::vector<std::string>& stack, std::string& error)
+{
+  for (const galah::NodeDesc& node : graph.nodes)
+  {
+    if (!galah::IsSubgraphNodeType(node.typeId))
+      continue;
+
+    std::string resolved;
+
+    if (!galah::ResolveSubgraphPath(currentPath, node.subgraphPath, resolved, error))
+      return false;
+
+    if (std::find(stack.begin(), stack.end(), resolved) != stack.end())
+    {
+      error = "subgraph cycle: " + resolved;
+      return false;
+    }
+
+    if (labs.find(resolved) != labs.end())
+      continue;
+
+    std::ifstream input(root / resolved, std::ios::binary);
+
+    if (!input)
+    {
+      error = "cannot read subgraph " + resolved;
+      return false;
+    }
+
+    const std::string json{std::istreambuf_iterator<char>(input),
+                           std::istreambuf_iterator<char>()};
+    galah::GraphDesc child;
+
+    if (!galah::iplug::ParseLabDocumentGraph(json, child, error))
+    {
+      error = resolved + ": " + error;
+      return false;
+    }
+
+    labs[resolved] = std::vector<unsigned char>(json.begin(), json.end());
+    stack.push_back(resolved);
+    const bool ok = CollectSubgraphLabs(root, resolved, child, labs, stack, error);
+    stack.pop_back();
+
+    if (!ok)
+      return false;
+  }
+
+  return true;
+}
+
 constexpr int kMaxBlockSize = 1024;
 
 constexpr int kCanvasTag = 9000;
@@ -1777,6 +1831,13 @@ bool GalahStudio::LoadLabFile(const std::filesystem::path& file, std::string& er
   loaded.Product().manufacturer = "Koalatee Audio";
   loaded.Product().uniqueId = "Prdt";
 
+  std::vector<std::string> stack;
+  stack.push_back(file.filename().generic_string());
+
+  if (!CollectSubgraphLabs(file.parent_path(), file.filename().generic_string(),
+                           loaded.Graph().Description(), loaded.Labs(), stack, error))
+    return false;
+
   // Bring the resources folder next to the lab file into the archive project.
   std::error_code filesystemError;
   const std::filesystem::path resources = file.parent_path() / "resources";
@@ -1891,10 +1952,53 @@ void GalahStudio::RequestFileForNode(std::uint64_t nodeId, const std::string& st
 #endif
 }
 
+galah::SubgraphLoader GalahStudio::MakeSubgraphLoader()
+{
+  galah::SubgraphLoader loader;
+  loader.load = [this](const std::string& relativePath, std::string& json, std::string& error)
+  {
+    const auto& labs = mProject.Labs();
+    auto entry = labs.find(relativePath);
+
+    if (entry == labs.end() && relativePath.rfind("labs/", 0) == 0)
+      entry = labs.find(relativePath.substr(5));
+
+    if (entry == labs.end())
+    {
+      error = "missing packaged subgraph " + relativePath;
+      return false;
+    }
+
+    json.assign(entry->second.begin(), entry->second.end());
+    return true;
+  };
+  loader.parse = [](const std::string& json, galah::GraphDesc& graph, std::string& error)
+  { return galah::iplug::ParseLabDocumentGraph(json, graph, error); };
+  loader.makeBaseRegistry = []() { return galah::lab::MakeLabRegistry(); };
+  loader.currentPath.clear();
+  return loader;
+}
+
 void GalahStudio::RebuildGraph(bool fade)
 {
 #if IPLUG_DSP
-  galah::CompileResult compiled = galah::Compile(mDocument.Description(), galah::lab::MakeLabRegistry());
+  galah::ProcessorRegistry registry = galah::lab::MakeLabRegistry();
+  galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader();
+  std::vector<std::string> subgraphErrors;
+
+  if (!galah::ValidateSubgraphs(mDocument.Description(), subgraphLoader, subgraphErrors))
+  {
+    mStatus = "subgraph: " + subgraphErrors.front();
+
+    if (subgraphErrors.size() > 1)
+      mStatus += " (+" + std::to_string(subgraphErrors.size() - 1) + ")";
+
+    RefreshStatus();
+    return;
+  }
+
+  galah::RegisterSubgraph(registry, std::move(subgraphLoader));
+  galah::CompileResult compiled = galah::Compile(mDocument.Description(), registry);
 
   if (!compiled.graph)
   {

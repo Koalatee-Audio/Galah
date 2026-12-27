@@ -29,6 +29,12 @@ inline bool IsExposedNodeType(const std::string& typeId)
   return typeId == "exposed_value" || typeId == "exposed_output";
 }
 
+/** True for a reusable subgraph/component reference node. */
+inline bool IsSubgraphNodeType(const std::string& typeId)
+{
+  return typeId == "subgraph";
+}
+
 /**
  * Typed exposure metadata carried inline by an exposed graph node. The node's
  * `value` parameter is the default/live value (or the display sink for an
@@ -80,6 +86,9 @@ struct NodeDesc
   /** Inline exposure configuration for `exposed_value`/`exposed_output`
    *  nodes; empty/default for ordinary nodes. */
   ExposureConfig exposure;
+  /** Relative path to another `.galahlab.json` for a `subgraph` node. The
+   *  path is relative to the containing lab file. */
+  std::string subgraphPath;
   /**
    * Disabled nodes stay in the document with their parameters and wiring, but
    * compile to silence: the processor is never run, so a switched-off branch

@@ -90,6 +90,16 @@ current file; only the current file is editable.
   output-only/meter/logic outputs. It is display-only (never a host
   parameter). Meter/output element binding to an exposed output is a UI
   responsibility owned by GalahStudio.
+- **Exposure boundary for subgraphs.** Exposed nodes inside a referenced
+  subgraph stay internal to that subgraph; they are never surfaced directly as
+  product/UI parameters. If the product needs to expose something, the main
+  graph must add its own top-level `exposed_value`/`exposed_output` nodes.
+- **State and preset wrappers.** `GLSP` product state and `.galahpreset` files
+  are bumped to v2 for the split formats; pre-split v1 files are rejected.
+- **No boundary output exception.** Showing an output in a product always goes
+  through an explicit `exposed_output` node. Global graph `in`/`out` boundaries
+  are not directly bindable in Studio; if a product needs their levels, the
+  graph adds meter nodes and exposes them with `exposed_output` nodes.
 - **Host ordering.** Host parameters follow graph node order. There is no
   `order` field; old ordering and backwards compatibility are deliberately
   dropped.
@@ -131,8 +141,10 @@ current file; only the current file is editable.
 - [x] Update graph validation/serialization and unit tests for exposed nodes
   (`DeriveExposedParameters`, `ValidateExposedParameters`,
   `ValidateProductMetadata` added; graph JSON/state v6 tests pass).
-- [ ] Add the subgraph/component reference representation to the graph schema
-  and codecs once its exact schema is settled (see Open details).
+- [x] Add the subgraph/component reference representation to the graph schema
+  and codecs: `NodeDesc::subgraphPath`, graph chunk/JSON v7, GalahLab document
+  v9. Subgraph nodes compile as nested `RuntimeGraph` composites with relative
+  path resolution, cycle detection and nested parameter namespaces.
 
 ### GalahLab
 
@@ -142,10 +154,13 @@ current file; only the current file is editable.
   resource/product sections and the Parameters tab from GalahLab.
 - [x] Add palette entries for `exposed_value` and `exposed_output`; edit their
   exposure configuration inline on the graph canvas (`GraphCanvasControl`).
-- [ ] Implement the subgraph/component node: relative-path reference, ports
+- [x] Implement the subgraph/component node: relative-path reference, ports
   derived from the referenced graph's external inputs/outputs, resolution of
   dependencies, explode/flatten in the current file, useful diagnostics for
-  missing/invalid referenced files.
+  missing/invalid referenced files. GalahLab resolves disk paths, shows dynamic
+  ports and an explode action (`ExplodeSubgraph` clones inner nodes with fresh
+  ids and reattaches wires/endpoints); `ValidateSubgraphs` reports missing,
+  invalid and cyclic references.
 - [x] Update GalahLab startup hooks/tests for pure graph documents.
 
 ### GalahStudio
@@ -154,9 +169,10 @@ current file; only the current file is editable.
 - [x] Open a main `.galahlab.json`, edit product metadata, UI spec/theme and
   element bindings against exposed value/output nodes, with live preview over
   the graph.
-- [ ] Resolve and package referenced lab files under `labs/` and UI assets
-  under `resources/` (resources are imported from the lab folder and packaged;
-  dependency-lab collection waits on the subgraph node).
+- [x] Resolve and package referenced lab files under `labs/` and UI assets
+  under `resources/`: importing a main lab recursively collects and validates
+  referenced lab files into the archive's `labs/` folder, and preview compile
+  resolves them from the archive map.
 - [x] Save/load `project.galahstudio.json` inside a `.galahstudio.zip` archive
   (`main.galahlab.json`, `labs/`, `resources/`) at archive version 1.
 - [x] Keep the single `galahiplug::AttachUiElements` mapping and document-driven
@@ -168,8 +184,9 @@ current file; only the current file is editable.
   nodes plus the studio project; host order follows graph node order.
 - [ ] Remove the separate persisted product descriptor path and old
   product-document loading; reject old state/presets.
-- [ ] Embed the `.galahstudio.zip` in product builds at build time and load it
-  from embedded data; update the product CMake helper and Bin Chicken product.
+- [x] Embed the `.galahstudio.zip` in product builds at build time and load it
+  from embedded data; update the product CMake helper (`galah_add_product()`
+  archive branch; Bin Chicken rebuild still pending).
 - [ ] Update `ProductRuntime`, parameter registration, plugin state/presets and
   tests for the new archive graph.
 
@@ -188,15 +205,7 @@ current file; only the current file is editable.
 
 ## Open details
 
-- Exact `project.galahstudio.json` field names and archive zip determinism /
-  path-safety rules.
-- Exact subgraph/component node schema (reference path storage, parameter/state
-  namespace nesting, recursive dependency policy, explode/flatten behaviour
-  with existing node ids).
-- Whether any Studio element binding should accept a direct graph output path
-  in addition to an exposed output id.
-- Product state and preset format bump or replacement once the archive runtime
-  is in place.
+None right now.
 
 ## Progress log
 
@@ -285,8 +294,22 @@ current file; only the current file is editable.
   GalahHost. Verified with a release `GalahStudio-app` build,
   `galah_tests` (4234 checks, 0 failures), a `BinChicken-app` release compile
   and an off-screen capture of live view showing "Unbound / No parameter" and
-  "Missing / Missing: missing" placeholders. Changes remain uncommitted in Den
-  mode.
+  "Missing / Missing: missing" placeholders.
+- **2026-12-27 (subgraph/component nodes):** added `NodeDesc::subgraphPath`
+  and graph chunk/JSON v7 (GalahLab document v9); `galah::RegisterSubgraph`
+  compiles a referenced lab as a nested `RuntimeGraph` composite with relative
+  path normalization, dependency cycle detection and nested parameter paths;
+  `ValidateSubgraphs` reports missing/invalid/cyclic references.
+  `GraphDocument::ExplodeSubgraph` flattens a node by cloning inner nodes with
+  fresh stable ids and reattaching wires/endpoints; GalahLab shows dynamic
+  subgraph ports, the referenced file row and an explode action, and resolves
+  disk dependencies. GalahStudio recursively collects referenced lab files
+  into the archive `labs/` folder; ProductRuntime resolves packaged labs and
+  reports subgraph errors. Verified with release builds of `GalahLab-app`,
+  `GalahStudio-app` and `galah_tests` (4274 checks, 0 failures), plus an
+  off-screen GalahLab capture of a subgraph node with derived ports, file row
+  and explode affordance. Parameter/state namespace nesting follows the
+  runtime's existing composite flattening (`n<subgraph>/n<inner>/<param>`).
 
 ## Risks
 

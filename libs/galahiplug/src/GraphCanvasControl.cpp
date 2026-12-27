@@ -728,6 +728,12 @@ IRECT GraphCanvasControl::InfoBounds(std::uint64_t id) const
   return IRECT(bounds.R - 24.f, bounds.T + 7.f, bounds.R - 6.f, bounds.T + 25.f);
 }
 
+IRECT GraphCanvasControl::ExplodeBounds(std::uint64_t id) const
+{
+  const IRECT bounds = NodeBounds(id);
+  return IRECT(bounds.R - 50.f, bounds.T + 7.f, bounds.R - 32.f, bounds.T + 25.f);
+}
+
 IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
 {
   const IRECT bounds = NodeBounds(id);
@@ -1791,6 +1797,14 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
     if (InfoBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, false, false, false, true};
 
+    if (galah::IsSubgraphNodeType(node.typeId) && ExplodeBounds(node.id).Contains(x, y))
+    {
+      Hit hit;
+      hit.node = node.id;
+      hit.explode = true;
+      return hit;
+    }
+
     if (!info->fileStateKey.empty() && FileIconBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, false, true};
   }
@@ -1941,6 +1955,14 @@ void GraphCanvasControl::Draw(IGraphics& g)
         g, InfoBounds(node.id).GetTranslated(offsetX, offsetY),
         IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(kRemixIconFont),
         kIconRiInformationLine, false, mTheme.text);
+
+      if (galah::IsSubgraphNodeType(node.typeId))
+      {
+        IconButtonControl::DrawGlyph(
+          g, ExplodeBounds(node.id).GetTranslated(offsetX, offsetY),
+          IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(kRemixIconFont),
+          kIconRiNodeTree, false, mTheme.text);
+      }
     }
 
     if (info == nullptr)
@@ -2033,7 +2055,10 @@ void GraphCanvasControl::Draw(IGraphics& g)
                  kIconRiFolderAddLine, fileRow.GetFromLeft(20.f));
 
       const auto fileIt = node.state.find(info->fileStateKey);
-      const std::string name = fileIt != node.state.end() ? FileName(fileIt->second) : "(no file)";
+      const std::string name =
+        galah::IsSubgraphNodeType(node.typeId)
+          ? (node.subgraphPath.empty() ? std::string("(no subgraph)") : FileName(node.subgraphPath))
+          : (fileIt != node.state.end() ? FileName(fileIt->second) : std::string("(no file)"));
       const IText nameText =
         IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
       g.DrawText(nameText, FitText(g, name.c_str(), nameText, fileRow.W() - 24.f).Get(),
@@ -2322,6 +2347,15 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   {
     if (OnRequestInfo)
       OnRequestInfo(hit.node);
+
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.explode)
+  {
+    if (OnExplodeSubgraph)
+      OnExplodeSubgraph(hit.node);
 
     SetDirty(false);
     return;

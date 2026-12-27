@@ -1,7 +1,8 @@
-#include "galahiplug/StudioProject.h"
+﻿#include "galahiplug/StudioProject.h"
 
 #include <algorithm>
 #include "galah/GraphJson.h"
+#include "galah/Subgraph.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -45,7 +46,7 @@ galah::iplug::StudioProject MakeProject()
 
 void RunStudioProjectChecks()
 {
-  // The pure lab document v8 has no product/UI sections and round-trips its
+  // The pure lab document v9 has no product/UI sections and round-trips its
   // exposed nodes and positions.
   {
     galah::iplug::GraphDocument document;
@@ -61,7 +62,7 @@ void RunStudioProjectChecks()
     CHECK(document.SetNodeExposure(exposed, exposure));
 
     const std::string json = document.SaveGraphDocumentJson();
-    CHECK(json.find("\"version\": 8") != std::string::npos);
+    CHECK(json.find("\"version\": 9") != std::string::npos);
     CHECK(json.find("\"ui\"") == std::string::npos);
     CHECK(json.find("\"product\"") == std::string::npos);
     CHECK(json.find("\"exposure\"") != std::string::npos);
@@ -88,7 +89,7 @@ void RunStudioProjectChecks()
                             galah::SaveGraphJson(document.Description()) +
                             ", \"positions\": {}}";
     CHECK(!loaded.LoadGraphDocumentJson(old, error));
-    CHECK(error.find("v8") != std::string::npos);
+    CHECK(error.find("v9") != std::string::npos);
     CHECK_EQ(loaded.Description().nodes.size(), std::size_t{1});
   }
 
@@ -172,4 +173,74 @@ void RunStudioProjectChecks()
     CHECK(!project.LoadProjectJson("{\"version\": 99}", error));
     CHECK(error.find("version") != std::string::npos);
   }
+
+  // Subgraph paths resolve relative to the containing lab and cannot escape
+  // the lab root.
+  {
+    std::string resolved;
+    std::string error;
+    CHECK(galah::ResolveSubgraphPath("main.galahlab.json",
+                                     "components/amp.galahlab.json", resolved, error));
+    CHECK_EQ(resolved, std::string("components/amp.galahlab.json"));
+    CHECK(galah::ResolveSubgraphPath("components/amp.galahlab.json",
+                                     "../shared/eq.galahlab.json", resolved, error));
+    CHECK_EQ(resolved, std::string("shared/eq.galahlab.json"));
+    CHECK(galah::ResolveSubgraphPath("", "./a/./b.galahlab.json", resolved, error));
+    CHECK_EQ(resolved, std::string("a/b.galahlab.json"));
+    CHECK(!galah::ResolveSubgraphPath("main.galahlab.json", "../escape.galahlab.json",
+                                      resolved, error));
+    CHECK(!galah::ResolveSubgraphPath("main.galahlab.json", "/abs.galahlab.json",
+                                      resolved, error));
+    CHECK(!galah::ResolveSubgraphPath("main.galahlab.json", "C:/abs.galahlab.json",
+                                      resolved, error));
+    CHECK(!galah::ResolveSubgraphPath("main.galahlab.json", "", resolved, error));
+  }
+
+  // Exploding a subgraph replaces the node with fresh-id cloned inner nodes and
+  // reconnects external wires through the referenced graph inputs/outputs.
+  {
+    galah::GraphDesc referenced;
+    galah::NodeDesc inner;
+    inner.id = 9;
+    inner.typeId = "gain";
+    inner.parameters = {{"gain", 0.5}};
+    referenced.nodes = {inner};
+    referenced.inputs = {{0, 0, galah::ChannelLayout::Mono}};
+    referenced.outputs = {{0, 0}};
+
+    galah::iplug::GraphDocument document;
+    const std::uint64_t src = document.AddNode("gain", {0.f, 0.f});
+    const std::uint64_t sub = document.AddNode("subgraph", {100.f, 0.f});
+    const std::uint64_t dest = document.AddNode("gain", {200.f, 0.f});
+    CHECK(document.SetNodeSubgraph(sub, "components/gain.galahlab.json"));
+    CHECK(document.Connect(src, 0, sub, 0));
+    CHECK(document.Connect(sub, 0, dest, 0));
+    CHECK(document.SetGraphInput(src, 0));
+    CHECK(document.SetGraphOutput(dest, 0));
+
+    CHECK(document.ExplodeSubgraph(sub, referenced));
+    CHECK_EQ(document.Description().nodes.size(), std::size_t{3});
+    CHECK_EQ(document.Description().wires.size(), std::size_t{2});
+    CHECK_EQ(document.Description().nodes[0].id, src);
+    CHECK_EQ(document.Description().nodes[1].id, dest);
+    const std::uint64_t childId = document.Description().nodes[2].id;
+    CHECK(childId != src && childId != dest && childId != sub);
+    CHECK_EQ(document.Description().nodes[2].typeId, std::string("gain"));
+    CHECK_EQ(document.Description().nodes[2].parameters[0].value, 0.5);
+
+    if (document.Description().wires.size() == 2)
+    {
+      CHECK_EQ(document.Description().wires[0].fromNode, 0);
+      CHECK_EQ(document.Description().wires[0].toNode, 2);
+      CHECK_EQ(document.Description().wires[1].fromNode, 2);
+      CHECK_EQ(document.Description().wires[1].toNode, 1);
+    }
+
+    CHECK_EQ(document.Description().inputs[0].node, 0);
+    CHECK_EQ(document.Description().outputs[0].node, 1);
+    CHECK_NEAR(document.NodePosition(childId).x, 380.f, 1e-6f);
+    CHECK(!document.ExplodeSubgraph(src, referenced));
+  }
 }
+
+

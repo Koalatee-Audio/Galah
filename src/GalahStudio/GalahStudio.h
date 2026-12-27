@@ -13,6 +13,7 @@
 
 #include "galah/GraphHandoff.h"
 #include "galah/RuntimeGraph.h"
+#include "galah/Subgraph.h"
 
 #include "galahiplug/StudioProject.h"
 #include "galahiplug/Modal.h"
@@ -83,6 +84,7 @@ private:
   /** Imports a main `.galahlab.json` graph and its resources folder. */
   void LoadLabDocument();
   bool LoadLabFile(const std::filesystem::path& file, std::string& error);
+  galah::SubgraphLoader MakeSubgraphLoader();
   /** Sends the current graph to the DSP module (split Wasm builds). */
   void SendGraphToDSP();
   void RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,

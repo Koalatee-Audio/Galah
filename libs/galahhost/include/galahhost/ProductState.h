@@ -8,15 +8,14 @@ namespace galah::host
 /**
  * Version of the product state blob written by SaveProductState().
  *
- * Migration path: a newer version is always rejected as a whole (a build
- * cannot know what fields it would drop). An older version is upgraded by a
- * version switch in LoadProductState() before its fields are read, never
- * reinterpreted. Version 1 is the current format. DBLR v3 state is not a
- * product state blob (it has no GLSP header): Dropbear Loader adapts its own
- * chunk into a ProductState when it adopts galahhost (see
+ * Version 2 belongs to the split formats and carries the v7 graph chunk.
+ * Older v1 blobs (pre-split graph chunks) are rejected as a whole, never
+ * migrated; newer versions are rejected too. DBLR v3 state is not a product
+ * state blob (it has no GLSP header): Dropbear Loader adapts its own chunk
+ * into a ProductState when it adopts galahhost (see
  * docs/design/state-versions.md).
  */
-inline constexpr int kProductStateVersion = 1;
+inline constexpr int kProductStateVersion = 2;
 
 /**
  * The host-visible state of a product: the graph document's binary chunk and

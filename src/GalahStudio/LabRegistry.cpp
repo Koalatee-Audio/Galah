@@ -1,4 +1,4 @@
-#include "LabRegistry.h"
+﻿#include "LabRegistry.h"
 
 #include <memory>
 #include <string>
@@ -172,6 +172,8 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "to save processing. Selecting a path rebuilds the graph."},
     {"router", "", "", "Routing",
      "Picks one of N inputs to pass on - the other half of a selector switch."},
+    {"subgraph", "subgraph", "json", "Components",
+     "A reusable graph from another lab file. Its ports come from that file's external inputs and outputs; use the explode action on the node to copy its nodes into this file."},
     {"value", "", "", "Logic",
      "An internal control value: wire it to parameters or other logic. Add an exposed value node "
      "to show a value to the host or UI."},
@@ -212,3 +214,4 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
   return types;
 }
 } // namespace galah::lab
+

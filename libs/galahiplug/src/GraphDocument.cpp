@@ -765,6 +765,26 @@ bool GraphDocument::SetNodeExposure(std::uint64_t id,
   return true;
 }
 
+bool GraphDocument::SetNodeSubgraph(std::uint64_t id, const std::string& path)
+{
+  const int index = IndexOf(id);
+
+  if (index < 0)
+    return false;
+
+  NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(index)];
+
+  if (!galah::IsSubgraphNodeType(node.typeId))
+    return false;
+
+  if (node.subgraphPath == path)
+    return true;
+
+  node.subgraphPath = path;
+  ++mRevision;
+  return true;
+}
+
 std::vector<galah::ExposedParameter> GraphDocument::ExposedParameters() const
 {
   return galah::DeriveExposedParameters(mDescription);
@@ -819,7 +839,7 @@ std::string GraphDocument::SaveDocumentJson() const
 
 std::string GraphDocument::SaveGraphDocumentJson() const
 {
-  constexpr int kGraphDocumentVersion = 8;
+  constexpr int kGraphDocumentVersion = 9;
 
   nlohmann::json root;
   root["version"] = kGraphDocumentVersion;
@@ -856,10 +876,10 @@ bool GraphDocument::LoadGraphDocumentJson(const std::string& json, std::string& 
 
   const int version = versionIt->get<int>();
 
-  if (version != 8)
+  if (version != 9)
   {
     error = "unsupported document version " + std::to_string(version) +
-            " (GalahLab graph documents are v8; pre-split product documents are rejected)";
+            " (GalahLab graph documents are v9; older formats are rejected)";
     return false;
   }
 
@@ -1057,6 +1077,191 @@ bool GraphDocument::LoadDocumentJson(const std::string& json, std::string& error
   mUi = std::move(ui);
   mSelected = 0;
   ++mRevision;
+  return true;
+}
+
+bool GraphDocument::ExplodeSubgraph(std::uint64_t id, const galah::GraphDesc& referenced)
+{
+  const int targetIndex = IndexOf(id);
+
+  if (targetIndex < 0)
+    return false;
+
+  const NodeDesc target = mDescription.nodes[static_cast<std::size_t>(targetIndex)];
+
+  if (!galah::IsSubgraphNodeType(target.typeId))
+    return false;
+
+  // Validate the referenced boundaries the parent wires will attach to.
+  auto childIndex = [&referenced](int index)
+  { return index >= 0 && index < static_cast<int>(referenced.nodes.size()); };
+
+  for (const GraphEndpoint& endpoint : referenced.inputs)
+  {
+    if (!childIndex(endpoint.node))
+      return false;
+  }
+
+  for (const GraphEndpoint& endpoint : referenced.outputs)
+  {
+    if (!childIndex(endpoint.node))
+      return false;
+  }
+
+  const auto mapOld = [targetIndex](int index)
+  { return index < targetIndex ? index : index - 1; };
+
+  const Position origin = NodePosition(id);
+  std::vector<NodeDesc> newNodes;
+  newNodes.reserve(mDescription.nodes.size() - 1 + referenced.nodes.size());
+
+  for (int index = 0; index < static_cast<int>(mDescription.nodes.size()); ++index)
+  {
+    if (index == targetIndex)
+      continue;
+
+    newNodes.push_back(mDescription.nodes[static_cast<std::size_t>(index)]);
+  }
+
+  const int childStart = static_cast<int>(newNodes.size());
+  std::vector<std::pair<std::uint64_t, Position>> newPositions;
+
+  for (int index = 0; index < static_cast<int>(referenced.nodes.size()); ++index)
+  {
+    NodeDesc node = referenced.nodes[static_cast<std::size_t>(index)];
+    node.id = mNextId++;
+    const int column = index % 3;
+    const int row = index / 3;
+    Position position{origin.x + 280.f + 250.f * static_cast<float>(column),
+                      origin.y + 180.f * static_cast<float>(row)};
+    newPositions.emplace_back(node.id, position);
+    newNodes.push_back(std::move(node));
+  }
+
+  std::vector<Wire> newWires;
+
+  for (const Wire& wire : mDescription.wires)
+  {
+    const bool fromTarget = wire.fromNode == targetIndex;
+    const bool toTarget = wire.toNode == targetIndex;
+
+    if (fromTarget && toTarget)
+      continue;
+
+    if (toTarget)
+    {
+      if (wire.toPort < 0 || wire.toPort >= static_cast<int>(referenced.inputs.size()))
+        continue;
+
+      const GraphEndpoint& endpoint = referenced.inputs[static_cast<std::size_t>(wire.toPort)];
+      newWires.push_back(
+        {mapOld(wire.fromNode), wire.fromPort, childStart + endpoint.node, endpoint.port});
+      continue;
+    }
+
+    if (fromTarget)
+    {
+      if (wire.fromPort < 0 || wire.fromPort >= static_cast<int>(referenced.outputs.size()))
+        continue;
+
+      const GraphEndpoint& endpoint = referenced.outputs[static_cast<std::size_t>(wire.fromPort)];
+      newWires.push_back(
+        {childStart + endpoint.node, endpoint.port, mapOld(wire.toNode), wire.toPort});
+      continue;
+    }
+
+    newWires.push_back(
+      {mapOld(wire.fromNode), wire.fromPort, mapOld(wire.toNode), wire.toPort});
+  }
+
+  for (const Wire& wire : referenced.wires)
+  {
+    newWires.push_back({childStart + wire.fromNode, wire.fromPort, childStart + wire.toNode,
+                        wire.toPort});
+  }
+
+  std::vector<GraphEndpoint> newInputs;
+
+  for (const GraphEndpoint& endpoint : mDescription.inputs)
+  {
+    if (endpoint.node == targetIndex)
+    {
+      if (endpoint.port < 0 || endpoint.port >= static_cast<int>(referenced.inputs.size()))
+        continue;
+
+      const GraphEndpoint& inner = referenced.inputs[static_cast<std::size_t>(endpoint.port)];
+      newInputs.push_back({childStart + inner.node, inner.port, endpoint.layout});
+      continue;
+    }
+
+    newInputs.push_back({mapOld(endpoint.node), endpoint.port, endpoint.layout});
+  }
+
+  std::vector<GraphEndpoint> newOutputs;
+
+  for (const GraphEndpoint& endpoint : mDescription.outputs)
+  {
+    if (endpoint.node == targetIndex)
+    {
+      if (endpoint.port < 0 || endpoint.port >= static_cast<int>(referenced.outputs.size()))
+        continue;
+
+      const GraphEndpoint& inner = referenced.outputs[static_cast<std::size_t>(endpoint.port)];
+      newOutputs.push_back({childStart + inner.node, inner.port});
+      continue;
+    }
+
+    newOutputs.push_back({mapOld(endpoint.node), endpoint.port});
+  }
+
+  std::vector<ControlWire> newControlWires;
+
+  for (const ControlWire& wire : mDescription.controlWires)
+  {
+    if (wire.fromNode == targetIndex || wire.toNode == targetIndex)
+      continue;
+
+    ControlWire mapped = wire;
+    mapped.fromNode = mapOld(wire.fromNode);
+    mapped.toNode = mapOld(wire.toNode);
+    newControlWires.push_back(std::move(mapped));
+  }
+
+  for (const ControlWire& wire : referenced.controlWires)
+  {
+    ControlWire mapped = wire;
+    mapped.fromNode = childStart + wire.fromNode;
+    mapped.toNode = childStart + wire.toNode;
+    newControlWires.push_back(std::move(mapped));
+  }
+
+  mDescription.nodes = std::move(newNodes);
+  mDescription.wires = std::move(newWires);
+  mDescription.inputs = std::move(newInputs);
+  mDescription.outputs = std::move(newOutputs);
+  mDescription.controlWires = std::move(newControlWires);
+
+  mPositions.erase(id);
+
+  for (const auto& [childId, position] : newPositions)
+    mPositions[childId] = position;
+
+  if (mSelected == id)
+    mSelected = 0;
+
+  ++mRevision;
+  return true;
+}
+
+bool ParseLabDocumentGraph(const std::string& json, galah::GraphDesc& graph,
+                           std::string& error)
+{
+  GraphDocument document;
+
+  if (!document.LoadGraphDocumentJson(json, error))
+    return false;
+
+  graph = document.Description();
   return true;
 }
 } // namespace galah::iplug

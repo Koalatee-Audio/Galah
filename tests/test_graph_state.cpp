@@ -1,4 +1,4 @@
-#include "galah/GraphState.h"
+﻿#include "galah/GraphState.h"
 #include "galah/Gain.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
@@ -107,7 +107,7 @@ void RunGraphStateChecks()
       galah::GraphStateError error;
       CHECK(!galah::LoadGraphState(chunk, loaded, error));
       CHECK(error.code == galah::GraphStateErrorCode::UnknownVersion);
-      CHECK(error.message.find("pre-split") != std::string::npos);
+
     }
   }
 
@@ -137,6 +137,10 @@ void RunGraphStateChecks()
     galah::GraphStateError error;
     CHECK(galah::LoadGraphState(galah::SaveGraphState(graph), loaded, error));
     CHECK_EQ(loaded.nodes.size(), 2u);
+    if (loaded.nodes.size() == 2)
+    {
+      CHECK_EQ(loaded.nodes[1].subgraphPath, std::string(""));
+    }
 
     if (loaded.nodes.size() == 2)
     {
@@ -214,3 +218,5 @@ void RunGraphStateChecks()
     CHECK_EQ(loaded.nodes[0].parameters[0].value, 0.25);
   }
 }
+
+

@@ -7,6 +7,7 @@
 
 #include "galah/GraphJson.h"
 #include "galah/Product.h"
+#include "galah/Subgraph.h"
 
 namespace galah::host
 {
@@ -32,6 +33,51 @@ void AppendGraphErrors(const CompileResult& compiled, std::string& error)
 
   for (const GraphError& graphError : compiled.errors)
     error += " | " + graphError.message;
+}
+
+SubgraphLoader MakeArchiveSubgraphLoader(const iplug::StudioProject& project,
+                                        ProcessorRegistry base)
+{
+  SubgraphLoader loader;
+  loader.load = [&project](const std::string& relativePath, std::string& json,
+                           std::string& error)
+  {
+    const auto& labs = project.Labs();
+    auto entry = labs.find(relativePath);
+
+    if (entry == labs.end() && relativePath.rfind("labs/", 0) == 0)
+      entry = labs.find(relativePath.substr(5));
+
+    if (entry == labs.end())
+    {
+      error = "missing packaged subgraph " + relativePath;
+      return false;
+    }
+
+    json.assign(entry->second.begin(), entry->second.end());
+    return true;
+  };
+  loader.parse = [](const std::string& json, GraphDesc& graph, std::string& error)
+  { return iplug::ParseLabDocumentGraph(json, graph, error); };
+  loader.makeBaseRegistry = [base]() { return base; };
+  loader.currentPath.clear();
+  return loader;
+}
+
+void RequireValidSubgraphs(const iplug::StudioProject& project,
+                           const ProcessorRegistry& base, std::string& error)
+{
+  const SubgraphLoader loader = MakeArchiveSubgraphLoader(project, base);
+  std::vector<std::string> errors;
+  ValidateSubgraphs(project.Graph().Description(), loader, errors);
+
+  if (errors.empty())
+    return;
+
+  error = "subgraph: " + errors.front();
+
+  for (std::size_t index = 1; index < errors.size(); ++index)
+    error += " | " + errors[index];
 }
 
 /** Appends exposure, product metadata and UI binding problems. */
@@ -138,7 +184,14 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
                              std::string& error)
 {
   error.clear();
-  CompileResult compiled = Compile(mProject.Graph().Description(), registry);
+  RequireValidSubgraphs(mProject, registry, error);
+
+  if (!error.empty())
+    return false;
+
+  ProcessorRegistry compileRegistry = registry;
+  RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, registry));
+  CompileResult compiled = Compile(mProject.Graph().Description(), compileRegistry);
 
   if (!compiled.graph)
   {
@@ -195,7 +248,14 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
     }
   }
 
-  CompileResult compiled = Compile(mProject.Graph().Description(), registry);
+  RequireValidSubgraphs(mProject, registry, error);
+
+  if (!error.empty())
+    return false;
+
+  ProcessorRegistry compileRegistry = registry;
+  RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, registry));
+  CompileResult compiled = Compile(mProject.Graph().Description(), compileRegistry);
 
   if (!compiled.graph)
   {

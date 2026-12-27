@@ -270,6 +270,9 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
       writer.String(value);
     }
 
+    // Version 7: relative lab reference for subgraph/component nodes.
+    writer.String(node.subgraphPath);
+
     // Version 6: typed inline exposure config, written when present.
     const bool hasExposure = HasExposureConfig(node);
     writer.U32(hasExposure ? 1u : 0u);
@@ -343,14 +346,12 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Version 6 is the current split format. Older graph chunks belong to
-  // pre-split product documents and are deliberately rejected, not
-  // reinterpreted.
-  if (version != 6)
+  // Version 7 is the current split format. Older graph chunks are rejected,
+  // never reinterpreted.
+  if (version != 7)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
-                      "chunk version " + std::to_string(version) +
-                        " is not supported (pre-split graph chunks are rejected)");
+                      "chunk version " + std::to_string(version) + " is not supported");
     return false;
   }
 
@@ -411,6 +412,12 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
       }
 
       node.state[key] = std::move(value);
+    }
+
+    if (!reader.String(node.subgraphPath))
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
     }
 
     std::uint32_t hasExposure = 0;

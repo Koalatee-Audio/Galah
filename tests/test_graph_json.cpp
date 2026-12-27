@@ -1,4 +1,4 @@
-#include "galah/GraphJson.h"
+﻿#include "galah/GraphJson.h"
 
 #include <string>
 #include <vector>
@@ -60,7 +60,7 @@ void RunGraphJsonChecks()
     galah::GraphDesc loaded;
     loaded.nodes.resize(1);
     galah::GraphStateError error;
-    CHECK(!galah::LoadGraphJson("{\"version\": 6,", loaded, error));
+    CHECK(!galah::LoadGraphJson("{\"version\": 7,", loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
     CHECK_EQ(loaded.nodes.size(), 1u);
   }
@@ -79,14 +79,14 @@ void RunGraphJsonChecks()
     galah::GraphStateError error;
     CHECK(!galah::LoadGraphJson("{\"version\": 5, \"nodes\": []}", loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::UnknownVersion);
-    CHECK(error.message.find("pre-split") != std::string::npos);
+    
   }
 
   // A node without a type is invalid.
   {
     galah::GraphDesc loaded;
     galah::GraphStateError error;
-    CHECK(!galah::LoadGraphJson("{\"version\": 6, \"nodes\": [{\"id\": 1}]}", loaded, error));
+    CHECK(!galah::LoadGraphJson("{\"version\": 7, \"nodes\": [{\"id\": 1}]}", loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
   }
 
@@ -95,7 +95,7 @@ void RunGraphJsonChecks()
     galah::GraphDesc loaded;
     galah::GraphStateError error;
     CHECK(!galah::LoadGraphJson(
-      "{\"version\": 6, \"nodes\": [{\"id\": 1, \"type\": \"gain\", "
+      "{\"version\": 7, \"nodes\": [{\"id\": 1, \"type\": \"gain\", "
       "\"parameters\": {\"gain\": \"loud\"}}]}",
       loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
@@ -107,7 +107,7 @@ void RunGraphJsonChecks()
     galah::GraphDesc loaded;
     galah::GraphStateError error;
     CHECK(!galah::LoadGraphJson(
-      "{\"version\": 6, \"nodes\": [], \"wires\": [{\"fromNode\": 0}]}", loaded, error));
+      "{\"version\": 7, \"nodes\": [], \"wires\": [{\"fromNode\": 0}]}", loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
   }
 
@@ -166,9 +166,31 @@ void RunGraphJsonChecks()
     galah::GraphDesc loaded;
     galah::GraphStateError error;
     CHECK(!galah::LoadGraphJson(
-      "{\"version\": 6, \"nodes\": [{\"id\": 1, \"type\": \"exposed_value\", "
+      "{\"version\": 7, \"nodes\": [{\"id\": 1, \"type\": \"exposed_value\", "
       "\"exposure\": {\"id\": \"x\", \"flags\": [\"nope\"]}}]}",
       loaded, error));
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
   }
+
+  // A subgraph reference round-trips through JSON.
+  {
+    galah::GraphDesc graph;
+    graph.nodes.resize(1);
+    graph.nodes[0].id = 6;
+    graph.nodes[0].typeId = "subgraph";
+    graph.nodes[0].subgraphPath = "components/amp.galahlab.json";
+
+    const std::string json = galah::SaveGraphJson(graph);
+    CHECK(json.find("\"subgraph\": \"components/amp.galahlab.json\"") !=
+          std::string::npos);
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson(json, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 1u);
+    CHECK_EQ(loaded.nodes[0].subgraphPath,
+             std::string("components/amp.galahlab.json"));
+  }
 }
+
+

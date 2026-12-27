@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -70,20 +71,32 @@ public:
       desc.typeId = type.typeId;
       std::unique_ptr<Processor> processor = registry.Create(desc);
 
-      if (!processor)
+      if (!processor && !galah::IsSubgraphNodeType(type.typeId))
         continue;
 
       NodeTypeInfo info;
       info.typeId = type.typeId;
-      info.inputPorts = processor->NumInputPorts();
-      info.outputPorts = processor->NumOutputPorts();
-      info.parameters = processor->GetParameterDescs();
+      info.inputPorts = processor ? processor->NumInputPorts() : 0;
+      info.outputPorts = processor ? processor->NumOutputPorts() : 0;
+      if (processor)
+        info.parameters = processor->GetParameterDescs();
       info.fileStateKey = type.fileStateKey;
       info.fileExtension = type.fileExtension;
       info.description = type.description;
       mTypes.emplace(type.typeId, std::move(info));
     }
   }
+
+  /** Resolver for a subgraph node's ports from its referenced lab file. The
+   *  canvas and catalog ask this instead of the zero-port catalog entry. */
+  void SetSubgraphPortsResolver(std::function<NodePorts(const NodeDesc&)> resolver)
+  {
+    mSubgraphPorts = std::move(resolver);
+    mPortCache.clear();
+  }
+
+  /** Drops cached port shapes (for example after a subgraph file was reloaded). */
+  void ClearPortCache() { mPortCache.clear(); }
 
   const NodeTypeInfo* Find(const std::string& typeId) const
   {
@@ -108,6 +121,17 @@ public:
 
     if (info == nullptr)
       return {};
+
+    if (galah::IsSubgraphNodeType(node.typeId) && mSubgraphPorts)
+    {
+      const std::string key = "subgraph|" + node.subgraphPath;
+      const auto cached = mPortCache.find(key);
+
+      if (cached != mPortCache.end())
+        return cached->second;
+
+      return mPortCache.emplace(key, mSubgraphPorts(node)).first->second;
+    }
 
     bool shaped = false;
 
@@ -150,6 +174,7 @@ private:
   ProcessorRegistry mRegistry;
   std::map<std::string, NodeTypeInfo> mTypes;
   mutable std::map<std::string, NodePorts> mPortCache;
+  std::function<NodePorts(const NodeDesc&)> mSubgraphPorts;
 };
 
 /**
