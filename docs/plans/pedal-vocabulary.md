@@ -3,7 +3,7 @@
 **Status:** proposed (review complete, Phases 0-6 open; nothing in this plan is
 implemented yet).
 **Created:** 2026-12-27.
-**Updated:** 2026-12-27.
+**Updated:** 2026-12-28.
 **Basis:** review of the current processor and logic vocabulary, `galahiplug`
 controls, Control Gallery and product host behavior against the guitar/bass
 pedal families.
@@ -38,9 +38,12 @@ Follow the existing design rules:
 
 ## Handoff - how to pick this up
 
-**Current state (2026-12-27):** the vocabulary review is complete and this plan
-is proposed; no processor, UI or format work from it has started. The plan and
-its links from `README.md`, `AGENTS.md`, `docs/plans/galah-platform.md` and
+**Current state (2026-12-28):** the vocabulary review is complete and this
+plan is proposed; no processor, UI or format work from it has started. Runtime
+NAM/IR file selection (`nam_loader`/`ir_loader`, `exposed_file`, `file_selector`)
+and host-driven input layout landed separately on 2026-12-28; they do not
+implement any Phase 0-6 item below. The plan and its links from `README.md`,
+`AGENTS.md`, `docs/plans/galah-platform.md` and
 `docs/design/processor-contract.md` are the only related changes.
 
 1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md` (if present),
@@ -475,9 +478,10 @@ larger algorithms; decide scope before implementing:
 ### Product UI/schema changes
 
 - New element types/style values are a `UiSpec`/project schema change:
-  bump `StudioProject::kProjectVersion` (currently 2) and record it in
-  `docs/design/state-versions.md`; older project versions upgrade to defaults
-  where possible and newer versions are rejected. Update
+  bump `StudioProject::kProjectVersion` (currently 2, which already includes
+  the `file_selector` element from the runtime file-selection work) and record
+  it in `docs/design/state-versions.md`; older project versions upgrade to
+  defaults where possible and newer versions are rejected. Update
   `UiSpec.cpp` (`UiElementTypeName`, styles, default sizes, validation),
   `UiElementFactory.cpp`, `GalahStudio` element picker/icons/editor fields,
   `ProductRuntime`/tests, and `GalahHost` bindings if needed.

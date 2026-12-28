@@ -19,10 +19,13 @@ Product authoring is split across three parts:
    plugin (standalone, VST3 or CLAP).
 
 Exposed parameters live in the graph as explicit `exposed_value` and
-`exposed_output` nodes configured inline in GalahLab. Exposed nodes inside a
+`exposed_output` nodes configured inline in GalahLab. Exposed files use an
+explicit `exposed_file` node wired to a loader's file socket (`nam_loader` /
+`ir_loader`); a product UI `file_selector` element browses for the file and the
+selected path lives in the loader node's state. Exposed nodes inside a
 referenced subgraph stay internal to that subgraph; a product that needs to
-expose one adds its own top-level node in the main graph. Old pre-split
-product documents and descriptors are not supported.
+expose one adds its own top-level node in the main graph. Old pre-split product
+documents and descriptors are not supported.
 
 ## Screenshots
 
@@ -38,10 +41,10 @@ product documents and descriptors are not supported.
 
 | Path | Purpose |
 |---|---|
-| `libs/galah` | Headless platform core: processors, ports, wires, mixers, latency compensation, control wires, graph compilation and versioned graph state |
-| `libs/galahnam` | Neural Amp Modeler and impulse response processor integration |
+| `libs/galah` | Headless platform core: processors, ports, wires, mixers, latency compensation, control/file wires, graph compilation and versioned graph state |
+| `libs/galahnam` | Neural Amp Modeler and impulse response processor integration, including runtime-selectable loader nodes |
 | `libs/galahiplug` | Reusable iPlug2 controls, the pure graph document, the studio project archive, UI spec and the single element-to-control factory |
-| `libs/galahhost` | Generic product wrapper: host parameter registration, runtime graph, product state/presets, `ProductPlugin` and `galah_add_product()` |
+| `libs/galahhost` | Generic product wrapper: host parameter registration, runtime graph, product state/presets, shared chrome, fit/scale resizable UI, `ProductPlugin` and `galah_add_product()` |
 | `src/GalahLab` | Pure graph editor (standalone + Wasm), including reusable subgraph/component nodes and explode |
 | `src/GalahStudio` | Product UI designer (standalone + Wasm): metadata, UI elements/theme, live preview and studio archive save/load |
 | `examples/ControlGallery` | Visual reference gallery for the `galahiplug` control kit |
@@ -85,17 +88,23 @@ Only Windows has been built and run so far. Tests can also be run with the
 ## Formats and product builds
 
 - **GalahLab document** (`.galahlab.json`, v11): pure graph, node positions,
-  inline exposed-node config and relative subgraph references. No UI spec,
-  theme, product metadata or resources.
+  inline exposed-node/file config, file wires and relative subgraph
+  references. No UI spec, theme, product metadata or resources.
 - **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v2):
   `project.galahstudio.json` (metadata including semantic `product.version`,
-  UI spec/theme and element bindings), `main.galahlab.json`, `labs/` for
-  referenced lab files and `resources/` for fonts/images.
-- **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2.
+  UI spec/theme and element bindings including `file_selector`),
+  `main.galahlab.json`, `labs/` for referenced lab files and `resources/` for
+  fonts/images.
+- **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2,
+  embedding graph chunk/JSON v9 (v7/v8 upgrade through the graph codecs);
+  selected file paths travel in the graph node state.
 - **`galah_add_product()`** embeds the studio archive in the product binary
   and derives iPlug's `PLUG_VERSION_HEX` / `PLUG_VERSION_STR` from the
   archive's `product.version`. Products link `Galah::galahhost` and derive
-  from `galah::host::ProductPlugin`.
+  from `galah::host::ProductPlugin`. Product windows fit/scale their designed
+  `UiSpec` canvas centered in the host or standalone window (set
+  `PLUG_HOST_RESIZE 1` in `config.h`); the standalone footer is app-only and
+  the VST3/CLAP window uses the host's resizing chrome.
 
 The full format registry and migration/rejection rules are in
 [`docs/design/state-versions.md`](docs/design/state-versions.md); the

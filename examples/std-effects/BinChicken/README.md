@@ -21,14 +21,17 @@ built by `galahhost` from its product studio archive.
   `ID_PREFERENCES` settings action.
 - `resources/` - the source fonts and `background.png`, packaged into the
   archive and referenced by file name; a new font or image must be added to
-  both the archive and the theme/UI references.
+  both the archive and the theme/UI references. The archive also carries
+  `resources/fonts/remixicon.ttf` and `resources/fonts/fontaudio.ttf` for the
+  shared product chrome.
 
 ## Header, footer and presets
 
-The product wrapper draws a fixed header with the searchable preset dropdown
-in every format (standalone, VST3 and CLAP). The standalone app adds a footer
-with the DSP/latency readout and the settings button. Presets are stored as
-`.galahpreset` JSON files under
+The product wrapper draws a header with the searchable preset dropdown in
+every format (standalone, VST3 and CLAP); the designed UI canvas is fit/scaled
+and centered when the window is resized. The standalone app adds a footer with
+the DSP/latency readout, the Mono/Stereo input test toggle and the settings
+button. Presets are stored as `.galahpreset` JSON files under
 `%APPDATA%\Koalatee Audio\Bin Chicken\presets` on Windows (with platform
 equivalents on macOS/Linux); the built-in **Default** preset restores the
 document's defaults. See `docs/design/state-versions.md` for the versioned

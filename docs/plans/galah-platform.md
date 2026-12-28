@@ -1,12 +1,14 @@
 # Galah platform plan
 
 **Status:** in progress (G0-G7, G9-G10 and G13's GalahLab/GalahStudio/GalahHost
-split are implemented, with the split formats merged; G8 has the pedal-board
-view deferred to G12; G11 is the first product - P0-P8 done, final listening
-acceptance is still a manual check; G12 is not started; G13's only open item
-is a manual interactive canvas-editing check).
+split are implemented, with the split formats merged; runtime NAM/IR file
+selection, host-driven input layout and fit/scale resizable product windows
+are implemented and merged; G8 has the pedal-board view deferred to G12; G11
+is the first product - P0-P8 done, final listening acceptance is still a
+manual check; G12 is not started; G13's only open item is a manual interactive
+canvas-editing check).
 **Created:** 2026-12-16.
-**Updated:** 2026-12-27.
+**Updated:** 2026-12-28.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
 before G1. Each later phase depends on the previous one; the product phases
 also depend on the Dropbear Loader checkout.
@@ -100,7 +102,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
    rejects an out-of-range one with a diagnostic naming the node and the
    parameter; the app may narrow the domain further, never widen it.
 6. **State model** - a versioned graph chunk: node type ids, named
-   parameters, wires and layout. Composite graphs nest their children's
+   parameters and wires; external input layout is supplied by the host at
+   compile time and not persisted. Composite graphs nest their children's
    state. The binary chunk is canonical; a JSON codec with the same version
    serves the graph editor and debugging.
 7. **Composition and recursion** - a pedal is a subgraph; a product is a
@@ -354,9 +357,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     click action.
   - [x] **Header actions:** new-project icon button, confirming through a modal
     first when there are unsaved changes.
-  - [x] **Header actions:** native iPlug menu bar removed; a settings icon
-    button opens the preferences dialog (the accelerator table stays for the
-    debug shortcuts).
+  - [x] **Header actions:** native iPlug menu bar removed; the settings icon
+    now lives in the standalone footer (moved there with the status readout
+    and input test toggle on 2026-12-28) and opens the preferences dialog (the
+    accelerator table stays for the debug shortcuts).
   - [x] **Search field:** make it a themed galahiplug input - the text entry
     currently turns white because its colors are not taken from the Theme.
     (`TextEntryControl` now styles both the field and the entry from the Theme.)
@@ -479,10 +483,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `.galahpreset` JSON files under `<user config>/<manufacturer>/<product>/
     presets` (`%APPDATA%\Koalatee Audio\Bin Chicken\presets` on Windows), and
     the state formats/migration path are documented in
-    `docs/design/state-versions.md`. GalahLab's LAYOUT EDITOR preview draws
-    matching placeholders for the fixed chrome, and image elements may be
-    placed past the canvas edge (clipped). P8 remains partial: macros,
-    parameter switches and the structural switch model are in; switch-driven
+    `docs/design/state-versions.md`. GalahStudio's preview draws matching
+    placeholders for the fixed chrome, and image elements may be placed past
+    the canvas edge (clipped). P8 remains partial: macros, parameter switches
+    and the structural switch model are in; switch-driven
     structural disabling and disabling UI controls bound to inactive
     parameters are open.
   - **2026-12-23:** P5 detour into `galahhost`: `ProductState` (versioned
@@ -492,22 +496,25 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     theme and editor extras. The VST3 validator (47 tests, including state
     transitions) runs from the new `scripts/vst3-validator.ps1`.
   - **2026-12-24 (P8):** P8 is done: `switch_structural` drives structural branch disabling; document-driven bypass/on-off via graph branches and bound footswitch/LED elements; inactive UI controls disable themselves; new `noise_gate`, `compressor`, `reverb` and `band_splitter` composite nodes plus `ir_stereo`/NAM `lite` registration; canvas structural state. Verified with tests and the VST3/CLAP validators.
-  - **2026-12-25 (P8 usability rework):** channel layouts are now derived from the graph (external input layout on the lab "in" node; flexible processors inherit along wires; no per-node `channels` toggle). Logic blocks are graph nodes connected by `GraphDesc::controlWires` through parameter input/output sockets (`macro`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select`); the product-level macros/calculations lists were removed (document v6 migrates them).
+  - **2026-12-25 (P8 usability rework):** channel layouts are now derived from the graph (external input layout on the lab "in" node; flexible processors inherit along wires; no per-node `channels` toggle). Logic blocks are graph nodes connected by `GraphDesc::controlWires` through parameter input/output sockets (`macro`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select`); the product-level macros/calculations lists were removed (document v6 migrates them). The input-layout ownership was superseded on 2026-12-28: the host supplies the layout at compile time and it is no longer persisted; the lab/studio footer toggle is a test-only stand-in.
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and
   acceptance to be filled in with the product adoption.
 - [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** Implemented and
   merged (2026-12-27): split product authoring into a reusable pure-graph lab
-  (`.galahlab.json`, v9), a product UI studio (`.galahstudio.zip`, archive v1
-  / project v2) and a host library that embeds the archive. Exposed parameters
-  are explicit `exposed_value`/`exposed_output` graph nodes with inline typed
-  configuration on `NodeDesc`; the Parameters tab and separate product
+  (`.galahlab.json`, v11 with graph chunk/JSON v9), a product UI studio
+  (`.galahstudio.zip`, archive v1 / project v2) and a host library that embeds
+  the archive. Exposed parameters are explicit `exposed_value`/`exposed_output`
+  graph nodes with inline typed configuration on `NodeDesc`; runtime file
+  selection adds `exposed_file` nodes wired to loader file slots and
+  `file_selector` UI elements. The Parameters tab and separate product
   descriptor are gone; subgraph/component nodes reference other lab files by
   relative path and can be exploded/flattened. This is a deliberate format
   break: old v7 product documents, descriptors, state and presets are
   rejected, not migrated. Full release build, tests, CLAP/VST3 validators and
-  off-screen captures passed. Remaining: manual/interactive GalahLab
+  off-screen captures passed; hosted VST3 file selection was checked manually
+  in Reaper on 2026-12-28. Remaining: manual/interactive GalahLab
   canvas-editing check (not possible in Den mode). Formats are listed in
   `docs/design/state-versions.md`.
 
@@ -530,10 +537,22 @@ None right now.
 - **Tool split (2026-12-27):** GalahLab edits reusable pure graph files
   (`.galahlab.json`); GalahStudio edits the product UI on top of a lab file and
   saves `.galahstudio.zip` (project file, main lab file, `labs/` dependencies
-  and `resources/`); GalahHost embeds and hosts the archive. Exposed values and
-  outputs are explicit graph nodes configured inline on `NodeDesc`; the
-  Parameters tab, product descriptor and old v7 formats are dropped rather than
-  migrated; see `docs/design/state-versions.md` for the current formats.
+  and `resources/`); GalahHost embeds and hosts the archive. Exposed values,
+  outputs and files are explicit graph nodes configured inline on `NodeDesc`
+  (`exposed_file` drives loader file slots over `fileWires`); the Parameters
+  tab, product descriptor and old v7 formats are dropped rather than migrated;
+  see `docs/design/state-versions.md` for the current formats.
+- **Runtime NAM/IR file selection (2026-12-28):** `nam_loader` / `ir_loader`
+  share the fixed NAM/IR DSP and expose a `"file"` slot; the selected absolute
+  path stays in the loader node's opaque state so host state and presets carry
+  it. File selection is UI state, not a host parameter; `file_selector` binds
+  through `UiBinding` to the exposed file id.
+- **Host-driven input layout and product fit/scale (2026-12-28):** `.galahlab`
+  v11 and graph chunk/JSON v9 stop persisting external input layouts;
+  `ProductRuntime::Prepare/Rebuild` take the host's layout and the tool footer
+  toggle is a test-only stand-in. Product windows set `PLUG_HOST_RESIZE 1` and
+  fit/scale the designed `UiSpec` canvas centered in the window like
+  GalahStudio's preview.
 - `Processor` is the public name (`Transform` was only a short form).
 - Host parameter surface: iPlug2 parameter counts are runtime ints, so a
   product registers a curated list of exposed parameters and maps them onto the
@@ -592,3 +611,6 @@ None right now.
 | 2026-12-19 | Control gallery | Done | `examples/ControlGallery` previews the `galahiplug` kit (theme palette, chrome, parameter fields, dial knobs, tab switch, modal stack, graph canvas) as a standalone APP; builds and runs, `galah_tests` passes |
 | 2026-12-19 | Theme fonts + gallery | Done | `Theme::fontBody`/`fontDisplay`; IBM Plex Sans Medium and Space Grotesk bundled in the gallery with a root `THIRD_PARTY_NOTICES.md` and `LICENSES/`; the palette panel height now derives from the theme so the type samples never clip |
 | 2026-12-27 | G13 tool split | Decided | Split GalahLab / GalahStudio / GalahHost; pure `.galahlab.json` graphs with `exposed_value`/`exposed_output` nodes configured inline on `NodeDesc`, subgraph/component nodes for reusable lab files, `.galahstudio.zip` product archive and embedded host loading; old v7 formats rejected. Documented in `docs/design/state-versions.md` and `docs/design/processor-contract.md`; implemented and merged with legacy formats removed and BinChicken converted |
+| 2026-12-28 | Runtime NAM/IR file selection | Done | `nam_loader`/`ir_loader` (mono or per-channel stereo), `exposed_file` + `fileWires`, `FileSelectorControl`/`file_selector`, path persistence in node state and host rebuild; graph chunk/JSON v8 then v9 (input layout dropped), lab v11; ctest, VST3 validator and manual hosted VST3 file selection passed. Temporary LoaderTest example used for verification and removed before merge |
+| 2026-12-28 | Host-driven input layout | Done | External input layouts are no longer persisted; `ProductRuntime::Prepare/Rebuild` take the host layout (DAW channel count or standalone input setting); GalahLab and GalahStudio footers carry status, test-only Mono/Stereo toggle and settings cog, with the resize-corner space reserved; merged into Develop |
+| 2026-12-28 | Product fit/scale windows | Done | Products fit/scale the designed `UiSpec` canvas centered on resize like GalahStudio's preview; `ProductPlugin` rebuilds scaled layout/theme/chrome, examples set `PLUG_HOST_RESIZE 1`, Windows standalone gets a resizable frame; merged into Develop |

@@ -18,9 +18,12 @@ embeds and runs.
   metadata, not part of the path, so a pedal can change category without a
   move.
 - **Lab files:** `<Pedal>.galahlab.json` is the pedal graph (with inline
-  `exposed_value`/`exposed_output` nodes and any subgraph references);
+  `exposed_value`/`exposed_output` nodes, `exposed_file` file selectors wired
+  to runtime loader nodes where needed, and any subgraph references);
   `<Pedal>.audition.galahlab.json` is the lab test rig (the pedal into a clean
   amp and cab). The product graph stays the pedal alone.
 - **Studio archive:** `<Pedal>.galahstudio.zip` carries the product metadata,
   UI spec/theme, main lab file, referenced labs and resources, and is what
-  `galah_add_product()` embeds in the product build.
+  `galah_add_product()` embeds in the product build. Product archives include
+  `resources/fonts/remixicon.ttf` and `resources/fonts/fontaudio.ttf` for the
+  fixed product chrome; image assets stay to `.png`/`.jpg`/`.jpeg`.
