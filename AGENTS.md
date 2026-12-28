@@ -325,7 +325,11 @@ are implemented. See `docs/design/state-versions.md` for the formats and
   cog, and GalahStudio draws product placeholders with the same functions.
   Both tools reserve iPlug's 20 px corner-resizer square to the right of the
   footer controls because the resizer wins hit testing over ordinary controls.
-  Its
+  Products fit/scale their designed `UiSpec` canvas centered in the host or
+  standalone window (the GalahStudio preview mapping): `ProductPlugin` rebuilds
+  the layout on resize, scales the theme/element/chrome coordinates from
+  `UiSpec.width`/`height`, and products set `PLUG_HOST_RESIZE 1`; the Windows
+  standalone wrapper also adds a resizable frame. Its
   measurements come from `galahiplug::Theme::chrome` (derived from the type
   scale and padding by `Theme::ResetChrome()`); don't hard-code chrome sizes.
   User presets are `.galahpreset` JSON files under `<user config>/<manufacturer>/

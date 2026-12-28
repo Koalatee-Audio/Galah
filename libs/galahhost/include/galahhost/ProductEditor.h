@@ -64,5 +64,6 @@ struct ProductUi
 ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
                             const iplug::StudioProject& project,
                             const iplug::Theme& theme,
-                            const ProductUiBinding& binding);
+                            const ProductUiBinding& binding,
+                            const ::iplug::igraphics::IRECT& frame, float scale = 1.f);
 } // namespace galah::host

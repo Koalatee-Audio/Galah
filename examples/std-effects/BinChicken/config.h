@@ -34,7 +34,7 @@
 #define PLUG_HEIGHT 620
 #define PLUG_FPS 60
 #define PLUG_SHARED_RESOURCES 0
-#define PLUG_HOST_RESIZE 0
+#define PLUG_HOST_RESIZE 1
 
 #define AUV2_ENTRY BinChicken_Entry
 #define AUV2_ENTRY_STR "BinChicken_Entry"

@@ -41,7 +41,8 @@ std::vector<std::string> ElementLabels(const iplug::StudioProject& project,
 ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
                             const iplug::StudioProject& project,
                             const iplug::Theme& theme,
-                            const ProductUiBinding& binding)
+                            const ProductUiBinding& binding,
+                            const ::iplug::igraphics::IRECT& frame, float scale)
 {
   using namespace ::iplug::igraphics;
 
@@ -59,15 +60,17 @@ ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
   uiBinding.bitmap = binding.bitmap;
   // The product editor is the designed canvas: anything hanging past it is
   // clipped.
-  uiBinding.clipBounds = graphics.GetBounds();
+  uiBinding.clipBounds = frame;
 
-  // The product's spec coordinates are the editor's pixels.
+  // The product's spec coordinates are fitted into the centred frame (the
+  // same mapping GalahStudio's preview uses); the theme is already scaled.
   std::vector<iplug::AttachedUiElement> attached = iplug::AttachUiElements(
     graphics, project.Ui(), theme, uiBinding,
-    [](const iplug::UiElement& element)
+    [&frame, scale](const iplug::UiElement& element)
     {
-      return IRECT(element.x, element.y, element.x + element.width,
-                   element.y + element.height);
+      return IRECT(frame.L + element.x * scale, frame.T + element.y * scale,
+                   frame.L + (element.x + element.width) * scale,
+                   frame.T + (element.y + element.height) * scale);
     });
 
   ProductUi ui;

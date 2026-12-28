@@ -215,6 +215,13 @@ private:
   bool mRefreshUiActive = true;
   void RefreshInputButton();
   galah::iplug::IconButtonControl* mInputButton = nullptr;
+  // Fit/scale layout for the current editor bounds: the designed product
+  // canvas maps into mProductFrame, with theme metrics scaled by
+  // mProductScale. Controls keep references to mScaledTheme for their
+  // lifetime; it is rebuilt with the layout.
+  galah::iplug::Theme mScaledTheme;
+  ::iplug::igraphics::IRECT mProductFrame;
+  float mProductScale = 1.f;
 #endif
   // Standalone input mode: true feeds both host input channels, false feeds
   // channel 1 only (duplicated for a stereo graph). Persisted per product.

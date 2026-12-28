@@ -56,6 +56,50 @@ std::string Trimmed(const std::string& text)
   return text.substr(start, end - start);
 }
 
+/** Theme metrics scaled for a fitted product layout; colors and fonts stay. */
+galah::iplug::Theme ScaledTheme(const galah::iplug::Theme& base, float scale)
+{
+  galah::iplug::Theme scaled = base;
+  scaled.textSmall = base.textSmall * scale;
+  scaled.textNormal = base.textNormal * scale;
+  scaled.textLarge = base.textLarge * scale;
+  scaled.textTitle = base.textTitle * scale;
+  scaled.padding = base.padding * scale;
+  scaled.chrome.headerHeight = base.chrome.headerHeight * scale;
+  scaled.chrome.footerHeight = base.chrome.footerHeight * scale;
+  scaled.chrome.dropdownHeight = base.chrome.dropdownHeight * scale;
+  scaled.chrome.dropdownMaxWidth = base.chrome.dropdownMaxWidth * scale;
+  scaled.chrome.sideMargin = base.chrome.sideMargin * scale;
+  scaled.chrome.settingsButtonSize = base.chrome.settingsButtonSize * scale;
+  scaled.chrome.settingsButtonInset = base.chrome.settingsButtonInset * scale;
+  scaled.chrome.menuMaxWidth = base.chrome.menuMaxWidth * scale;
+  scaled.chrome.menuMaxHeight = base.chrome.menuMaxHeight * scale;
+  return scaled;
+}
+
+struct ProductFit
+{
+  ::iplug::igraphics::IRECT frame;
+  float scale = 1.f;
+};
+
+/** Fits the designed canvas into the editor bounds, centered (the GalahStudio
+ *  preview's mapping: the part left over is the product background). */
+ProductFit FitProduct(const ::iplug::igraphics::IRECT& bounds, float designWidth,
+                      float designHeight)
+{
+  const float width = std::max(1.f, designWidth);
+  const float height = std::max(1.f, designHeight);
+  const float scale = std::max(0.01f, std::min(bounds.W() / width, bounds.H() / height));
+  const float fittedWidth = width * scale;
+  const float fittedHeight = height * scale;
+  return {::iplug::igraphics::IRECT(bounds.MW() - fittedWidth * 0.5f,
+                                    bounds.MH() - fittedHeight * 0.5f,
+                                    bounds.MW() + fittedWidth * 0.5f,
+                                    bounds.MH() + fittedHeight * 0.5f),
+          scale};
+}
+
 } // namespace
 
 ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
@@ -89,6 +133,19 @@ void ProductPlugin::FinishConstruction()
 #if IPLUG_EDITOR
   mLayoutFunc = [this](::iplug::igraphics::IGraphics* graphics)
   {
+    // Rebuild on every resize: product UI is designed on a fixed canvas and
+    // fitted/scaled into the window like GalahStudio's preview.
+    if (graphics->NControls() == 0)
+      graphics->SetLayoutOnResize(true);
+    else
+      graphics->RemoveControls(0);
+
+    const galah::iplug::UiSpec& spec = mRuntime.Project().Ui();
+    const ProductFit fit = FitProduct(graphics->GetBounds(), static_cast<float>(spec.width),
+                                      static_cast<float>(spec.height));
+    mProductFrame = fit.frame;
+    mProductScale = fit.scale;
+    mScaledTheme = ScaledTheme(mTheme, mProductScale);
     AttachEditor(*graphics);
     AttachChrome(*graphics);
   };
@@ -115,6 +172,8 @@ void ProductPlugin::ApplyDocumentTheme()
 
   if (!mDisplayFont.empty())
     mTheme.fontDisplay = mDisplayFont.c_str();
+
+  mScaledTheme = mTheme;
 }
 
 #if IPLUG_EDITOR
@@ -122,9 +181,27 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
 {
 #if defined(APP_API) && defined(OS_WIN)
   // The standalone window title bar follows the product's theme; hosted
-  // formats leave the host's window chrome alone.
-  galah::iplug::ApplyDarkTitleBar(graphics.GetWindow(),
-                                  galah::iplug::ThemeIsDark(mTheme));
+  // formats leave the host's window chrome alone. On Windows the standalone
+  // dialog also gets a resizable frame so the fitted product UI can scale.
+  if (mAssetsGraphics != &graphics)
+  {
+    galah::iplug::ApplyDarkTitleBar(graphics.GetWindow(),
+                                    galah::iplug::ThemeIsDark(mTheme));
+
+    if (HWND window = GetAncestor(static_cast<HWND>(graphics.GetWindow()), GA_ROOT))
+    {
+      const LONG_PTR style = GetWindowLongPtr(window, GWL_STYLE);
+      const LONG_PTR resizable = style | WS_THICKFRAME | WS_MAXIMIZEBOX;
+
+      if (resizable != style)
+      {
+        SetWindowLongPtr(window, GWL_STYLE, resizable);
+        SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                       SWP_NOACTIVATE);
+      }
+    }
+  }
 #endif
 
   // Fonts and images come from the studio archive resources: load them by
@@ -197,7 +274,8 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
   };
   binding.filePath = [this](const std::string& id) { return mRuntime.ExposedFilePath(id); };
   binding.chooseFile = [this](const std::string& id) { ChooseExposedFile(id); };
-  ProductUi ui = AttachProductUi(graphics, mRuntime.Project(), mTheme, binding);
+  ProductUi ui = AttachProductUi(graphics, mRuntime.Project(), mScaledTheme, binding,
+                                 mProductFrame, mProductScale);
   mMeters = std::move(ui.meters);
   mAttachedUi = std::move(ui.elements);
   mRefreshUiActive = true;
@@ -283,6 +361,8 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
   using namespace ::iplug::igraphics;
 
   const IRECT bounds = graphics.GetBounds();
+  const IRECT frame = mProductFrame;
+  const galah::iplug::Theme& theme = mScaledTheme;
   // A new IGraphics rebuilds the chrome: forget the previous editor's controls.
   mPresetModalStack.Clear();
   mPresetDropdown = nullptr;
@@ -291,10 +371,10 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
 
   // Header: full-width strip with the centred preset dropdown.
   graphics.AttachControl(
-    new iplug::HeaderBackgroundControl(ProductHeaderBounds(bounds, mTheme), mTheme));
+    new iplug::HeaderBackgroundControl(ProductHeaderBounds(frame, theme), theme));
 
   auto* dropdown =
-    new iplug::PresetDropdownControl(ProductPresetDropdownBounds(bounds, mTheme), mTheme);
+    new iplug::PresetDropdownControl(ProductPresetDropdownBounds(frame, theme), theme);
   dropdown->SetName(mCurrentPresetName);
   dropdown->OnOpen = [this]() { OpenPresetMenu(); };
   graphics.AttachControl(dropdown);
@@ -303,22 +383,22 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
 #if defined(APP_API)
   // Footer (standalone only): status readout on the left, settings on the right.
   graphics.AttachControl(
-    new iplug::FooterBackgroundControl(ProductFooterBounds(bounds, mTheme), mTheme));
+    new iplug::FooterBackgroundControl(ProductFooterBounds(frame, theme), theme));
 
-  auto* status = new ProductStatusControl(ProductStatusBounds(bounds, mTheme), mTheme);
+  auto* status = new ProductStatusControl(ProductStatusBounds(frame, theme), theme);
   status->SetTooltip("The processor icon is this product's share of audio-callback time; the "
                       "timer is graph latency plus the device buffer round trip.");
   graphics.AttachControl(status, kStatusReadoutTag);
 
   const IText iconText =
-    IText(mTheme.textNormal, EAlign::Center, mTheme.dimText).WithFont(iplug::kRemixIconFont);
+    IText(theme.textNormal, EAlign::Center, theme.dimText).WithFont(iplug::kRemixIconFont);
   const IText inputIconText =
-    IText(mTheme.textNormal, EAlign::Center, mTheme.dimText)
+    IText(theme.textNormal, EAlign::Center, theme.dimText)
       .WithFont(iplug::kFontaudioFont);
   const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
   auto* inputButton = new iplug::IconButtonControl(
-    ProductInputButtonBounds(bounds, mTheme), [this](IControl*) { ToggleInputStereo(); },
-    inputStereo ? iplug::kIconFauStereo : iplug::kIconFauMono, inputIconText, mTheme.text);
+    ProductInputButtonBounds(frame, theme), [this](IControl*) { ToggleInputStereo(); },
+    inputStereo ? iplug::kIconFauStereo : iplug::kIconFauMono, inputIconText, theme.text);
   inputButton->SetTooltip(inputStereo
                              ? "Stereo input: using both input channels (click for mono)."
                              : "Mono input: using input channel 1 only (click for stereo).");
@@ -326,14 +406,14 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
   mInputButton = inputButton;
 
   graphics.AttachControl(new iplug::IconButtonControl(
-    ProductSettingsButtonBounds(bounds, mTheme), [this](IControl*) { OpenSettings(); },
-    iplug::kIconRiSettings3Line, iconText, mTheme.text));
+    ProductSettingsButtonBounds(frame, theme), [this](IControl*) { OpenSettings(); },
+    iplug::kIconRiSettings3Line, iconText, theme.text));
 #endif
 
   // The searchable preset browser sits above the whole editor and stays hidden
   // until the header dropdown asks for it.
   mPresetModal =
-    new iplug::PresetMenuModal(bounds, ProductPresetMenuBounds(bounds, mTheme), mTheme);
+    new iplug::PresetMenuModal(bounds, ProductPresetMenuBounds(frame, theme), theme);
   mPresetModal->OnLoad = [this](const std::string& name) { LoadPreset(name); };
   mPresetModal->OnSave = [this](const std::string& name) { return SavePreset(name); };
   mPresetModal->OnDelete = [this](const std::string& name) { DeletePreset(name); };
