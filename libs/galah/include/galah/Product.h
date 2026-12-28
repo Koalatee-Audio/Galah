@@ -1,0 +1,136 @@
+#pragma once
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "galah/Graph.h"
+#include "galah/Parameter.h"
+
+namespace galah
+{
+class RuntimeGraph;
+
+/**
+ * One graph parameter exposed by a product: a curated entry from the graph's
+ * flattened namespace with a stable product id and its own display policy.
+ *
+ * The graph keeps the honest domain. The exposed range may narrow it for the
+ * UI or the host, never widen it; ValidateExposedParameters() checks that
+ * against a compiled graph.
+ */
+struct ExposedParameter
+{
+  /** Stable product id ("drive"); survives graph edits. */
+  std::string id;
+  /** Graph parameter path: "n<nodeId>/<parameter id>". */
+  std::string path;
+  /** Display name. */
+  std::string name;
+  /** Grouping label for the UI and the host ("Amp"); may be empty. */
+  std::string group;
+  double minValue = 0.0;
+  double maxValue = 0.0;
+  double defaultValue = 0.0;
+  /** Display skew (1 = linear); must be positive. */
+  double skew = 1.0;
+  /** Display unit ("dB", "Hz"); may be empty. */
+  std::string unit;
+  /** Multiplier applied when the value is displayed (100 for linear gain as
+   *  percent); the stored and host values stay unscaled. */
+  double displayScale = 1.0;
+  ParameterFlags flags = ParameterFlags::None;
+  /** Optional display names for stepped values. */
+  std::vector<std::string> valueLabels;
+};
+
+/**
+ * How an exposed parameter is offered to a host or a preview control:
+ * a toggle (Boolean, 0/1), a choice (Stepped with at least two labels on an
+ * integer range), or a continuous number. Both the product host registration
+ * and the lab preview derive their parameter from this one classification.
+ */
+struct HostParameterDomain
+{
+  enum class Kind
+  {
+    Continuous,
+    Toggle,
+    Choice
+  };
+
+  Kind kind = Kind::Continuous;
+  double minValue = 0.0;
+  double maxValue = 1.0;
+  double defaultValue = 0.0;
+  /** Two labels for Toggle (Off/On by default), one per value for Choice. */
+  std::vector<std::string> valueLabels;
+};
+
+/** Classifies an exposed parameter and resolves the real domain it presents. */
+HostParameterDomain HostParameterDomainOf(const ExposedParameter& parameter);
+
+/** A product version in MAJOR.MINOR.PATCH form. */
+struct ProductVersion
+{
+  int major = 0;
+  int minor = 0;
+  int patch = 0;
+};
+
+/**
+ * Parses a numeric MAJOR.MINOR.PATCH product version. The limits match
+ * iPlug's packed 0xVVVVRRMM version field: major 0..65535, minor/patch
+ * 0..255.
+ */
+bool ParseProductVersion(const std::string& text, ProductVersion& version);
+
+/** Metadata a host or a build manifest needs. */
+struct ProductMetadata
+{
+  std::string name;
+  std::string manufacturer;
+  /** Four-character plugin id ("BnCk"); empty while drafting. */
+  std::string uniqueId;
+  /** Semantic product version ("0.1.0"), stored on the product/UI side. */
+  std::string version = "0.1.0";
+  /** Target formats ("app", "vst3", "clap"); empty while drafting. */
+  std::vector<std::string> formats;
+};
+
+/** One problem found while validating exposure or product metadata; message
+ *  names the field and entry. */
+struct ProductError
+{
+  std::string message;
+};
+
+/**
+ * Derives the exposed parameter view from a graph's explicit exposed nodes, in
+ * graph node order. `exposed_value` nodes expose their `value` input;
+ * `exposed_output` nodes expose a display-only output (always Output-flagged).
+ * The default value comes from the node's `value` parameter.
+ */
+std::vector<ExposedParameter> DeriveExposedParameters(const GraphDesc& graph);
+
+/**
+ * Checks the exposure configuration on exposed nodes: unique product ids,
+ * names, valid ranges/defaults, positive skew/display scale and (when graph is
+ * non-null) resolution of each node's value path in the compiled namespace.
+ */
+bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compiled,
+                               std::vector<ProductError>& errors);
+
+/** Checks product metadata (name, four-character unique id). */
+bool ValidateProductMetadata(const ProductMetadata& product,
+                             std::vector<ProductError>& errors);
+
+/** Index of a graph parameter path in graph's flattened namespace, or -1. */
+int FindParameterIndex(const RuntimeGraph& graph, const std::string& path);
+
+/**
+ * True when path resolves to an active entry in graph. A missing path is
+ * inactive; a path whose owning node is switched off is inactive too.
+ */
+bool IsParameterActive(const RuntimeGraph& graph, const std::string& path);
+} // namespace galah

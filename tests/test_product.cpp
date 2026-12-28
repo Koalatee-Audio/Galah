@@ -1,0 +1,184 @@
+#include "galah/Product.h"
+
+#include <cstddef>
+#include <vector>
+
+#include "galah/Graph.h"
+#include "test_harness.h"
+
+void RunProductChecks()
+{
+  // Host domain classification: Boolean is a toggle, a labelled stepped
+  // integer range is a choice (labels follow the range, default snaps), and
+  // anything else stays continuous.
+  {
+    galah::ExposedParameter toggle;
+    toggle.flags =
+      galah::ParameterFlags::Stepped | galah::ParameterFlags::Boolean;
+    toggle.minValue = 0.0;
+    toggle.maxValue = 1.0;
+    toggle.defaultValue = 0.7;
+    const galah::HostParameterDomain toggleDomain =
+      galah::HostParameterDomainOf(toggle);
+    CHECK(toggleDomain.kind == galah::HostParameterDomain::Kind::Toggle);
+    CHECK_EQ(toggleDomain.defaultValue, 1.0);
+    CHECK_EQ(toggleDomain.valueLabels.size(), std::size_t{2});
+
+    if (toggleDomain.valueLabels.size() == 2)
+    {
+      CHECK_EQ(toggleDomain.valueLabels[0], std::string("Off"));
+      CHECK_EQ(toggleDomain.valueLabels[1], std::string("On"));
+    }
+
+    galah::ExposedParameter choice;
+    choice.flags = galah::ParameterFlags::Stepped;
+    choice.valueLabels = {"One", "Two", "Three"};
+    choice.minValue = 1.0;
+    choice.maxValue = 3.0;
+    choice.defaultValue = 99.0;
+    const galah::HostParameterDomain choiceDomain =
+      galah::HostParameterDomainOf(choice);
+    CHECK(choiceDomain.kind == galah::HostParameterDomain::Kind::Choice);
+    CHECK_EQ(choiceDomain.minValue, 1.0);
+    CHECK_EQ(choiceDomain.maxValue, 3.0);
+    CHECK_EQ(choiceDomain.defaultValue, 3.0);
+    CHECK_EQ(choiceDomain.valueLabels.size(), std::size_t{3});
+
+    // A range narrower than the label list truncates the choice domain.
+    galah::ExposedParameter truncated;
+    truncated.flags = galah::ParameterFlags::Stepped;
+    truncated.valueLabels = {"A", "B", "C"};
+    truncated.minValue = 0.0;
+    truncated.maxValue = 1.0;
+    truncated.defaultValue = 1.9;
+    const galah::HostParameterDomain truncatedDomain =
+      galah::HostParameterDomainOf(truncated);
+    CHECK(truncatedDomain.kind == galah::HostParameterDomain::Kind::Choice);
+    CHECK_EQ(truncatedDomain.maxValue, 1.0);
+    CHECK_EQ(truncatedDomain.defaultValue, 1.0);
+    CHECK_EQ(truncatedDomain.valueLabels.size(), std::size_t{2});
+
+    galah::ExposedParameter fractional;
+    fractional.flags = galah::ParameterFlags::Stepped;
+    fractional.valueLabels = {"A", "B"};
+    fractional.minValue = 0.0;
+    fractional.maxValue = 0.5;
+    fractional.defaultValue = 0.0;
+    CHECK(galah::HostParameterDomainOf(fractional).kind ==
+          galah::HostParameterDomain::Kind::Continuous);
+  }
+
+  // The exposed parameter view is derived from explicit exposed graph nodes in
+  // node order, with the default coming from the node's value parameter.
+  {
+    galah::GraphDesc graph;
+    galah::NodeDesc mix;
+    mix.typeId = "exposed_value";
+    mix.id = 3;
+    mix.parameters = {{"value", 0.25}};
+    mix.exposure.id = "mix";
+    mix.exposure.name = "Mix";
+    mix.exposure.group = "Amp";
+    mix.exposure.minValue = 0.0;
+    mix.exposure.maxValue = 1.0;
+    mix.exposure.skew = 2.0;
+    mix.exposure.unit = "%";
+    mix.exposure.displayScale = 100.0;
+    mix.exposure.flags = galah::ParameterFlags::Stepped;
+    mix.exposure.valueLabels = {"Dry", "Wet"};
+
+    galah::NodeDesc level;
+    level.typeId = "exposed_output";
+    level.id = 4;
+    level.exposure.id = "level";
+    level.exposure.name = "Level";
+    level.exposure.minValue = 0.0;
+    level.exposure.maxValue = 1.0;
+    level.exposure.flags = galah::ParameterFlags::Output;
+
+    galah::NodeDesc internal;
+    internal.typeId = "value";
+    internal.id = 5;
+    internal.parameters = {{"value", 0.5}};
+    internal.exposure.id = "ignored";
+
+    graph.nodes = {mix, level, internal};
+
+    const std::vector<galah::ExposedParameter> parameters =
+      galah::DeriveExposedParameters(graph);
+    CHECK_EQ(parameters.size(), std::size_t{2});
+
+    if (parameters.size() == 2)
+    {
+      CHECK_EQ(parameters[0].id, std::string("mix"));
+      CHECK_EQ(parameters[0].path, std::string("n0/value"));
+      CHECK_EQ(parameters[0].defaultValue, 0.25);
+      CHECK_EQ(parameters[0].displayScale, 100.0);
+      CHECK_EQ(parameters[0].valueLabels.size(), std::size_t{2});
+      CHECK(!galah::HasFlag(parameters[0].flags, galah::ParameterFlags::Output));
+      CHECK_EQ(parameters[1].id, std::string("level"));
+      CHECK_EQ(parameters[1].path, std::string("n1/value"));
+      CHECK(galah::HasFlag(parameters[1].flags, galah::ParameterFlags::Output));
+    }
+
+    std::vector<galah::ProductError> errors;
+    CHECK(galah::ValidateExposedParameters(graph, nullptr, errors));
+    CHECK_EQ(errors.size(), std::size_t{0});
+
+    graph.nodes[0].exposure.id = "level";
+    graph.nodes[0].exposure.name.clear();
+    graph.nodes[0].exposure.skew = 0.0;
+    graph.nodes[0].parameters[0].value = 2.0;
+    CHECK(!galah::ValidateExposedParameters(graph, nullptr, errors));
+    CHECK_EQ(errors.size(), std::size_t{4});
+  }
+
+  // Product versions are numeric MAJOR.MINOR.PATCH within iPlug's packed
+  // 16/8/8-bit limits.
+  {
+    galah::ProductVersion version;
+    CHECK(galah::ParseProductVersion("0.1.0", version));
+    CHECK_EQ(version.major, 0);
+    CHECK_EQ(version.minor, 1);
+    CHECK_EQ(version.patch, 0);
+
+    CHECK(galah::ParseProductVersion("65535.255.255", version));
+    CHECK_EQ(version.major, 65535);
+    CHECK_EQ(version.minor, 255);
+    CHECK_EQ(version.patch, 255);
+
+    CHECK(!galah::ParseProductVersion("1.2", version));
+    CHECK(!galah::ParseProductVersion("1.2.3.4", version));
+    CHECK(!galah::ParseProductVersion("v1.2.3", version));
+    CHECK(!galah::ParseProductVersion("1.2.x", version));
+    CHECK(!galah::ParseProductVersion("", version));
+    CHECK(!galah::ParseProductVersion("65536.0.0", version));
+    CHECK(!galah::ParseProductVersion("1.256.0", version));
+    CHECK(!galah::ParseProductVersion("1.0.256", version));
+  }
+
+  // Metadata validation checks the name, four-character id and version.
+  {
+    galah::ProductMetadata metadata;
+    std::vector<galah::ProductError> errors;
+    CHECK(!galah::ValidateProductMetadata(metadata, errors));
+    CHECK_EQ(errors.size(), std::size_t{1});
+
+    metadata.name = "Product";
+    metadata.uniqueId = "TooLong";
+    errors.clear();
+    CHECK(!galah::ValidateProductMetadata(metadata, errors));
+    CHECK_EQ(errors.size(), std::size_t{1});
+
+    metadata.uniqueId = "Prdt";
+    metadata.version = "one";
+    errors.clear();
+    CHECK(!galah::ValidateProductMetadata(metadata, errors));
+    CHECK_EQ(errors.size(), std::size_t{1});
+
+    metadata.version = "1.2.3";
+    errors.clear();
+    CHECK(galah::ValidateProductMetadata(metadata, errors));
+    CHECK_EQ(errors.size(), std::size_t{0});
+  }
+}

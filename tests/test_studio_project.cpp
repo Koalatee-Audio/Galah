@@ -1,0 +1,266 @@
+﻿#include "galahiplug/StudioProject.h"
+
+#include <algorithm>
+#include "galah/GraphJson.h"
+#include "galah/Subgraph.h"
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "test_harness.h"
+
+namespace
+{
+galah::iplug::StudioProject MakeProject()
+{
+  galah::iplug::StudioProject project;
+  const std::uint64_t source = project.Graph().AddNode("exposed_value", {20.f, 20.f});
+  project.Graph().SetParameter(source, "value", 0.5);
+  galah::ExposureConfig exposure;
+  exposure.id = "drive";
+  exposure.name = "Drive";
+  exposure.minValue = 0.0;
+  exposure.maxValue = 1.0;
+  project.Graph().SetNodeExposure(source, exposure);
+
+  project.Product().name = "Test Product";
+  project.Product().manufacturer = "Koalatee Audio";
+  project.Product().uniqueId = "TstP";
+  project.Product().version = "1.2.3";
+  project.Product().formats = {"app", "vst3"};
+
+  galah::iplug::UiElement knob;
+  knob.id = "driveKnob";
+  knob.type = galah::iplug::UiElementType::Knob;
+  knob.x = 10.f;
+  knob.y = 20.f;
+  knob.width = 100.f;
+  knob.height = 100.f;
+  knob.parameter = "drive";
+  project.Ui().elements.push_back(knob);
+
+  project.Labs()["components/amp.galahlab.json"] = {1, 2, 3};
+  project.Resources()["img/bg.png"] = {4, 5, 6, 7};
+  return project;
+}
+} // namespace
+
+void RunStudioProjectChecks()
+{
+  // The pure lab document v9 has no product/UI sections and round-trips its
+  // exposed nodes and positions.
+  {
+    galah::iplug::GraphDocument document;
+    const std::uint64_t exposed = document.AddNode("exposed_value", {40.f, 60.f});
+    document.SetParameter(exposed, "value", 0.25);
+    galah::ExposureConfig exposure;
+    exposure.id = "mix";
+    exposure.name = "Mix";
+    exposure.minValue = 0.0;
+    exposure.maxValue = 1.0;
+    exposure.flags = galah::ParameterFlags::Stepped;
+    exposure.valueLabels = {"Dry", "Wet"};
+    CHECK(document.SetNodeExposure(exposed, exposure));
+
+    const std::string json = document.SaveGraphDocumentJson();
+    CHECK(json.find("\"version\": 9") != std::string::npos);
+    CHECK(json.find("\"ui\"") == std::string::npos);
+    CHECK(json.find("\"product\"") == std::string::npos);
+    CHECK(json.find("\"exposure\"") != std::string::npos);
+
+    galah::iplug::GraphDocument loaded;
+    std::string error;
+    CHECK(loaded.LoadGraphDocumentJson(json, error));
+    CHECK_EQ(loaded.Description().nodes.size(), std::size_t{1});
+
+    if (!loaded.Description().nodes.empty())
+    {
+      CHECK_EQ(loaded.Description().nodes[0].typeId, std::string("exposed_value"));
+      CHECK_EQ(loaded.Description().nodes[0].exposure.id, std::string("mix"));
+      CHECK_EQ(loaded.Description().nodes[0].exposure.name, std::string("Mix"));
+      CHECK_EQ(loaded.Description().nodes[0].exposure.valueLabels.size(), std::size_t{2});
+    }
+
+    CHECK_NEAR(loaded.NodePosition(exposed).x, 40.f, 1e-6f);
+    CHECK_NEAR(loaded.NodePosition(exposed).y, 60.f, 1e-6f);
+    CHECK_EQ(loaded.ExposedParameters().size(), std::size_t{1});
+
+    // v7 product documents are rejected and the target is kept.
+    const std::string old = "{\"version\": 7, \"graph\": " +
+                            galah::SaveGraphJson(document.Description()) +
+                            ", \"positions\": {}}";
+    CHECK(!loaded.LoadGraphDocumentJson(old, error));
+    CHECK(error.find("v9") != std::string::npos);
+    CHECK_EQ(loaded.Description().nodes.size(), std::size_t{1});
+  }
+
+  // The studio archive round-trips the project, main lab file, dependency
+  // labs and resources.
+  {
+    const galah::iplug::StudioProject project = MakeProject();
+    std::string error;
+    std::vector<unsigned char> archive;
+    CHECK(project.SaveArchive(archive, error));
+    CHECK(!archive.empty());
+
+    galah::iplug::StudioProject loaded;
+    CHECK(loaded.LoadArchive(archive, error));
+    CHECK_EQ(loaded.Product().name, std::string("Test Product"));
+    CHECK_EQ(loaded.Product().uniqueId, std::string("TstP"));
+    CHECK_EQ(loaded.Product().version, std::string("1.2.3"));
+    CHECK_EQ(loaded.Product().formats.size(), std::size_t{2});
+    CHECK_EQ(loaded.Ui().elements.size(), std::size_t{1});
+    CHECK_EQ(loaded.Ui().elements[0].parameter, std::string("drive"));
+    CHECK_EQ(loaded.Graph().Description().nodes.size(), std::size_t{1});
+    CHECK_EQ(loaded.Graph().ExposedParameters().size(), std::size_t{1});
+    CHECK_EQ(loaded.Labs().size(), std::size_t{1});
+    CHECK_EQ(loaded.Labs().at("components/amp.galahlab.json").size(), std::size_t{3});
+    CHECK_EQ(loaded.Resources().size(), std::size_t{1});
+    CHECK_EQ(loaded.Resources().at("img/bg.png").size(), std::size_t{4});
+
+    // Saving again is byte-for-byte deterministic.
+    std::vector<unsigned char> again;
+    CHECK(project.SaveArchive(again, error));
+    CHECK(again == archive);
+  }
+
+  // Unsafe archive paths are refused; corrupt archives keep the target.
+  {
+    galah::iplug::StudioProject project = MakeProject();
+    project.Resources()["../escape.txt"] = {1};
+    std::string error;
+    std::vector<unsigned char> archive;
+    CHECK(!project.SaveArchive(archive, error));
+    CHECK(error.find("unsafe") != std::string::npos);
+
+    galah::iplug::StudioProject loaded = MakeProject();
+    const std::string before = loaded.Product().name;
+    CHECK(!loaded.LoadArchive({0, 1, 2}, error));
+    CHECK_EQ(loaded.Product().name, before);
+  }
+
+  // A corrupt payload fails CRC checking rather than loading damaged data.
+  {
+    const galah::iplug::StudioProject project = MakeProject();
+    std::string error;
+    std::vector<unsigned char> archive;
+    CHECK(project.SaveArchive(archive, error));
+
+    // Flip a byte in the main lab payload (right after its name in the local
+    // header).
+    const std::string name = "main.galahlab.json";
+    const auto found = std::search(archive.begin(), archive.end(), name.begin(), name.end());
+    CHECK(found != archive.end());
+
+    if (found != archive.end())
+    {
+      const std::size_t payload = static_cast<std::size_t>(found - archive.begin()) +
+                                  name.size();
+      CHECK(payload < archive.size());
+
+      if (payload < archive.size())
+        archive[payload] ^= 0xFF;
+    }
+
+    galah::iplug::StudioProject loaded;
+    CHECK(!loaded.LoadArchive(archive, error));
+    CHECK(error.find("CRC") != std::string::npos ||
+          error.find("truncated") != std::string::npos);
+  }
+
+  // Project JSON writes version 2, rejects newer versions and upgrades v1
+  // projects (which had no product.version) to the default 0.1.0.
+  {
+    galah::iplug::StudioProject project;
+    std::string error;
+    CHECK(!project.LoadProjectJson("{\"version\": 99}", error));
+    CHECK(error.find("version") != std::string::npos);
+
+    CHECK(project.LoadProjectJson(
+      "{\"version\": 1, \"product\": {\"name\": \"Old\", "
+      "\"manufacturer\": \"Mfr\", \"uniqueId\": \"OldP\"}}",
+      error));
+    CHECK_EQ(project.Product().name, std::string("Old"));
+    CHECK_EQ(project.Product().version, std::string("0.1.0"));
+
+    CHECK(project.LoadProjectJson(
+      "{\"version\": 2, \"product\": {\"name\": \"New\", "
+      "\"manufacturer\": \"Mfr\", \"uniqueId\": \"NewP\", "
+      "\"version\": \"2.4.6\"}}",
+      error));
+    CHECK_EQ(project.Product().version, std::string("2.4.6"));
+    CHECK(project.SaveProjectJson().find("\"version\": 2") != std::string::npos);
+    CHECK(project.SaveProjectJson().find("\"version\": \"2.4.6\"") !=
+          std::string::npos);
+  }
+
+  // Subgraph paths resolve relative to the containing lab and cannot escape
+  // the lab root.
+  {
+    std::string resolved;
+    std::string error;
+    CHECK(galah::ResolveSubgraphPath("main.galahlab.json",
+                                     "components/amp.galahlab.json", resolved, error));
+    CHECK_EQ(resolved, std::string("components/amp.galahlab.json"));
+    CHECK(galah::ResolveSubgraphPath("components/amp.galahlab.json",
+                                     "../shared/eq.galahlab.json", resolved, error));
+    CHECK_EQ(resolved, std::string("shared/eq.galahlab.json"));
+    CHECK(galah::ResolveSubgraphPath("", "./a/./b.galahlab.json", resolved, error));
+    CHECK_EQ(resolved, std::string("a/b.galahlab.json"));
+    CHECK(!galah::ResolveSubgraphPath("main.galahlab.json", "../escape.galahlab.json",
+                                      resolved, error));
+    CHECK(!galah::ResolveSubgraphPath("main.galahlab.json", "/abs.galahlab.json",
+                                      resolved, error));
+    CHECK(!galah::ResolveSubgraphPath("main.galahlab.json", "C:/abs.galahlab.json",
+                                      resolved, error));
+    CHECK(!galah::ResolveSubgraphPath("main.galahlab.json", "", resolved, error));
+  }
+
+  // Exploding a subgraph replaces the node with fresh-id cloned inner nodes and
+  // reconnects external wires through the referenced graph inputs/outputs.
+  {
+    galah::GraphDesc referenced;
+    galah::NodeDesc inner;
+    inner.id = 9;
+    inner.typeId = "gain";
+    inner.parameters = {{"gain", 0.5}};
+    referenced.nodes = {inner};
+    referenced.inputs = {{0, 0, galah::ChannelLayout::Mono}};
+    referenced.outputs = {{0, 0}};
+
+    galah::iplug::GraphDocument document;
+    const std::uint64_t src = document.AddNode("gain", {0.f, 0.f});
+    const std::uint64_t sub = document.AddNode("subgraph", {100.f, 0.f});
+    const std::uint64_t dest = document.AddNode("gain", {200.f, 0.f});
+    CHECK(document.SetNodeSubgraph(sub, "components/gain.galahlab.json"));
+    CHECK(document.Connect(src, 0, sub, 0));
+    CHECK(document.Connect(sub, 0, dest, 0));
+    CHECK(document.SetGraphInput(src, 0));
+    CHECK(document.SetGraphOutput(dest, 0));
+
+    CHECK(document.ExplodeSubgraph(sub, referenced));
+    CHECK_EQ(document.Description().nodes.size(), std::size_t{3});
+    CHECK_EQ(document.Description().wires.size(), std::size_t{2});
+    CHECK_EQ(document.Description().nodes[0].id, src);
+    CHECK_EQ(document.Description().nodes[1].id, dest);
+    const std::uint64_t childId = document.Description().nodes[2].id;
+    CHECK(childId != src && childId != dest && childId != sub);
+    CHECK_EQ(document.Description().nodes[2].typeId, std::string("gain"));
+    CHECK_EQ(document.Description().nodes[2].parameters[0].value, 0.5);
+
+    if (document.Description().wires.size() == 2)
+    {
+      CHECK_EQ(document.Description().wires[0].fromNode, 0);
+      CHECK_EQ(document.Description().wires[0].toNode, 2);
+      CHECK_EQ(document.Description().wires[1].fromNode, 2);
+      CHECK_EQ(document.Description().wires[1].toNode, 1);
+    }
+
+    CHECK_EQ(document.Description().inputs[0].node, 0);
+    CHECK_EQ(document.Description().outputs[0].node, 1);
+    CHECK_NEAR(document.NodePosition(childId).x, 380.f, 1e-6f);
+    CHECK(!document.ExplodeSubgraph(src, referenced));
+  }
+}
+
+

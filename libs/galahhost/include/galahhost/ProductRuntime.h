@@ -1,0 +1,115 @@
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "galah/GraphHandoff.h"
+#include "galah/ProcessorRegistry.h"
+#include "galah/RuntimeGraph.h"
+
+#include "galahiplug/StudioProject.h"
+
+namespace galah::host
+{
+/**
+ * The runtime form of a product document: the editable document, the compiled
+ * graph and the mapping from exposed parameters to the graph's parameter
+ * store. One instance per plugin instance; the document is loaded once and the
+ * graph is compiled on reset.
+ *
+ * The graph is owned by a GraphHandoff: the audio thread gets it through
+ * BeginBlock(), the main thread publishes a rebuilt one, and Collect() frees
+ * the retired graphs once the audio thread has moved past them.
+ */
+class ProductRuntime
+{
+public:
+  /** Parses a `.galahstudio.zip` archive; keeps the current project on
+   *  failure. */
+  bool LoadArchive(const std::vector<unsigned char>& bytes, std::string& error);
+  bool LoadArchive(const unsigned char* data, std::size_t size, std::string& error);
+
+  /** Replaces the project's graph from its graph JSON (state restore). The
+   *  caller re-prepares afterwards. */
+  bool RestoreGraph(const std::string& json, std::string& error);
+
+  /** Replaces the project's graph (state restore). The caller re-prepares
+   *  afterwards. */
+  void RestoreGraph(GraphDesc description);
+
+  /**
+   * Compiles and prepares the document's graph and resolves every exposed
+   * parameter path. Reports compile, validation or unresolved-path errors.
+   */
+  bool Prepare(const ProcessorRegistry& registry, const ProcessSetup& setup,
+               std::string& error);
+
+  /**
+   * Re-compiles and re-prepares the graph after a RequiresPrepare value
+   * changed, keeping every live parameter value, and hands it to the audio
+   * thread. Main thread only; the audio thread keeps running the old graph
+   * until the handoff.
+   */
+  bool Rebuild(const ProcessorRegistry& registry, const ProcessSetup& setup,
+               std::string& error);
+
+  /** Audio thread: the graph for this block, possibly null. Real-time safe. */
+  RuntimeGraph* BeginBlock() { return mHandoff.BeginBlock(); }
+
+  /** Main thread: frees graphs the audio thread can no longer reach. */
+  void Collect() { mHandoff.Collect(); }
+
+  /** True when a RequiresPrepare parameter changed: the graph needs Rebuild(). */
+  bool RebuildRequested() const { return mRebuildRequested.load(std::memory_order_acquire); }
+
+  /** Safe on any thread: the rebuild itself happens on the main thread. */
+  void RequestRebuild() { mRebuildRequested.store(true, std::memory_order_release); }
+
+  const iplug::StudioProject& Project() const { return mProject; }
+  const iplug::GraphDocument& Document() const { return mProject.Graph(); }
+
+  /** Exposed parameters derived from the graph's exposed nodes, node order. */
+  const std::vector<galah::ExposedParameter>& ExposedParameters() const
+  {
+    return mExposedParameters;
+  }
+
+  /** Exposed parameter ids, in host parameter order. */
+  const std::vector<std::string>& ParameterIds() const { return mParameterIds; }
+
+  /** Store index for an exposed parameter id, or -1. */
+  int StoreIndex(const std::string& exposedId) const;
+
+  /**
+   * True when an exposed parameter's graph path is active in the running
+   * graph. Before the graph exists every id is treated as active so a UI built
+   * early is not greyed out.
+   */
+  bool IsActive(const std::string& exposedId) const;
+
+  /** Writes a host parameter value (by host index) into the graph store. */
+  void SetParameter(int hostIndex, double value);
+
+  /** The active graph for main-thread work; null until Prepare() succeeds.
+   *  The audio thread must use BeginBlock() instead. */
+  RuntimeGraph* Graph() const { return mHandoff.Active(); }
+
+private:
+  void RefreshExposedView();
+
+  iplug::StudioProject mProject;
+  galah::GraphHandoff mHandoff;
+  std::atomic<bool> mRebuildRequested{false};
+  std::vector<galah::ExposedParameter> mExposedParameters;
+  std::vector<std::string> mParameterIds;
+  // Store index per exposed parameter, resolved in Prepare() (document order,
+  // output-only entries included so the UI can bind meters).
+  std::vector<int> mStoreIndices;
+  // Store index per host-registered exposed parameter (host order).
+  std::vector<int> mHostStoreIndices;
+};
+} // namespace galah::host

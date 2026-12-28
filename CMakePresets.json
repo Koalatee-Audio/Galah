@@ -11,7 +11,10 @@
       "displayName": "Windows x64 (Visual Studio 2026)",
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/build"
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "IPLUG_DEPLOY_PLUGINS": "OFF"
+      }
     },
     {
       "name": "windows-x64-vs2022",
@@ -19,6 +22,26 @@
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build-vs2022"
+    },
+    {
+      "name": "windows-x64-asan",
+      "displayName": "Windows x64 (AddressSanitizer)",
+      "inherits": "windows-x64",
+      "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "/fsanitize=address",
+        "CMAKE_EXE_LINKER_FLAGS": "/fsanitize=address"
+      }
+    },
+    {
+      "name": "wasm",
+      "displayName": "WebAssembly (Emscripten)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-wasm",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "GALAH_BUILD_TESTS": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -41,6 +64,11 @@
       "name": "debug-vs2022",
       "configurePreset": "windows-x64-vs2022",
       "configuration": "Debug"
+    },
+    {
+      "name": "asan",
+      "configurePreset": "windows-x64-asan",
+      "configuration": "RelWithDebInfo"
     }
   ],
   "testPresets": [
@@ -54,6 +82,12 @@
       "name": "debug",
       "configurePreset": "windows-x64",
       "configuration": "Debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "asan",
+      "configurePreset": "windows-x64-asan",
+      "configuration": "RelWithDebInfo",
       "output": { "outputOnFailure": true }
     }
   ]

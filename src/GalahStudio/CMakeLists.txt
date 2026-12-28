@@ -1,0 +1,17 @@
+# GalahStudio is a tool: the product UI editor over a GalahLab graph file.
+iplug_add_plugin(GalahStudio
+  SOURCES
+    GalahStudio.cpp
+    GalahStudio.h
+    LabRegistry.cpp
+    LabRegistry.h
+    resources/resource.h
+  RESOURCES
+    resources/fonts/Roboto-Regular.ttf
+    resources/fonts/remixicon.ttf
+    resources/img/galah-badge-pink.png
+    resources/img/galah-badge-pink@2x.png
+  LINK
+    Galah::galah
+    Galah::galahiplug
+  FORMATS APP WASM)

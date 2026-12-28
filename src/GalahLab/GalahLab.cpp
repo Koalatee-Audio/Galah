@@ -1,0 +1,1659 @@
+#include "GalahLab.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "galah/GraphState.h"
+
+#include "IPlug_include_in_plug_src.h"
+#include "IControls.h"
+
+#include "galah/ProcessorRegistry.h"
+#include "galahiplug/ChoiceControls.h"
+#include "galahiplug/ConfirmModal.h"
+#include "galahiplug/Controls.h"
+#include "galahiplug/FileDialogPath.h"
+#include "galahiplug/GraphCanvasControl.h"
+#include "galahiplug/InfoModal.h"
+#include "galahiplug/MenuFieldControl.h"
+#include "galahiplug/WindowChrome.h"
+
+#include "LabRegistry.h"
+#include "resources/resource.h"
+
+#ifdef OS_WIN
+#include <windows.h>
+#endif
+
+namespace
+{
+constexpr int kMaxBlockSize = 1024;
+
+constexpr int kCanvasTag = 9000;
+constexpr int kStatusTag = 9001;
+
+// Messages from the Wasm UI module to the DSP module.
+constexpr int kGraphMessage = 1001;
+constexpr int kParameterMessage = 1002;
+
+struct ParameterMessage
+{
+  double value = 0.0;
+  char path[96] = {};
+};
+
+/** ASCII-lowercased copy, for case-insensitive extension checks. */
+std::string Lowercase(std::string text)
+{
+  for (char& character : text)
+    character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+
+  return text;
+}
+
+/** Full path of a resource file (by file name) next to the document, or an
+ *  empty path when it does not exist. */
+std::filesystem::path FindResourceFile(const std::filesystem::path& documentPath,
+                                        const std::string& name)
+{
+  if (documentPath.empty() || name.empty())
+    return {};
+
+  std::error_code error;
+  const std::filesystem::path resources = documentPath.parent_path() / "resources";
+  const std::string wanted = Lowercase(name);
+
+  for (const std::filesystem::directory_entry& entry :
+       std::filesystem::recursive_directory_iterator(resources, error))
+  {
+    if (!entry.is_regular_file())
+      continue;
+
+    if (Lowercase(entry.path().filename().string()) == wanted)
+      return entry.path();
+  }
+
+  return {};
+}
+
+// Left sidebar geometry shared by the graph palette and the main canvas. The
+// divider sits in the gap between the two rounded panels.
+constexpr float kDefaultSidebarWidth = 190.f;
+constexpr float kMinSidebarWidth = 150.f;
+constexpr float kSidebarGap = 8.f;
+
+/**
+ * Persistent mouse handle for the divider between the left block and main
+ * content. It owns the drag gesture and stays attached across layout rebuilds,
+ * so live resizing never deletes the captured control mid-drag. Its bounds
+ * cover the body so the visual overlay can draw the divider line unclipped;
+ * only the narrow divider strip is hit-testable.
+ */
+class SidebarResizeInputControl final : public IControl
+{
+public:
+  using DragFunc = std::function<void(float)>;
+
+  SidebarResizeInputControl(const IRECT& bounds, DragFunc onDrag)
+  : IControl(bounds)
+  , mOnDrag(std::move(onDrag))
+  {
+  }
+
+  void SetDivider(float centerX, float minCenterX, float maxCenterX)
+  {
+    mDividerX = centerX;
+    mMinCenterX = minCenterX;
+    mMaxCenterX = maxCenterX;
+  }
+
+  float DividerX() const { return mDragging ? mDragX : mDividerX; }
+  bool IsDragging() const { return mDragging; }
+  bool IsHovered() const { return mMouseIsOver; }
+
+  bool IsHit(float x, float y) const override
+  {
+    return mRECT.Contains(x, y) && std::abs(x - DividerX()) <= 6.f;
+  }
+
+  void Draw(IGraphics& /*g*/) override {}
+
+  void OnMouseDown(float /*x*/, float /*y*/, const IMouseMod& mod) override
+  {
+    if (!mod.L)
+      return;
+
+    mDragging = true;
+    mDragX = mDividerX;
+
+    if (IGraphics* ui = GetUI())
+    {
+      ui->SetMouseCursor(::iplug::igraphics::ECursor::SIZEWE);
+      ui->SetAllControlsDirty();
+    }
+
+    SetDirty(false);
+  }
+
+  void OnMouseDrag(float x, float y, float /*dX*/, float /*dY*/,
+                   const IMouseMod& /*mod*/) override
+  {
+    (void)y;
+
+    if (!mDragging)
+      return;
+
+    const float next = std::clamp(x, mMinCenterX, mMaxCenterX);
+
+    if (std::abs(next - mDragX) < 0.5f)
+      return;
+
+    mDragX = next;
+
+    if (mOnDrag)
+      mOnDrag(next);
+  }
+
+  void OnMouseUp(float x, float y, const IMouseMod& /*mod*/) override
+  {
+    (void)y;
+
+    if (!mDragging)
+      return;
+
+    mDragging = false;
+    mDragX = std::clamp(x, mMinCenterX, mMaxCenterX);
+
+    if (IGraphics* ui = GetUI())
+    {
+      ui->SetMouseCursor(::iplug::igraphics::ECursor::ARROW);
+      ui->SetAllControlsDirty();
+    }
+
+    SetDirty(false);
+
+    // The last drag event normally already applied this width; this covers a
+    // release coordinate that moved without a preceding drag.
+    if (mOnDrag)
+      mOnDrag(mDragX);
+  }
+
+  void OnMouseOver(float x, float y, const IMouseMod& mod) override
+  {
+    IControl::OnMouseOver(x, y, mod);
+
+    if (!mDragging)
+      if (IGraphics* ui = GetUI())
+      {
+        ui->SetMouseCursor(::iplug::igraphics::ECursor::SIZEWE);
+        ui->SetAllControlsDirty();
+      }
+
+    SetDirty(false);
+  }
+
+  void OnMouseOut() override
+  {
+    IControl::OnMouseOut();
+
+    if (!mDragging)
+      if (IGraphics* ui = GetUI())
+      {
+        ui->SetMouseCursor(::iplug::igraphics::ECursor::ARROW);
+        ui->SetAllControlsDirty();
+      }
+
+    SetDirty(false);
+  }
+
+private:
+  DragFunc mOnDrag;
+  float mDividerX = 0.f;
+  float mDragX = 0.f;
+  float mMinCenterX = 0.f;
+  float mMaxCenterX = 0.f;
+  bool mDragging = false;
+};
+
+/**
+ * Topmost visual for the divider: a subtle grip at rest and an accent line
+ * across the full body while dragging. It ignores the mouse and is recreated
+ * above every content control after each live layout pass, so the line never
+ * hides behind the panels or product chrome. Modals attached later stay above
+ * it.
+ */
+class SidebarDividerOverlayControl final : public IControl
+{
+public:
+  SidebarDividerOverlayControl(const IRECT& bounds, const galah::iplug::Theme& theme,
+                               const SidebarResizeInputControl& input)
+  : IControl(bounds)
+  , mTheme(theme)
+  , mInput(input)
+  {
+    mIgnoreMouse = true;
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    const float centerX = mInput.DividerX();
+    const bool active = mInput.IsDragging() || mInput.IsHovered();
+
+    if (active)
+    {
+      g.DrawLine(mTheme.accent, centerX, mRECT.T + 2.f, centerX, mRECT.B - 2.f, &mBlend,
+                 1.f);
+    }
+
+    const IRECT grip(centerX - 2.f, mRECT.MH() - 18.f, centerX + 2.f, mRECT.MH() + 18.f);
+    g.FillRoundRect(active ? mTheme.accent : mTheme.panelBorder, grip, 2.f, &mBlend);
+  }
+
+private:
+  const galah::iplug::Theme& mTheme;
+  const SidebarResizeInputControl& mInput;
+};
+} // namespace
+
+GalahLab::GalahLab(const InstanceInfo& info)
+: iplug::Plugin(info, MakeConfig(kNumParams, kNumPresets))
+, mTheme(galah::iplug::DefaultDarkTheme())
+{
+  GetParam(kOutputGain)->InitDouble("Output", 0.0, -60.0, 12.0, 0.1, "dB");
+
+  mCatalog = std::make_unique<galah::iplug::NodeCatalog>(galah::lab::MakeLabRegistry(),
+                                                        galah::lab::LabTypes());
+  mCatalog->SetSubgraphPortsResolver(
+    [this](const galah::NodeDesc& node) { return SubgraphPorts(node); });
+  mCatalog->SetSubgraphParametersResolver(
+    [this](const galah::NodeDesc& node) { return SubgraphParameters(node); });
+
+  // Start with a playable in -> gain -> out chain.
+  const std::uint64_t initial = mDocument.AddNode("gain", {180.f, 120.f});
+  mDocument.SetParameter(initial, "gain", 1.0);
+  mDocument.SetGraphInput(initial, 0);
+  mDocument.SetGraphOutput(initial, 0);
+  mDocument.Select(initial);
+
+  // A document in GALAH_LAB_DOCUMENT opens at startup: scripts and captures
+  // cannot click the file dialog.
+  if (const char* path = std::getenv("GALAH_LAB_DOCUMENT"))
+  {
+    std::ifstream input(path, std::ios::binary);
+    const std::string json{std::istreambuf_iterator<char>(input),
+                           std::istreambuf_iterator<char>()};
+    std::string error;
+
+    if (!mDocument.LoadGraphDocumentJson(json, error))
+      DBGMSG("startup document: %s\n", error.c_str());
+    else
+      mDocumentPath = path;
+  }
+
+  CreateTimer();
+
+#if IPLUG_EDITOR
+  mMakeGraphicsFunc = [&]()
+  { return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS, GetScaleForScreen(PLUG_WIDTH, PLUG_HEIGHT)); };
+
+  mLayoutFunc = [&](IGraphics* pGraphics)
+  {
+    // Size (not Scale) with layoutOnResize re-runs this layout when the window
+    // changes size, so the canvas/sidebar ratio follows the window. Layout runs
+    // again on every resize, so only the first call attaches the resizer and
+    // later calls rebuild everything above it (keeping the captured resizer).
+    // The sidebar divider input control is also retained so dragging it can
+    // drive live layout rebuilds without losing mouse capture.
+    if (pGraphics->NControls() == 0)
+    {
+      pGraphics->AttachCornerResizer(EUIResizerMode::Size, true);
+      mSidebarDividerInput = nullptr;
+    }
+    else
+    {
+      for (int index = pGraphics->NControls() - 1; index >= 0; --index)
+      {
+        IControl* control = pGraphics->GetControl(index);
+
+        if (control != mSidebarDividerInput)
+          pGraphics->RemoveControl(index);
+      }
+    }
+
+    mModalStack.Clear();
+    mConfirm = nullptr;
+    mInfo = nullptr;
+    mCanvas = nullptr;
+
+    const galah::iplug::Theme& theme = mTheme;
+
+#ifdef OS_WIN
+    // The system theme is light by default; match the title bar to the UI.
+    galah::iplug::ApplyDarkTitleBar(pGraphics->GetWindow(),
+                                   theme.mode == galah::iplug::Theme::Mode::Dark);
+#endif
+
+    pGraphics->AttachPanelBackground(theme.background);
+    // Hover highlights (icon buttons, canvas affordances) need mouse-over events.
+    pGraphics->EnableMouseOver(true);
+    pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
+    pGraphics->LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
+    const IBitmap badge = pGraphics->LoadBitmap(GALAH_BADGE_FN);
+
+    // In-app pop-up menus, styled to the theme instead of iPlug's white default.
+    pGraphics->AttachPopupMenuControl();
+    // Drawn text entry, so editing uses the theme's field colors instead of the
+    // platform's white edit box.
+    pGraphics->AttachTextEntryControl();
+
+    // Global undo/redo shortcuts; an open text entry keeps its own undo.
+    pGraphics->SetKeyHandlerFunc(
+      [this, pGraphics](const IKeyPress& key, bool isUp)
+      {
+        if (isUp || !key.C || pGraphics->GetControlInTextEntry() != nullptr)
+          return false;
+
+        if (key.VK == ::iplug::kVK_Z)
+        {
+          key.S ? Redo() : Undo();
+          return true;
+        }
+
+        if (key.VK == ::iplug::kVK_Y)
+        {
+          Redo();
+          return true;
+        }
+
+        return false;
+      });
+
+    if (IPopupMenuControl* popup = pGraphics->GetPopupMenuControl())
+      galah::iplug::ThemePopupMenu(*popup, theme);
+
+    const IRECT bounds = pGraphics->GetBounds();
+    const IRECT header = bounds.GetFromTop(44.f);
+    const IRECT body = bounds.GetReducedFromTop(44.f).GetPadded(-8.f);
+    const float maxSidebarWidth = std::max(kMinSidebarWidth, body.W() * 0.5f);
+    mSidebarWidth = std::clamp(mSidebarWidth, kMinSidebarWidth, maxSidebarWidth);
+    const IRECT sidebar = body.GetFromLeft(mSidebarWidth);
+    const IRECT canvas = body.GetReducedFromLeft(mSidebarWidth + kSidebarGap);
+    const float dividerCenterX = body.L + mSidebarWidth + kSidebarGap * 0.5f;
+    const float minCenterX = body.L + kMinSidebarWidth + kSidebarGap * 0.5f;
+    const float maxCenterX = body.L + maxSidebarWidth + kSidebarGap * 0.5f;
+
+    // The divider's mouse handle lives for the whole editor session; the
+    // rest of the layout is rebuilt around it during a drag.
+    SidebarResizeInputControl* sidebarInput = nullptr;
+
+    if (mSidebarDividerInput == nullptr)
+    {
+      auto* input = new SidebarResizeInputControl(
+        body,
+        [this](float centerX)
+        {
+          IGraphics* ui = GetUI();
+
+          if (ui == nullptr)
+            return;
+
+          const IRECT currentBody =
+            ui->GetBounds().GetReducedFromTop(44.f).GetPadded(-8.f);
+          const float maxWidth = std::max(kMinSidebarWidth, currentBody.W() * 0.5f);
+          const float width = std::clamp(centerX - currentBody.L - kSidebarGap * 0.5f,
+                                         kMinSidebarWidth, maxWidth);
+
+          if (std::abs(width - mSidebarWidth) < 0.5f)
+            return;
+
+          mSidebarWidth = width;
+          LayoutUI(ui);
+        });
+      mSidebarDividerInput = input;
+      pGraphics->AttachControl(input);
+      sidebarInput = input;
+    }
+    else
+    {
+      sidebarInput = static_cast<SidebarResizeInputControl*>(mSidebarDividerInput);
+      const IRECT oldBounds = sidebarInput->GetRECT();
+
+      if (oldBounds.L != body.L || oldBounds.T != body.T || oldBounds.R != body.R ||
+          oldBounds.B != body.B)
+        sidebarInput->SetRECT(body);
+    }
+
+    sidebarInput->SetDivider(dividerCenterX, minCenterX, maxCenterX);
+
+    pGraphics->AttachControl(new galah::iplug::HeaderBackgroundControl(header, theme));
+    pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(sidebar, theme));
+    pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(canvas, theme));
+
+    const auto attachSidebarDivider = [&]()
+    {
+      pGraphics->AttachControl(
+        new SidebarDividerOverlayControl(body, theme, *sidebarInput));
+    };
+
+    const IRECT titleArea = header.GetPadded(-12.f, 0.f, -12.f, 0.f);
+    pGraphics->AttachControl(new IBitmapControl(titleArea.GetFromLeft(24.f), badge));
+    pGraphics->AttachControl(new ITextControl(titleArea.GetReducedFromLeft(32.f), "GalahLab",
+                                             IText(theme.textTitle, EAlign::Near, theme.text)
+                                               .WithFont(theme.fontDisplay)));
+
+    // Project actions live in the header; the status line sits before them.
+    const IRECT iconArea(header.R - 216.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
+    IRECT iconColumn = iconArea;
+    const auto nextIcon = [&iconColumn]()
+    {
+      const IRECT iconRect = iconColumn.GetFromLeft(24.f);
+      iconColumn = iconColumn.GetReducedFromLeft(30.f);
+      return iconRect;
+    };
+    const IText iconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
+                             .WithFont(galah::iplug::kRemixIconFont);
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(), [this](IControl*) { Undo(); }, galah::iplug::kIconRiArrowGoBackLine, iconText,
+      theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(), [this](IControl*) { Redo(); }, galah::iplug::kIconRiArrowGoForwardLine,
+      iconText, theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(),
+      [this](IControl*)
+      {
+        if (mDirty)
+        {
+          mConfirm->Show("Start a new project?", "The current graph has unsaved changes.",
+                         "DISCARD", [this]() { NewDocument(); });
+          mModalStack.Open(mConfirm);
+        }
+        else
+        {
+          NewDocument();
+        }
+      },
+      galah::iplug::kIconRiFileAddLine, iconText, theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(), [this](IControl*) { SaveDocument(); }, galah::iplug::kIconRiSave3Line, iconText,
+      theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(),
+      [this](IControl*)
+      {
+        if (mDirty)
+        {
+          mConfirm->Show("Open a project?", "The current graph has unsaved changes.",
+                         "DISCARD", [this]() { LoadDocument(); });
+          mModalStack.Open(mConfirm);
+        }
+        else
+        {
+          LoadDocument();
+        }
+      },
+      galah::iplug::kIconRiFolderOpenLine, iconText, theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(), [this](IControl*) { mThemeDirty = true; },
+      theme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::kIconRiSunLine
+                                                   : galah::iplug::kIconRiMoonLine,
+      iconText, theme.text));
+    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
+      nextIcon(),
+      [](IControl* pControl)
+      {
+#ifdef OS_WIN
+        // The standalone app owns the preferences dialog: its menu command is
+        // the only entry point, so send it directly.
+        if (HWND window = GetAncestor(static_cast<HWND>(pControl->GetUI()->GetWindow()),
+                                     GA_ROOT))
+          SendMessage(window, WM_COMMAND, MAKEWPARAM(ID_PREFERENCES, 0), 0);
+#endif
+      },
+      galah::iplug::kIconRiSettings3Line, iconText, theme.text));
+
+    pGraphics->AttachControl(
+      new ITextControl(IRECT(header.L + 220.f, header.T, iconArea.L - 10.f, header.B), "",
+                       IText(theme.textSmall, EAlign::Far, theme.dimText)
+                         .WithFont(theme.fontBody)),
+      kStatusTag);
+
+    // Attached last in both modes so it draws above everything else.
+    const auto attachConfirm = [&]()
+    {
+      const IRECT panelBounds(bounds.MW() - 220.f, bounds.MH() - 90.f, bounds.MW() + 220.f,
+                              bounds.MH() + 90.f);
+      mConfirm = new galah::iplug::ConfirmModal(bounds, panelBounds, theme);
+      pGraphics->AttachControl(mConfirm);
+      mConfirm->SetModalStack(&mModalStack);
+      mConfirm->Hide(true);
+    };
+
+    const auto attachInfo = [&]()
+    {
+      const IRECT panelBounds(bounds.MW() - 280.f, bounds.MH() - 180.f, bounds.MW() + 280.f,
+                              bounds.MH() + 180.f);
+      mInfo = new galah::iplug::InfoModal(bounds, panelBounds, theme);
+      pGraphics->AttachControl(mInfo);
+      mInfo->SetModalStack(&mModalStack);
+      mInfo->Hide(true);
+    };
+
+    auto* canvasControl = new galah::iplug::GraphCanvasControl(canvas.GetPadded(-1.f), mDocument,
+                                                               *mCatalog, theme);
+    canvasControl->OnStructureChanged = [this]()
+    {
+      mGraphDirty = true;
+      mDirty = true;
+    };
+    canvasControl->OnBeforeEdit = [this](const std::string& key) { PushUndo(key); };
+    canvasControl->OnExposureChanged = [this](std::uint64_t)
+    {
+      mDirty = true;
+      RefreshStatus();
+    };
+    canvasControl->OnExplodeSubgraph = [this](std::uint64_t nodeId)
+    { ExplodeSubgraphNode(nodeId); };
+    canvasControl->OnParameterChanged =
+      [this](std::uint64_t nodeId, const std::string& parameterId, double value)
+    {
+      ApplyParameterToGraph(nodeId, parameterId, value);
+      ApplyPreviewCalculations();
+      mDirty = true;
+    };
+    canvasControl->ReadLiveParameter =
+      [this](std::uint64_t nodeId, const std::string& parameterId, double& value)
+    {
+      if (mActiveGraph == nullptr)
+        return false;
+
+      const int position = mDocument.IndexOf(nodeId);
+
+      if (position < 0)
+        return false;
+
+      const int store = galah::FindParameterIndex(
+        *mActiveGraph, "n" + std::to_string(position) + "/" + parameterId);
+
+      if (store < 0)
+        return false;
+
+      value = mActiveGraph->GetParameter(store);
+      return true;
+    };
+    canvasControl->OnRequestFile =
+      [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
+    { RequestFileForNode(nodeId, stateKey, extension); };
+    canvasControl->OnRequestInfo = [this](std::uint64_t nodeId)
+    {
+      const int index = mDocument.IndexOf(nodeId);
+
+      if (index >= 0)
+        ShowNodeInfo(mDocument.Description().nodes[static_cast<std::size_t>(index)].typeId);
+    };
+    canvasControl->OnRequestRemoveNode = [this](std::uint64_t nodeId)
+    {
+      mConfirm->Show("Remove node?", "The node and its connections are removed.", "DELETE",
+                     [this, nodeId]() { RemoveNode(nodeId); });
+      mModalStack.Open(mConfirm);
+    };
+    pGraphics->AttachControl(canvasControl, kCanvasTag);
+    mCanvas = canvasControl;
+
+    // Sidebar: search field, grouped processor list and the output gain.
+    const std::vector<galah::iplug::NodeTypeSource>& types = galah::lab::LabTypes();
+    IRECT column = sidebar.GetPadded(-10.f);
+    const IRECT outputArea = column.GetFromBottom(30.f);
+    column = column.GetReducedFromBottom(38.f);
+    const IRECT searchArea = column.GetFromTop(26.f);
+    const IRECT listArea = column.GetReducedFromTop(32.f);
+
+    std::vector<galah::iplug::ListItem> items;
+
+    for (const galah::iplug::NodeTypeSource& type : types)
+      items.push_back({type.typeId, type.typeId, type.category, /*info*/ true});
+
+    auto* pList = new galah::iplug::ListControl(listArea, theme, std::move(items));
+    pList->OnSelect = [this](const std::string& typeId) { AddNode(typeId); };
+    pList->OnInfo = [this](const std::string& typeId) { ShowNodeInfo(typeId); };
+    pGraphics->AttachControl(pList);
+
+    auto* pSearch = new galah::iplug::TextEntryControl(searchArea, "", theme, "search...");
+    pSearch->OnChange = [pList](const char* query) { pList->SetFilter(query); };
+    pGraphics->AttachControl(pSearch);
+
+    pGraphics->AttachControl(
+      new galah::iplug::SliderControl(outputArea, kOutputGain, "Output", theme));
+
+    attachSidebarDivider();
+    attachConfirm();
+    attachInfo();
+    // Apply the current structural active mask to the freshly created canvas.
+    RefreshCanvas();
+    // A layout rebuild creates new parameter-bound controls: give them the
+    // current parameter values instead of the controls' default zero.
+    SendCurrentParamValuesFromDelegate();
+  };
+#endif
+}
+
+#if IPLUG_DSP
+void GalahLab::OnReset()
+{
+  mSampleRate.store(GetSampleRate(), std::memory_order_relaxed);
+  mFadeLength = static_cast<int>(GetSampleRate() * 0.02); // 20 ms
+  RebuildGraph(false);
+}
+
+void GalahLab::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
+{
+  const int numIn = NInChansConnected();
+  const int numOut = NOutChansConnected();
+  const double masterGain = mOutputGain.load(std::memory_order_relaxed);
+
+  if (static_cast<int>(mInputScratch[0].size()) < kMaxBlockSize)
+  {
+    for (int channel = 0; channel < 2; ++channel)
+    {
+      mInputScratch[channel].assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+      mOutputScratch[channel].assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+      mFadeScratch[channel].assign(static_cast<std::size_t>(kMaxBlockSize), 0.0);
+    }
+  }
+
+  galah::RuntimeGraph* graph = mHandoff.BeginBlock();
+  // The fading graph is retired but not collected until the fade ends, so it
+  // stays valid here.
+  galah::RuntimeGraph* fading = mFadingGraph.load(std::memory_order_acquire);
+  const int fadeRemaining = mFadeRemaining.load(std::memory_order_acquire);
+  int fadePosition = mFadeLength - fadeRemaining;
+  int offset = 0;
+
+  constexpr int kMaxGraphPorts = 16;
+  const double tempo = mPreviewTempo.load(std::memory_order_relaxed);
+
+  // Builds per-port AudioBlock views over the host scratch buffers for a
+  // graph. Returns the total number of graph channels mapped.
+  const auto buildBlocks = [](galah::RuntimeGraph* active,
+                               std::vector<double>* inputScratch,
+                               std::vector<double>* outputScratch,
+                               galah::AudioBlock* inputBlocks, galah::AudioBlock** inputPointers,
+                               galah::AudioBlock* outputBlocks,
+                               galah::AudioBlock** outputPointers,
+                               galah::Sample* inputChannels[][2],
+                               galah::Sample* outputChannels[][2], int frames, int& outputChannelsTotal)
+  {
+    outputChannelsTotal = 0;
+    const int inputPorts = active != nullptr ? active->NumInputPorts() : 0;
+    const int outputPorts = active != nullptr ? active->NumOutputPorts() : 0;
+    int flat = 0;
+
+    for (int port = 0; port < inputPorts && port < kMaxGraphPorts; ++port)
+    {
+      const int channels = galah::ChannelCount(active->InputLayout(port));
+      inputBlocks[port].numChannels = channels;
+      inputBlocks[port].numFrames = frames;
+
+      for (int channel = 0; channel < channels; ++channel)
+      {
+        const int target = std::min(flat, 1);
+        inputChannels[port][channel] = inputScratch[target].data();
+        ++flat;
+      }
+
+      inputBlocks[port].channels = inputChannels[port];
+      inputPointers[port] = &inputBlocks[port];
+    }
+
+    flat = 0;
+
+    for (int port = 0; port < outputPorts && port < kMaxGraphPorts; ++port)
+    {
+      const int channels = galah::ChannelCount(active->OutputLayout(port));
+      outputBlocks[port].numChannels = channels;
+      outputBlocks[port].numFrames = frames;
+
+      for (int channel = 0; channel < channels; ++channel)
+      {
+        const int target = std::min(flat, 1);
+        outputChannels[port][channel] = outputScratch[target].data();
+        ++flat;
+      }
+
+      outputBlocks[port].channels = outputChannels[port];
+      outputPointers[port] = &outputBlocks[port];
+      outputChannelsTotal += channels;
+    }
+  };
+
+  while (offset < nFrames)
+  {
+    const int chunk = std::min(nFrames - offset, kMaxBlockSize);
+
+    for (int frame = 0; frame < chunk; ++frame)
+    {
+      const double left = numIn > 0 ? static_cast<double>(inputs[0][offset + frame]) : 0.0;
+      const double right =
+        numIn > 1 ? static_cast<double>(inputs[1][offset + frame]) : left;
+      mInputScratch[0][static_cast<std::size_t>(frame)] = left;
+      mInputScratch[1][static_cast<std::size_t>(frame)] = right;
+    }
+
+    int newOutputChannelsTotal = 0;
+    galah::AudioBlock newInputBlocks[kMaxGraphPorts];
+    galah::AudioBlock newOutputBlocks[kMaxGraphPorts];
+    galah::AudioBlock* newInputPointers[kMaxGraphPorts] = {};
+    galah::AudioBlock* newOutputPointers[kMaxGraphPorts] = {};
+    galah::Sample* newInputChannels[kMaxGraphPorts][2] = {};
+    galah::Sample* newOutputChannels[kMaxGraphPorts][2] = {};
+
+    if (graph != nullptr)
+    {
+      buildBlocks(graph, mInputScratch, mOutputScratch, newInputBlocks, newInputPointers,
+                   newOutputBlocks, newOutputPointers, newInputChannels, newOutputChannels, chunk,
+                   newOutputChannelsTotal);
+      graph->Process(galah::ProcessContext{chunk, tempo}, newInputPointers, newOutputPointers);
+
+      if (graph->RequiresPrepareChanged())
+      {
+        mRequiresPrepareSync.store(true, std::memory_order_release);
+        mGraphDirty.store(true, std::memory_order_release);
+      }
+    }
+    else
+    {
+      std::copy(mInputScratch[0].begin(), mInputScratch[0].begin() + chunk,
+                mOutputScratch[0].begin());
+      std::copy(mInputScratch[1].begin(), mInputScratch[1].begin() + chunk,
+                mOutputScratch[1].begin());
+    }
+
+    // Equal-power crossfade from the graph this one replaced. Latency
+    // differences between the two graphs are not compensated during the fade.
+    if (fading != nullptr && mFadeLength > 0 && fadePosition < mFadeLength)
+    {
+      int fadeChannels = 0;
+      galah::AudioBlock fadeInputBlocks[kMaxGraphPorts];
+      galah::AudioBlock fadeOutputBlocks[kMaxGraphPorts];
+      galah::AudioBlock* fadeInputPointers[kMaxGraphPorts] = {};
+      galah::AudioBlock* fadeOutputPointers[kMaxGraphPorts] = {};
+      galah::Sample* fadeInputChannels[kMaxGraphPorts][2] = {};
+      galah::Sample* fadeOutputChannels[kMaxGraphPorts][2] = {};
+      buildBlocks(fading, mInputScratch, mFadeScratch, fadeInputBlocks, fadeInputPointers,
+                   fadeOutputBlocks, fadeOutputPointers, fadeInputChannels, fadeOutputChannels,
+                   chunk, fadeChannels);
+      fading->Process(galah::ProcessContext{chunk, tempo}, fadeInputPointers, fadeOutputPointers);
+
+      constexpr double kHalfPi = 1.5707963267948966;
+
+      for (int channel = 0; channel < 2; ++channel)
+      {
+        const int fadeChannel = std::min(channel, std::max(0, fadeChannels - 1));
+
+        for (int frame = 0; frame < chunk; ++frame)
+        {
+          const double t = std::min(1.0, static_cast<double>(fadePosition) / mFadeLength);
+          const double oldGain = std::cos(t * kHalfPi);
+          const double newGain = std::sin(t * kHalfPi);
+          mOutputScratch[channel][static_cast<std::size_t>(frame)] =
+            mOutputScratch[channel][static_cast<std::size_t>(frame)] * newGain +
+            mFadeScratch[fadeChannel][static_cast<std::size_t>(frame)] * oldGain;
+        }
+
+        if (channel == 1)
+          ++fadePosition; // advance once per frame across both channels
+      }
+    }
+
+    for (int channel = 0; channel < numOut; ++channel)
+    {
+      for (int frame = 0; frame < chunk; ++frame)
+      {
+        double value = mOutputScratch[0][static_cast<std::size_t>(frame)];
+
+        if (graph != nullptr && newOutputChannelsTotal >= 2)
+        {
+          if (numOut <= 1)
+            value = 0.5 *
+                    (mOutputScratch[0][static_cast<std::size_t>(frame)] +
+                     mOutputScratch[1][static_cast<std::size_t>(frame)]);
+          else
+            value = mOutputScratch[channel == 0 ? 0 : 1][static_cast<std::size_t>(frame)];
+        }
+        else if (graph == nullptr && channel > 0)
+        {
+          value = mOutputScratch[1][static_cast<std::size_t>(frame)];
+        }
+
+        outputs[channel][offset + frame] = static_cast<sample>(value * masterGain);
+      }
+    }
+
+    offset += chunk;
+  }
+
+  // Store after processing: seeing zero means the last faded block is done.
+  if (fadeRemaining > 0)
+    mFadeRemaining.store(std::max(0, mFadeLength - fadePosition), std::memory_order_release);
+}
+#endif
+
+void GalahLab::OnIdle()
+{
+#if IPLUG_EDITOR
+  if (mThemeDirty)
+  {
+    mThemeDirty = false;
+    galah::iplug::SetThemeMode(
+      mTheme, mTheme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::Theme::Mode::Light
+                                                            : galah::iplug::Theme::Mode::Dark);
+
+    if (IGraphics* pGraphics = GetUI())
+      LayoutUI(pGraphics);
+
+    return;
+  }
+
+  if (mLayoutDirty)
+  {
+    mLayoutDirty = false;
+
+    if (IGraphics* pGraphics = GetUI())
+      LayoutUI(pGraphics);
+
+    return;
+  }
+
+  if (mGraphDirty.exchange(false))
+  {
+#if IPLUG_DSP
+    // Standalone: the editor and the audio graph share one instance. Only
+    // persist live RequiresPrepare values when the control layer changed
+    // them; direct edits are already in the document.
+    if (mRequiresPrepareSync.exchange(false))
+      SyncRequiresPrepareToDocument();
+
+    RebuildGraph(true);
+    RefreshCanvas();
+#else
+    // Split Wasm build: the audio graph lives in the DSP module.
+    SendGraphToDSP();
+#endif
+  }
+
+#if IPLUG_DSP
+  // A retired graph may still be fading out; collect only once it is done.
+  if (mFadeRemaining.load(std::memory_order_acquire) == 0)
+    mHandoff.Collect();
+#endif
+#endif
+}
+
+void GalahLab::SendGraphToDSP()
+{
+#if IPLUG_EDITOR && !IPLUG_DSP
+  const std::vector<unsigned char> chunk = galah::SaveGraphState(mDocument.Description());
+  SendArbitraryMsgFromUI(kGraphMessage, kNoTag, static_cast<int>(chunk.size()), chunk.data());
+#endif
+}
+
+bool GalahLab::OnMessage(int msgTag, int /*ctrlTag*/, int dataSize, const void* pData)
+{
+#if IPLUG_DSP
+  // The DSP worklet delivers these between process calls. Rebuilding allocates
+  // there; the lab accepts that, a shipping product would defer it.
+  if (msgTag == kGraphMessage && dataSize > 0 && pData != nullptr)
+  {
+    const auto* bytes = static_cast<const unsigned char*>(pData);
+    galah::GraphDesc description;
+    galah::GraphStateError error;
+
+    if (!galah::LoadGraphState(std::vector<unsigned char>(bytes, bytes + dataSize), description,
+                               error))
+      return false;
+
+    mRequiresPrepareSync.store(false, std::memory_order_release);
+    mDocument.ReplaceGraph(std::move(description));
+    RebuildGraph(false);
+    return true;
+  }
+
+  if (msgTag == kParameterMessage && dataSize == sizeof(ParameterMessage) && pData != nullptr)
+  {
+    ParameterMessage message;
+    std::memcpy(&message, pData, sizeof(message));
+
+    if (mActiveGraph != nullptr)
+    {
+      for (const galah::ParameterInfo& info : mParameters)
+      {
+        if (info.path == message.path)
+        {
+          if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
+          {
+            const auto& nodes = mDocument.Description().nodes;
+
+            if (info.node >= 0 && info.node < static_cast<int>(nodes.size()))
+            {
+              mDocument.SetParameter(nodes[static_cast<std::size_t>(info.node)].id,
+                                     info.desc.id, message.value);
+              RebuildGraph(false);
+              return true;
+            }
+
+            return false;
+          }
+
+          mActiveGraph->SetParameter(info.index, message.value);
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+#endif
+  return false;
+}
+
+void GalahLab::OnParamChange(int paramIdx)
+{
+  if (paramIdx == kOutputGain)
+    ApplyOutputGain();
+}
+
+void GalahLab::ApplyOutputGain()
+{
+  mOutputGain.store(std::pow(10.0, GetParam(kOutputGain)->Value() / 20.0),
+                    std::memory_order_relaxed);
+}
+
+void GalahLab::AddNode(const std::string& typeId)
+{
+  PushUndo();
+  galah::iplug::GraphDocument::Position position{24.f, 24.f};
+
+  // Spawn where the user is looking, in the nearest free spot so a new node
+  // never hides under an existing one.
+  if (mCanvas != nullptr)
+  {
+    const galah::iplug::NodeTypeInfo* info =
+      mCatalog != nullptr ? mCatalog->Find(typeId) : nullptr;
+    position = info != nullptr
+                 ? mCanvas->SpawnPosition(*info)
+                 : mCanvas->CenterPosition(galah::iplug::GraphCanvasControl::kNodeWidth,
+                                           110.f);
+  }
+  else
+  {
+    const int count = static_cast<int>(mDocument.Description().nodes.size());
+    const float offset = 18.f * static_cast<float>(count % 8);
+    position = {24.f + offset, 24.f + offset};
+  }
+
+  mDocument.Select(mDocument.AddNode(typeId, position));
+  mGraphDirty = true;
+  mDirty = true;
+  RefreshCanvas();
+  RefreshStatus();
+}
+
+void GalahLab::NewDocument()
+{
+  ClearHistories();
+  mRequiresPrepareSync.store(false, std::memory_order_release);
+  mDocumentPath.clear();
+  mSubgraphCache.clear();
+  if (mCatalog != nullptr)
+    mCatalog->ClearPortCache();
+  mDocument = galah::iplug::GraphDocument{};
+
+  const std::uint64_t node = mDocument.AddNode("gain", {180.f, 120.f});
+  mDocument.SetParameter(node, "gain", 1.0);
+  mDocument.SetGraphInput(node, 0);
+  mDocument.SetGraphOutput(node, 0);
+  mDocument.Select(node);
+
+  mDirty = false;
+  mLayoutDirty = true;
+  RebuildGraph(false);
+  RefreshCanvas();
+  mStatus = "new project";
+  RefreshStatus();
+}
+
+void GalahLab::RemoveNode(std::uint64_t nodeId)
+{
+  if (mDocument.IndexOf(nodeId) < 0)
+    return;
+
+  PushUndo();
+
+  if (!mDocument.RemoveNode(nodeId))
+    return;
+
+  mDirty = true;
+  mGraphDirty = true;
+  RefreshCanvas();
+  RefreshStatus();
+}
+
+void GalahLab::SaveDocument()
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  // Reopening the save dialog defaults to the document being edited, not to a
+  // generic file name.
+  WDL_String fileName("graph.galahlab.json");
+  WDL_String path;
+
+  if (!mDocumentPath.empty())
+  {
+    fileName.Set(mDocumentPath.filename().string().c_str());
+    path.Set(mDocumentPath.parent_path().string().c_str());
+  }
+
+  pGraphics->PromptForFile(
+    fileName, path, EFileAction::Save, "json",
+    [this](const WDL_String& chosenName, const WDL_String& chosenPath)
+    {
+      if (chosenName.GetLength() == 0)
+        return;
+
+      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
+      std::ofstream output(file, std::ios::binary);
+
+      if (output)
+      {
+        output << mDocument.SaveGraphDocumentJson();
+        mStatus = "saved " + file.filename().string();
+        mDocumentPath = file;
+        mDirty = false;
+      }
+      else
+      {
+        mStatus = "cannot write " + file.string();
+      }
+
+      RefreshStatus();
+    });
+#endif
+}
+
+void GalahLab::LoadDocument()
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  WDL_String fileName;
+  WDL_String path;
+
+  if (!mDocumentPath.empty())
+    path.Set(mDocumentPath.parent_path().string().c_str());
+
+  pGraphics->PromptForFile(
+    fileName, path, EFileAction::Open, "json",
+    [this](const WDL_String& chosenName, const WDL_String& chosenPath)
+    {
+      if (chosenName.GetLength() == 0)
+        return;
+
+      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
+      std::ifstream input(file, std::ios::binary);
+
+      if (!input)
+      {
+        mStatus = "cannot read " + file.string();
+        RefreshStatus();
+        return;
+      }
+
+      const std::string json{std::istreambuf_iterator<char>(input),
+                             std::istreambuf_iterator<char>()};
+      std::string error;
+
+      if (mDocument.LoadGraphDocumentJson(json, error))
+      {
+        ClearHistories();
+        mRequiresPrepareSync.store(false, std::memory_order_release);
+        mDocumentPath = file;
+        mSubgraphCache.clear();
+        if (mCatalog != nullptr)
+          mCatalog->ClearPortCache();
+        mGraphDirty = true;
+        mLayoutDirty = true;
+        mDirty = false;
+        mStatus = "loaded " + file.filename().string();
+        RefreshCanvas();
+      }
+      else
+      {
+        mStatus = "load failed: " + error;
+      }
+
+      RefreshStatus();
+    });
+#endif
+}
+
+void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,
+                                 const std::string& extension)
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  WDL_String fileName;
+  WDL_String path;
+  pGraphics->PromptForFile(
+    fileName, path, EFileAction::Open, extension.c_str(),
+    [this, nodeId, stateKey](const WDL_String& chosenName, const WDL_String& chosenPath)
+    {
+      if (chosenName.GetLength() == 0)
+        return;
+
+      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
+
+      PushUndo();
+
+      if (stateKey == "subgraph")
+      {
+        std::error_code relativeError;
+        const std::filesystem::path root =
+          mDocumentPath.empty() ? std::filesystem::current_path(relativeError)
+                                : mDocumentPath.parent_path();
+        const std::filesystem::path relative =
+          std::filesystem::relative(file, root, relativeError);
+        const std::string relativeText = relative.generic_string();
+
+        if (relativeError || relative.empty() || relativeText.rfind("..", 0) == 0)
+        {
+          mStatus = "subgraph must be inside the document folder";
+          RefreshStatus();
+          return;
+        }
+
+        if (mDocument.SetNodeSubgraph(nodeId, relativeText))
+        {
+          mSubgraphCache.clear();
+          if (mCatalog != nullptr)
+            mCatalog->ClearPortCache();
+          mGraphDirty = true;
+          mDirty = true;
+          mStatus = "subgraph: " + relativeText;
+          RefreshCanvas();
+          RefreshStatus();
+        }
+      }
+      else if (mDocument.SetState(nodeId, stateKey, file.string()))
+      {
+        mGraphDirty = true;
+        mDirty = true;
+        mStatus = "file: " + file.filename().string();
+        RefreshCanvas();
+        RefreshStatus();
+      }
+    });
+#endif
+}
+
+void GalahLab::RebuildGraph(bool fade)
+{
+#if IPLUG_DSP
+  galah::ProcessorRegistry registry = galah::lab::MakeLabRegistry();
+  galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader();
+  std::vector<std::string> subgraphErrors;
+
+  if (!galah::ValidateSubgraphs(mDocument.Description(), subgraphLoader, subgraphErrors))
+  {
+    mStatus = "subgraph: " + subgraphErrors.front();
+
+    if (subgraphErrors.size() > 1)
+      mStatus += " (+" + std::to_string(subgraphErrors.size() - 1) + ")";
+
+    RefreshStatus();
+    return;
+  }
+
+  galah::RegisterSubgraph(registry, std::move(subgraphLoader));
+  galah::CompileResult compiled = galah::Compile(mDocument.Description(), registry);
+
+  if (!compiled.graph)
+  {
+    mStatus = "compile failed";
+
+    for (const galah::GraphError& error : compiled.errors)
+      mStatus += " | " + error.message;
+
+    RefreshStatus();
+    return;
+  }
+
+  const double sampleRate = mSampleRate.load(std::memory_order_relaxed);
+  compiled.graph->Prepare({sampleRate > 0.0 ? sampleRate : 48000.0, kMaxBlockSize});
+  mParameters = compiled.graph->GetParameters();
+
+  // Keep the old graph running for a short crossfade. Its pointer stays valid
+  // because Collect() is deferred until the fade is over.
+  const bool crossfade = fade && mActiveGraph != nullptr && mFadeLength > 0;
+
+  if (crossfade)
+  {
+    mFadingGraph.store(mActiveGraph, std::memory_order_release);
+    mFadeRemaining.store(mFadeLength, std::memory_order_release);
+  }
+
+  mActiveGraph = compiled.graph.get();
+  mHandoff.Publish(std::move(compiled.graph));
+
+  // The previous graph may still be referenced as the fading side of an
+  // in-progress crossfade; leave collection to OnIdle until that fade ends.
+  if (!crossfade && mFadeRemaining.load(std::memory_order_acquire) == 0)
+    mHandoff.Collect();
+
+  SetLatency(mActiveGraph->LatencySamples());
+  ApplyPreviewCalculations();
+  mStatus = "ok";
+#else
+  mStatus = "graph edits preview here; audio runs in the DSP module";
+#endif
+  RefreshStatus();
+}
+
+void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId,
+                                    double value)
+{
+  const int index = mDocument.IndexOf(nodeId);
+
+  if (index < 0)
+    return;
+
+  const std::string path = "n" + std::to_string(index) + "/" + parameterId;
+
+#if IPLUG_DSP
+  if (mActiveGraph == nullptr)
+    return;
+
+  for (const galah::ParameterInfo& info : mParameters)
+  {
+    if (info.path == path)
+    {
+      // A parameter the processor reads in Prepare() (latency, allocation)
+      // cannot take effect through the store: keep it in the document and
+      // rebuild the graph instead.
+      if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
+      {
+        mDocument.SetParameter(nodeId, parameterId, value);
+        mActiveGraph->SetParameter(info.index, value);
+        mGraphDirty.store(true);
+        return;
+      }
+
+      mActiveGraph->SetParameter(info.index, value);
+      return;
+    }
+  }
+#else
+  // Split Wasm build: the parameter store lives in the DSP module.
+  ParameterMessage message;
+  message.value = value;
+  std::snprintf(message.path, sizeof(message.path), "%s", path.c_str());
+  SendArbitraryMsgFromUI(kParameterMessage, kNoTag, sizeof(message), &message);
+#endif
+}
+
+void GalahLab::RefreshCanvas()
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  if (mCanvas != nullptr)
+  {
+    mCanvas->RefreshFields();
+
+    if (mActiveGraph != nullptr)
+    {
+      std::vector<std::uint64_t> activeNodes;
+      const galah::GraphDesc& graph = mActiveGraph->GetDescription();
+
+      for (int index = 0; index < static_cast<int>(graph.nodes.size()); ++index)
+      {
+        if (mActiveGraph->IsNodeEnabled(index))
+          activeNodes.push_back(graph.nodes[static_cast<std::size_t>(index)].id);
+      }
+
+      mCanvas->SetActiveNodes(std::move(activeNodes));
+    }
+  }
+
+  if (IControl* canvas = pGraphics->GetControlWithTag(kCanvasTag))
+    canvas->SetDirty(false);
+#endif
+}
+
+void GalahLab::RefreshStatus()
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  if (IControl* control = pGraphics->GetControlWithTag(kStatusTag))
+  {
+    static_cast<ITextControl*>(control)->SetStr(mStatus.c_str());
+    control->SetDirty(false);
+  }
+#endif
+}
+
+
+void GalahLab::ApplyPreviewCalculations()
+{
+#if IPLUG_DSP
+  if (mActiveGraph == nullptr)
+    return;
+
+  // Run the graph's control layer once on the UI thread so a tempo or
+  // parameter change is reflected immediately, even before the audio callback.
+  if (mActiveGraph->ProcessControl(
+        galah::ProcessContext{0, mPreviewTempo.load(std::memory_order_relaxed)}))
+  {
+    SyncRequiresPrepareToDocument();
+    mGraphDirty = true;
+  }
+#endif
+}
+
+void GalahLab::SyncRequiresPrepareToDocument()
+{
+  if (mActiveGraph == nullptr)
+    return;
+
+  for (const galah::ParameterInfo& info : mActiveGraph->GetParameters())
+  {
+    if (!info.active ||
+        !galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
+      continue;
+
+    const std::uint64_t nodeId = mDocument.NodeIdAt(info.node);
+
+    if (nodeId != 0)
+      mDocument.SetParameter(nodeId, info.desc.id, mActiveGraph->GetParameter(info.index));
+  }
+}
+
+GalahLab::DocumentSnapshot GalahLab::Capture() const
+{
+  return {mDocument};
+}
+
+void GalahLab::PushUndo(const std::string& key)
+{
+  DocumentHistory& history = ActiveHistory();
+  const auto now = std::chrono::steady_clock::now();
+
+  // A drag or a held arrow key arrives as many changes: keep one entry per
+  // gesture by coalescing pushes with the same key inside a short window.
+  if (!key.empty() && key == history.lastKey &&
+      now - history.lastTime < std::chrono::milliseconds(800))
+  {
+    history.lastTime = now;
+    return;
+  }
+
+  history.lastKey = key;
+  history.lastTime = now;
+  history.undo.push_back(Capture());
+  constexpr std::size_t kMaxUndo = 100;
+
+  if (history.undo.size() > kMaxUndo)
+    history.undo.erase(history.undo.begin());
+
+  history.redo.clear();
+}
+
+void GalahLab::Restore(const DocumentSnapshot& snapshot)
+{
+  mRequiresPrepareSync.store(false, std::memory_order_release);
+  mDocument = snapshot.document;
+  mDirty = true;
+  // The graph may be an older one: recompile and hand it over.
+  RebuildGraph(false);
+  RefreshCanvas();
+}
+
+void GalahLab::Undo()
+{
+  DocumentHistory& history = ActiveHistory();
+
+  if (history.undo.empty())
+    return;
+
+  history.redo.push_back(Capture());
+  const DocumentSnapshot snapshot = history.undo.back();
+  history.undo.pop_back();
+  history.lastKey.clear();
+  Restore(snapshot);
+}
+
+void GalahLab::Redo()
+{
+  DocumentHistory& history = ActiveHistory();
+
+  if (history.redo.empty())
+    return;
+
+  history.undo.push_back(Capture());
+  const DocumentSnapshot snapshot = history.redo.back();
+  history.redo.pop_back();
+  history.lastKey.clear();
+  Restore(snapshot);
+}
+
+void GalahLab::ClearHistories()
+{
+  mGraphHistory = {};
+}
+
+void GalahLab::ShowNodeInfo(const std::string& typeId)
+{
+#if IPLUG_EDITOR
+  if (mInfo == nullptr)
+    return;
+
+  const galah::iplug::NodeTypeInfo* info = mCatalog->Find(typeId);
+
+  if (info == nullptr)
+    return;
+
+  mInfo->Show(typeId.c_str(), galah::iplug::NodeTypeInfoText(*info));
+  mModalStack.Open(mInfo);
+#endif
+}
+
+const galah::GraphDesc* GalahLab::ResolveSubgraph(const std::string& relativePath)
+{
+  const auto cached = mSubgraphCache.find(relativePath);
+
+  if (cached != mSubgraphCache.end())
+    return &cached->second;
+
+  std::error_code filesystemError;
+  const std::filesystem::path root =
+    mDocumentPath.empty() ? std::filesystem::current_path(filesystemError)
+                          : mDocumentPath.parent_path();
+  const std::filesystem::path file = root / relativePath;
+  std::ifstream input(file, std::ios::binary);
+
+  if (!input)
+    return nullptr;
+
+  const std::string json{std::istreambuf_iterator<char>(input),
+                         std::istreambuf_iterator<char>()};
+  galah::GraphDesc graph;
+  std::string error;
+
+  if (!galah::iplug::ParseLabDocumentGraph(json, graph, error))
+    return nullptr;
+
+  return &mSubgraphCache.emplace(relativePath, std::move(graph)).first->second;
+}
+
+galah::SubgraphLoader GalahLab::MakeSubgraphLoader()
+{
+  galah::SubgraphLoader loader;
+  loader.load = [this](const std::string& relativePath, std::string& json, std::string& error)
+  {
+    std::error_code filesystemError;
+    const std::filesystem::path root =
+      mDocumentPath.empty() ? std::filesystem::current_path(filesystemError)
+                            : mDocumentPath.parent_path();
+    std::ifstream input(root / relativePath, std::ios::binary);
+
+    if (!input)
+    {
+      error = "cannot read subgraph " + relativePath;
+      return false;
+    }
+
+    json.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    return true;
+  };
+  loader.parse = [](const std::string& json, galah::GraphDesc& graph, std::string& error)
+  { return galah::iplug::ParseLabDocumentGraph(json, graph, error); };
+  loader.makeBaseRegistry = []() { return galah::lab::MakeLabRegistry(); };
+  loader.currentPath = mDocumentPath.empty() ? std::string()
+                                             : mDocumentPath.filename().generic_string();
+  return loader;
+}
+
+galah::iplug::NodePorts GalahLab::SubgraphPorts(const galah::NodeDesc& node)
+{
+  galah::iplug::NodePorts ports;
+  const galah::GraphDesc* graph = ResolveSubgraph(node.subgraphPath);
+
+  if (graph == nullptr)
+    return ports;
+
+  ports.inputs = static_cast<int>(graph->inputs.size());
+  ports.outputs = static_cast<int>(graph->outputs.size());
+
+  for (int port = 0; port < ports.inputs; ++port)
+    ports.inputNames.push_back(ports.inputs == 1 ? "In" : "In " + std::to_string(port + 1));
+
+  for (int port = 0; port < ports.outputs; ++port)
+    ports.outputNames.push_back(ports.outputs == 1 ? "Out" : "Out " + std::to_string(port + 1));
+
+  return ports;
+}
+
+std::vector<galah::ParameterDesc> GalahLab::SubgraphParameters(const galah::NodeDesc& node)
+{
+  std::vector<galah::ParameterDesc> parameters;
+  const galah::GraphDesc* graph = ResolveSubgraph(node.subgraphPath);
+
+  if (graph == nullptr)
+    return parameters;
+
+  for (std::size_t index = 0; index < graph->nodes.size(); ++index)
+  {
+    const galah::NodeDesc& inner = graph->nodes[index];
+
+    if (!galah::IsExposedNodeType(inner.typeId))
+      continue;
+
+    const galah::ExposureConfig& config = inner.exposure;
+    galah::ParameterDesc desc;
+    // The composite exposes the inner node's flattened path as its parameter
+    // id, so a control wire on the parent targets the compiled inner value.
+    desc.id = "n" + std::to_string(index) + "/value";
+    desc.name = !config.name.empty()
+                  ? config.name
+                  : (inner.typeId == "exposed_output" ? "Output" : "Value");
+    desc.minValue = config.minValue;
+    desc.maxValue = config.maxValue;
+    desc.unit = config.unit;
+    desc.displayScale =
+      std::isfinite(config.displayScale) && config.displayScale > 0.0
+        ? config.displayScale
+        : 1.0;
+    // Exposure kind flags describe the inner value field; Output is a product
+    // classification and must not turn the binding row into a source-only row.
+    desc.flags = config.flags & (galah::ParameterFlags::Stepped |
+                                 galah::ParameterFlags::Boolean |
+                                 galah::ParameterFlags::Hidden);
+    desc.valueLabels = config.valueLabels;
+    desc.description =
+      "Exposed by the referenced lab file. Bind it from this graph or explode "
+      "the subgraph to edit the inner graph.";
+
+    for (const galah::ParameterValue& value : inner.parameters)
+    {
+      if (value.id == "value")
+      {
+        desc.defaultValue = value.value;
+        break;
+      }
+    }
+
+    parameters.push_back(std::move(desc));
+  }
+
+  return parameters;
+}
+
+void GalahLab::ExplodeSubgraphNode(std::uint64_t nodeId)
+{
+  const galah::NodeDesc* node = mDocument.Node(nodeId);
+
+  if (node == nullptr || !galah::IsSubgraphNodeType(node->typeId))
+    return;
+
+  const std::string path = node->subgraphPath;
+  const galah::GraphDesc* referenced = ResolveSubgraph(path);
+
+  if (referenced == nullptr)
+  {
+    mStatus = "subgraph not found: " + path;
+    RefreshStatus();
+    return;
+  }
+
+  PushUndo("explode");
+  const galah::GraphDesc copy = *referenced;
+
+  if (mDocument.ExplodeSubgraph(nodeId, copy))
+  {
+    mGraphDirty = true;
+    mDirty = true;
+    mStatus = "exploded " + path;
+    RefreshCanvas();
+    RefreshStatus();
+  }
+}
+

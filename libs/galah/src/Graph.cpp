@@ -1,0 +1,220 @@
+#include "galah/Graph.h"
+
+#include <cstddef>
+#include <string>
+#include <utility>
+
+namespace galah
+{
+namespace
+{
+bool IsValidNode(const GraphDesc& graph, NodeId node)
+{
+  return node >= 0 && node < static_cast<NodeId>(graph.nodes.size());
+}
+
+GraphError MakeError(GraphErrorCode code, NodeId node, int port, int wire, std::string message)
+{
+  GraphError error;
+  error.code = code;
+  error.node = node;
+  error.port = port;
+  error.wire = wire;
+  error.message = std::move(message);
+  return error;
+}
+} // namespace
+
+std::vector<GraphError> ValidateGraph(const GraphDesc& graph, CyclePolicy cycles)
+{
+  std::vector<GraphError> errors;
+
+  // Stable ids are optional (0 = unassigned) but must be unique when present.
+  for (int index = 0; index < static_cast<int>(graph.nodes.size()); ++index)
+  {
+    const NodeDesc& node = graph.nodes[static_cast<std::size_t>(index)];
+
+    if (node.id == 0)
+      continue;
+
+    for (int previous = 0; previous < index; ++previous)
+    {
+      if (graph.nodes[static_cast<std::size_t>(previous)].id == node.id)
+      {
+        errors.push_back(MakeError(GraphErrorCode::DuplicateNodeId, index, -1, -1,
+                                   "node " + std::to_string(index) + ": id " +
+                                     std::to_string(node.id) + " is already used by node " +
+                                     std::to_string(previous)));
+        break;
+      }
+    }
+  }
+
+  // Wire endpoints and ports.
+  for (int index = 0; index < static_cast<int>(graph.wires.size()); ++index)
+  {
+    const Wire& wire = graph.wires[static_cast<std::size_t>(index)];
+
+    if (!IsValidNode(graph, wire.fromNode))
+      errors.push_back(MakeError(GraphErrorCode::UnknownNode, wire.fromNode, wire.fromPort, index,
+                                 "wire " + std::to_string(index) + ": source node " +
+                                   std::to_string(wire.fromNode) + " does not exist"));
+
+    if (!IsValidNode(graph, wire.toNode))
+      errors.push_back(MakeError(GraphErrorCode::UnknownNode, wire.toNode, wire.toPort, index,
+                                 "wire " + std::to_string(index) + ": target node " +
+                                   std::to_string(wire.toNode) + " does not exist"));
+
+    if (wire.fromPort < 0)
+      errors.push_back(MakeError(GraphErrorCode::InvalidPort, wire.fromNode, wire.fromPort, index,
+                                 "wire " + std::to_string(index) + ": source port is negative"));
+
+    if (wire.toPort < 0)
+      errors.push_back(MakeError(GraphErrorCode::InvalidPort, wire.toNode, wire.toPort, index,
+                                 "wire " + std::to_string(index) + ": target port is negative"));
+  }
+
+  // One wire per input port: mixing is an explicit node.
+  for (int index = 0; index < static_cast<int>(graph.wires.size()); ++index)
+  {
+    const Wire& wire = graph.wires[static_cast<std::size_t>(index)];
+
+    for (int previous = 0; previous < index; ++previous)
+    {
+      const Wire& other = graph.wires[static_cast<std::size_t>(previous)];
+
+      if (wire.toNode == other.toNode && wire.toPort == other.toPort)
+      {
+        errors.push_back(MakeError(GraphErrorCode::DuplicateInput, wire.toNode, wire.toPort, index,
+                                   "wire " + std::to_string(index) + ": input port " +
+                                     std::to_string(wire.toPort) + " of node " +
+                                     std::to_string(wire.toNode) + " is already connected by wire " +
+                                     std::to_string(previous)));
+        break;
+      }
+    }
+  }
+
+  // External inputs: endpoints must exist and be the only source of their port.
+  for (int index = 0; index < static_cast<int>(graph.inputs.size()); ++index)
+  {
+    const GraphEndpoint& endpoint = graph.inputs[static_cast<std::size_t>(index)];
+
+    if (!IsValidNode(graph, endpoint.node))
+      errors.push_back(MakeError(GraphErrorCode::UnknownNode, endpoint.node, endpoint.port, -1,
+                                 "graph input " + std::to_string(index) + ": node " +
+                                   std::to_string(endpoint.node) + " does not exist"));
+
+    if (endpoint.port < 0)
+      errors.push_back(MakeError(GraphErrorCode::InvalidPort, endpoint.node, endpoint.port, -1,
+                                 "graph input " + std::to_string(index) + ": port is negative"));
+
+    for (int previous = 0; previous < index; ++previous)
+    {
+      const GraphEndpoint& other = graph.inputs[static_cast<std::size_t>(previous)];
+
+      if (endpoint.node == other.node && endpoint.port == other.port)
+      {
+        errors.push_back(MakeError(GraphErrorCode::DuplicateInput, endpoint.node, endpoint.port, -1,
+                                   "graph input " + std::to_string(index) + ": input port " +
+                                     std::to_string(endpoint.port) + " of node " +
+                                     std::to_string(endpoint.node) + " is already fed by graph input " +
+                                     std::to_string(previous)));
+        break;
+      }
+    }
+
+    for (int wire = 0; wire < static_cast<int>(graph.wires.size()); ++wire)
+    {
+      const Wire& connection = graph.wires[static_cast<std::size_t>(wire)];
+
+      if (connection.toNode == endpoint.node && connection.toPort == endpoint.port)
+      {
+        errors.push_back(MakeError(GraphErrorCode::DuplicateInput, endpoint.node, endpoint.port, wire,
+                                   "graph input " + std::to_string(index) + ": input port " +
+                                     std::to_string(endpoint.port) + " of node " +
+                                     std::to_string(endpoint.node) + " is already connected by wire " +
+                                     std::to_string(wire)));
+        break;
+      }
+    }
+  }
+
+  // External outputs may fan out, but must reference real ports.
+  for (int index = 0; index < static_cast<int>(graph.outputs.size()); ++index)
+  {
+    const GraphEndpoint& endpoint = graph.outputs[static_cast<std::size_t>(index)];
+
+    if (!IsValidNode(graph, endpoint.node))
+      errors.push_back(MakeError(GraphErrorCode::UnknownNode, endpoint.node, endpoint.port, -1,
+                                 "graph output " + std::to_string(index) + ": node " +
+                                   std::to_string(endpoint.node) + " does not exist"));
+
+    if (endpoint.port < 0)
+      errors.push_back(MakeError(GraphErrorCode::InvalidPort, endpoint.node, endpoint.port, -1,
+                                 "graph output " + std::to_string(index) + ": port is negative"));
+  }
+
+  // Compile allows cycles: whether one is valid depends on the processor
+  // types (a non-zero FeedbackBreakSamples in the loop), which this structural
+  // check cannot know. The cycle check below is therefore the last one.
+  if (cycles == CyclePolicy::Allow)
+    return errors;
+
+  // Cycles via Kahn's algorithm on the valid edges.
+  const std::size_t nodeCount = graph.nodes.size();
+  std::vector<int> inDegree(nodeCount, 0);
+  std::vector<std::vector<NodeId>> targets(nodeCount);
+
+  for (const Wire& wire : graph.wires)
+  {
+    if (!IsValidNode(graph, wire.fromNode) || !IsValidNode(graph, wire.toNode))
+      continue;
+
+    targets[static_cast<std::size_t>(wire.fromNode)].push_back(wire.toNode);
+    ++inDegree[static_cast<std::size_t>(wire.toNode)];
+  }
+
+  std::vector<NodeId> ready;
+
+  for (NodeId node = 0; node < static_cast<NodeId>(nodeCount); ++node)
+  {
+    if (inDegree[static_cast<std::size_t>(node)] == 0)
+      ready.push_back(node);
+  }
+
+  std::size_t processed = 0;
+
+  while (!ready.empty())
+  {
+    const NodeId node = ready.back();
+    ready.pop_back();
+    ++processed;
+
+    for (const NodeId target : targets[static_cast<std::size_t>(node)])
+    {
+      if (--inDegree[static_cast<std::size_t>(target)] == 0)
+        ready.push_back(target);
+    }
+  }
+
+  if (processed != nodeCount)
+  {
+    NodeId offender = kInvalidNode;
+
+    for (NodeId node = 0; node < static_cast<NodeId>(nodeCount); ++node)
+    {
+      if (inDegree[static_cast<std::size_t>(node)] > 0)
+      {
+        offender = node;
+        break;
+      }
+    }
+
+    errors.push_back(MakeError(GraphErrorCode::Cycle, offender, -1, -1,
+                               "graph contains a cycle through node " + std::to_string(offender)));
+  }
+
+  return errors;
+}
+} // namespace galah

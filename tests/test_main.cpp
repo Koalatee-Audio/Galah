@@ -1,17 +1,89 @@
 #include "galah/Version.h"
 
-#ifdef GALAH_TESTS_HAVE_UI
-#include "galahui/Version.h"
+#include "test_harness.h"
+
+void RunBandSplitterChecks();
+void RunBiasChecks();
+void RunChainChecks();
+void RunDcBlockerChecks();
+void RunDelayChecks();
+void RunEchoChecks();
+void RunGainChecks();
+void RunGraphChecks();
+void RunGraphHandoffChecks();
+void RunGraphJsonChecks();
+void RunGraphRunnerChecks();
+void RunGraphStateChecks();
+void RunLogicChecks();
+void RunMeterChecks();
+void RunMixerChecks();
+void RunNewProcessorChecks();
+void RunNodeEnabledChecks();
+void RunParameterChecks();
+void RunProcessorChecks();
+void RunProductChecks();
+
+#ifdef GALAH_TESTS_HAVE_GALAHHOST
+void RunProductPresetsChecks();
+void RunProductRuntimeChecks();
+void RunProductSettingsChecks();
+void RunProductStateChecks();
+void RunStudioProjectChecks();
+void RunUiSpecChecks();
 #endif
 
-#include "test_harness.h"
+void RunStereoChecks();
+void RunStructuralSwitchChecks();
+void RunSwitchChecks();
+void RunWaveshaperChecks();
+
+#ifdef GALAH_TESTS_HAVE_NAM
+void RunBandPathChecks();
+void RunNamChecks();
+#endif
 
 int main()
 {
   CHECK(!galah::VersionString().empty());
 
-#ifdef GALAH_TESTS_HAVE_UI
-  CHECK(!galah::ui::VersionString().empty());
+  RunBandSplitterChecks();
+  RunBiasChecks();
+  RunChainChecks();
+  RunDcBlockerChecks();
+  RunDelayChecks();
+  RunEchoChecks();
+  RunGainChecks();
+  RunGraphChecks();
+  RunGraphHandoffChecks();
+  RunGraphJsonChecks();
+  RunGraphRunnerChecks();
+  RunGraphStateChecks();
+  RunLogicChecks();
+  RunMeterChecks();
+  RunMixerChecks();
+  RunNewProcessorChecks();
+  RunNodeEnabledChecks();
+  RunParameterChecks();
+  RunProcessorChecks();
+  RunProductChecks();
+
+#ifdef GALAH_TESTS_HAVE_GALAHHOST
+  RunProductPresetsChecks();
+  RunProductRuntimeChecks();
+  RunProductSettingsChecks();
+  RunProductStateChecks();
+  RunStudioProjectChecks();
+  RunUiSpecChecks();
+#endif
+
+  RunStereoChecks();
+  RunStructuralSwitchChecks();
+  RunSwitchChecks();
+  RunWaveshaperChecks();
+
+#ifdef GALAH_TESTS_HAVE_NAM
+  RunBandPathChecks();
+  RunNamChecks();
 #endif
 
   return test::Summary();
