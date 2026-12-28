@@ -24,6 +24,7 @@ namespace galah::iplug
 class ConfirmModal;
 class ElementEditorModal;
 class GainMeterControl;
+class IconButtonControl;
 class ListControl;
 class NewProjectModal;
 class ThemeModal;
@@ -72,6 +73,9 @@ public:
 
 private:
   void ApplyOutputGain();
+  /** Flips the preview input between mono and stereo (a studio test setting,
+   *  not part of the product document). */
+  void ToggleInputStereo();
   /** Opens the new-project modal to pick a lab file and initialize the project. */
   void OpenNewProjectModal(const std::string& initialLab = {});
   void SaveDocument();
@@ -158,6 +162,8 @@ private:
   galah::iplug::GraphDocument& mDocument = mProject.Graph();
   // Owned by IGraphics; the element list of the designer sidebar.
   galah::iplug::ListControl* mUiElementList = nullptr;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::IconButtonControl* mInputButton = nullptr;
   // Element list scroll offset, kept across the layout rebuilds a selection
   // triggers so the selected row stays visible.
   float mUiElementListScroll = 0.f;
@@ -184,6 +190,9 @@ private:
   std::string mSelectedUiElement;
   // Stand-in host tempo for the lab's logic-node preview.
   std::atomic<double> mPreviewTempo{120.0};
+  // Preview input layout test mode. The host (or a product's standalone
+  // setting) drives real input layouts; the graph document stores none.
+  std::atomic<bool> mInputStereo{false};
   // Layout mode starts on so newly added elements are immediately draggable;
   // the LIVE/LAYOUT button switches to the interactive preview.
   bool mPreviewLayout = true;

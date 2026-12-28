@@ -92,6 +92,10 @@ std::filesystem::path FindResourceFile(const std::filesystem::path& documentPath
 // Left sidebar geometry shared by the graph palette and the main canvas. The
 // divider sits in the gap between the two rounded panels.
 constexpr float kHeaderHeight = 44.f;
+// iPlug's corner resizer wins hit testing over ordinary controls in its
+// bottom-right square; the lab reserves that much footer width for the
+// settings cog so the handle never blocks it.
+constexpr float kCornerResizerSize = 20.f;
 constexpr float kDefaultSidebarWidth = 190.f;
 constexpr float kMinSidebarWidth = 150.f;
 constexpr float kSidebarGap = 8.f;
@@ -327,7 +331,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
     // drive live layout rebuilds without losing mouse capture.
     if (pGraphics->NControls() == 0)
     {
-      pGraphics->AttachCornerResizer(EUIResizerMode::Size, true);
+      pGraphics->AttachCornerResizer(EUIResizerMode::Size, true, COLOR_TRANSLUCENT, COLOR_BLACK,
+                                     COLOR_BLACK, kCornerResizerSize);
       mSidebarDividerInput = nullptr;
     }
     else
@@ -397,6 +402,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     const IRECT bounds = pGraphics->GetBounds();
     const IRECT header = bounds.GetFromTop(kHeaderHeight);
     const IRECT footer = galah::iplug::ProductFooterBounds(bounds, theme);
+    const IRECT footerControls(bounds.L, bounds.T, bounds.R - kCornerResizerSize, bounds.B);
     const IRECT body = LabBodyBounds(bounds, theme);
     const float maxSidebarWidth = std::max(kMinSidebarWidth, body.W() * 0.5f);
     mSidebarWidth = std::clamp(mSidebarWidth, kMinSidebarWidth, maxSidebarWidth);
@@ -528,7 +534,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
       iconText, theme.text));
 
     pGraphics->AttachControl(
-      new ITextControl(galah::iplug::ProductStatusBounds(bounds, theme), mStatus.c_str(),
+      new ITextControl(galah::iplug::ProductStatusBounds(footerControls, theme),
+                       mStatus.c_str(),
                        IText(theme.textSmall, EAlign::Near, theme.dimText)
                          .WithFont(theme.fontBody)),
       kStatusTag);
@@ -537,7 +544,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
                                   .WithFont(galah::iplug::kFontaudioFont);
     const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
     auto* inputButton = new galah::iplug::IconButtonControl(
-      galah::iplug::ProductInputButtonBounds(bounds, theme),
+      galah::iplug::ProductInputButtonBounds(footerControls, theme),
       [this](IControl*) { ToggleInputStereo(); },
       inputStereo ? galah::iplug::kIconFauStereo : galah::iplug::kIconFauMono, inputIconText,
       theme.text);
@@ -548,7 +555,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     mInputButton = inputButton;
 
     auto* settingsButton = new galah::iplug::IconButtonControl(
-      galah::iplug::ProductSettingsButtonBounds(bounds, theme),
+      galah::iplug::ProductSettingsButtonBounds(footerControls, theme),
       [](IControl* pControl)
       {
 #ifdef OS_WIN

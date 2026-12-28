@@ -320,9 +320,12 @@ are implemented. See `docs/design/state-versions.md` for the formats and
 - Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
   holds the shared geometry (header with the centred preset dropdown in every
   format; standalone-only footer with the status readout, the input Mono/Stereo
-  toggle and the settings button), GalahLab uses the same footer for its status
-  readout, test-only input Mono/Stereo toggle and settings cog, and GalahStudio
-  draws placeholders with the same functions. Its
+  toggle and the settings button), GalahLab and GalahStudio use the same footer
+  for their status readout, test-only input Mono/Stereo toggle and settings
+  cog, and GalahStudio draws product placeholders with the same functions.
+  Both tools reserve iPlug's 20 px corner-resizer square to the right of the
+  footer controls because the resizer wins hit testing over ordinary controls.
+  Its
   measurements come from `galahiplug::Theme::chrome` (derived from the type
   scale and padding by `Theme::ResetChrome()`); don't hard-code chrome sizes.
   User presets are `.galahpreset` JSON files under `<user config>/<manufacturer>/

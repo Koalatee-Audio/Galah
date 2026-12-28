@@ -173,6 +173,19 @@ constexpr int kMaxBlockSize = 1024;
 
 constexpr int kStatusTag = 9001;
 
+constexpr float kHeaderHeight = 44.f;
+// iPlug's corner resizer wins hit testing over ordinary controls in its
+// bottom-right square; the studio reserves that much footer width for the
+// settings cog so the handle never blocks it.
+constexpr float kCornerResizerSize = 20.f;
+
+/** Editor body between the app header and the product-style footer. */
+IRECT StudioBodyBounds(const IRECT& bounds, const galah::iplug::Theme& theme)
+{
+  const IRECT footer = galah::iplug::ProductFooterBounds(bounds, theme);
+  return bounds.GetReducedFromTop(kHeaderHeight).GetReducedFromBottom(footer.H()).GetPadded(-8.f);
+}
+
 // Messages from the Wasm UI module to the DSP module.
 constexpr int kGraphMessage = 1001;
 constexpr int kParameterMessage = 1002;
@@ -1398,7 +1411,8 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     // drive live layout rebuilds without losing mouse capture.
     if (pGraphics->NControls() == 0)
     {
-      pGraphics->AttachCornerResizer(EUIResizerMode::Size, true);
+      pGraphics->AttachCornerResizer(EUIResizerMode::Size, true, COLOR_TRANSLUCENT, COLOR_BLACK,
+                                     COLOR_BLACK, kCornerResizerSize);
       mSidebarDividerInput = nullptr;
     }
     else
@@ -1418,6 +1432,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     mNewProjectModal = nullptr;
     mElementEditor = nullptr;
     mUiElementList = nullptr;
+    mInputButton = nullptr;
     mPreviewMeters.clear();
     mPreviewAttached.clear();
 
@@ -1469,8 +1484,10 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       galah::iplug::ThemePopupMenu(*popup, theme);
 
     const IRECT bounds = pGraphics->GetBounds();
-    const IRECT header = bounds.GetFromTop(44.f);
-    const IRECT body = bounds.GetReducedFromTop(44.f).GetPadded(-8.f);
+    const IRECT header = bounds.GetFromTop(kHeaderHeight);
+    const IRECT footer = galah::iplug::ProductFooterBounds(bounds, theme);
+    const IRECT footerControls(bounds.L, bounds.T, bounds.R - kCornerResizerSize, bounds.B);
+    const IRECT body = StudioBodyBounds(bounds, theme);
     const float maxSidebarWidth = std::max(kMinSidebarWidth, body.W() * 0.5f);
     mSidebarWidth = std::clamp(mSidebarWidth, kMinSidebarWidth, maxSidebarWidth);
     const IRECT sidebar = body.GetFromLeft(mSidebarWidth);
@@ -1494,8 +1511,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
           if (ui == nullptr)
             return;
 
-          const IRECT currentBody =
-            ui->GetBounds().GetReducedFromTop(44.f).GetPadded(-8.f);
+          const IRECT currentBody = StudioBodyBounds(ui->GetBounds(), mTheme);
           const float maxWidth = std::max(kMinSidebarWidth, currentBody.W() * 0.5f);
           const float width = std::clamp(centerX - currentBody.L - kSidebarGap * 0.5f,
                                          kMinSidebarWidth, maxWidth);
@@ -1523,6 +1539,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     sidebarInput->SetDivider(dividerCenterX, minCenterX, maxCenterX);
 
     pGraphics->AttachControl(new galah::iplug::HeaderBackgroundControl(header, theme));
+    pGraphics->AttachControl(new galah::iplug::FooterBackgroundControl(footer, theme));
     pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(sidebar, theme));
     pGraphics->AttachControl(new galah::iplug::RoundedPanelControl(canvas, theme));
 
@@ -1538,8 +1555,12 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
                                              IText(theme.textTitle, EAlign::Near, theme.text)
                                                .WithFont(theme.fontDisplay)));
 
-    // Project actions live in the header; the status line sits before them.
-    const IRECT iconArea(header.R - 246.f, header.T + 10.f, header.R - 12.f, header.B - 10.f);
+    // Project actions live in the header; the footer carries the product-style
+    // status readout, input test toggle and standalone preferences button.
+    constexpr int kHeaderIcons = 6;
+    const float headerIconsWidth = kHeaderIcons * 24.f + (kHeaderIcons - 1) * 6.f;
+    const IRECT iconArea(header.R - 12.f - headerIconsWidth, header.T + 10.f, header.R - 12.f,
+                         header.B - 10.f);
     IRECT iconColumn = iconArea;
     const auto nextIcon = [&iconColumn]()
     {
@@ -1595,8 +1616,29 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       theme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::kIconRiSunLine
                                                    : galah::iplug::kIconRiMoonLine,
       iconText, theme.text));
-    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(),
+    pGraphics->AttachControl(
+      new ITextControl(galah::iplug::ProductStatusBounds(footerControls, theme),
+                       mStatus.c_str(),
+                       IText(theme.textSmall, EAlign::Near, theme.dimText)
+                         .WithFont(theme.fontBody)),
+      kStatusTag);
+
+    const IText inputIconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
+                                  .WithFont(galah::iplug::kFontaudioFont);
+    const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
+    auto* inputButton = new galah::iplug::IconButtonControl(
+      galah::iplug::ProductInputButtonBounds(footerControls, theme),
+      [this](IControl*) { ToggleInputStereo(); },
+      inputStereo ? galah::iplug::kIconFauStereo : galah::iplug::kIconFauMono, inputIconText,
+      theme.text);
+    inputButton->SetTooltip(
+      inputStereo ? "Test input: stereo feeds both input channels to the preview (click for mono)."
+                  : "Test input: mono feeds channel 1 only (click for stereo).");
+    pGraphics->AttachControl(inputButton);
+    mInputButton = inputButton;
+
+    auto* settingsButton = new galah::iplug::IconButtonControl(
+      galah::iplug::ProductSettingsButtonBounds(footerControls, theme),
       [](IControl* pControl)
       {
 #ifdef OS_WIN
@@ -1607,13 +1649,9 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
           SendMessage(window, WM_COMMAND, MAKEWPARAM(ID_PREFERENCES, 0), 0);
 #endif
       },
-      galah::iplug::kIconRiSettings3Line, iconText, theme.text));
-
-    pGraphics->AttachControl(
-      new ITextControl(IRECT(header.L + 220.f, header.T, iconArea.L - 10.f, header.B), "",
-                       IText(theme.textSmall, EAlign::Far, theme.dimText)
-                         .WithFont(theme.fontBody)),
-      kStatusTag);
+      galah::iplug::kIconRiSettings3Line, iconText, theme.text);
+    settingsButton->SetTooltip("Standalone audio and MIDI preferences.");
+    pGraphics->AttachControl(settingsButton);
 
     // Attached last in both modes so it draws above everything else.
     const auto attachConfirm = [&]()
@@ -2238,6 +2276,23 @@ galah::SubgraphLoader GalahStudio::MakeSubgraphLoader()
   return loader;
 }
 
+void GalahStudio::ToggleInputStereo()
+{
+  const bool next = !mInputStereo.load(std::memory_order_relaxed);
+  mInputStereo.store(next, std::memory_order_relaxed);
+
+  if (mInputButton != nullptr)
+  {
+    mInputButton->SetIcon(next ? galah::iplug::kIconFauStereo : galah::iplug::kIconFauMono);
+    mInputButton->SetTooltip(
+      next ? "Test input: stereo feeds both input channels to the preview (click for mono)."
+           : "Test input: mono feeds channel 1 only (click for stereo).");
+    mInputButton->SetDirty(false);
+  }
+
+  mGraphDirty.store(true, std::memory_order_release);
+}
+
 void GalahStudio::RebuildGraph(bool fade)
 {
 #if IPLUG_DSP
@@ -2257,7 +2312,17 @@ void GalahStudio::RebuildGraph(bool fade)
   }
 
   galah::RegisterSubgraph(registry, std::move(subgraphLoader));
-  galah::CompileResult compiled = galah::Compile(mDocument.Description(), registry);
+  // The graph document stores no input layout; the footer test toggle stands
+  // in for the real host's mono/stereo signal.
+  galah::GraphDesc graph = mDocument.Description();
+  const galah::ChannelLayout layout =
+    mInputStereo.load(std::memory_order_relaxed) ? galah::ChannelLayout::Stereo
+                                                 : galah::ChannelLayout::Mono;
+
+  for (galah::GraphEndpoint& input : graph.inputs)
+    input.layout = layout;
+
+  galah::CompileResult compiled = galah::Compile(graph, registry);
 
   if (!compiled.graph)
   {
