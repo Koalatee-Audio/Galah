@@ -34,6 +34,23 @@ void ProcessMono(galah::Processor& processor, const std::vector<double>& input,
   processor.Process(galah::ProcessContext{static_cast<int>(input.size())}, inputs, outputs);
 }
 
+void ProcessStereo(galah::Processor& processor, const std::vector<double>& inputLeft,
+                   const std::vector<double>& inputRight, std::vector<double>& outputLeft,
+                   std::vector<double>& outputRight)
+{
+  outputLeft.assign(inputLeft.size(), 0.0);
+  outputRight.assign(inputRight.size(), 0.0);
+  std::vector<double> leftCopy = inputLeft;
+  std::vector<double> rightCopy = inputRight;
+  double* inputChannels[2] = {leftCopy.data(), rightCopy.data()};
+  double* outputChannels[2] = {outputLeft.data(), outputRight.data()};
+  galah::AudioBlock inputBlock{inputChannels, 2, static_cast<int>(inputLeft.size())};
+  galah::AudioBlock outputBlock{outputChannels, 2, static_cast<int>(inputLeft.size())};
+  galah::AudioBlock* inputs[1] = {&inputBlock};
+  galah::AudioBlock* outputs[1] = {&outputBlock};
+  processor.Process(galah::ProcessContext{static_cast<int>(inputLeft.size())}, inputs, outputs);
+}
+
 std::vector<double> TestSignal(int frames)
 {
   std::vector<double> signal(static_cast<std::size_t>(frames));
@@ -145,6 +162,65 @@ void RunNamChecks()
 
     for (std::size_t index = 0; index < input.size(); ++index)
       CHECK_EQ(output[index], input[index]);
+  }
+
+  // Loader variants expose the selectable "file" slot and share the fixed
+  // processors' model/IR handling.
+  {
+    galah::NamLoaderProcessor loader;
+    CHECK_EQ(loader.TypeId(), std::string_view("nam_loader"));
+    CHECK(loader.HasFileSlot("file"));
+    CHECK(!loader.HasFileSlot("model"));
+    loader.Prepare(setup);
+
+    std::string error;
+    CHECK(loader.LoadModel(ModelPath("wavenet.nam"), error));
+    CHECK(loader.HasModel());
+
+    const std::vector<double> input = {1.0, -0.5, 0.25, 0.0};
+    std::vector<double> output;
+    ProcessMono(loader, input, output);
+    CHECK(AllFinite(output));
+
+    galah::IrLoaderProcessor irLoader;
+    CHECK_EQ(irLoader.TypeId(), std::string_view("ir_loader"));
+    CHECK(irLoader.HasFileSlot("file"));
+    irLoader.Prepare(setup);
+    CHECK(!irLoader.HasIR());
+  }
+
+  // Loader nodes follow the incoming wire layout: stereo runs one model
+  // instance per channel, matching separate mono runs bit-for-bit.
+  {
+    const std::vector<double> leftInput = TestSignal(128);
+    std::vector<double> rightInput = TestSignal(128);
+
+    for (double& sample : rightInput)
+      sample = -sample;
+
+    galah::NamLoaderProcessor mono;
+    mono.Prepare(setup);
+    std::string error;
+    CHECK(mono.LoadModel(ModelPath("wavenet.nam"), error));
+    std::vector<double> monoLeft;
+    ProcessMono(mono, leftInput, monoLeft);
+
+    galah::NamLoaderProcessor stereo;
+    CHECK(stereo.IsLayoutFlexible());
+    stereo.SetChannelLayout(galah::ChannelLayout::Stereo);
+    CHECK(stereo.InputLayout(0) == galah::ChannelLayout::Stereo);
+    CHECK(stereo.OutputLayout(0) == galah::ChannelLayout::Stereo);
+    CHECK(stereo.LoadModel(ModelPath("wavenet.nam"), error));
+    stereo.Prepare(setup);
+    std::vector<double> stereoLeft;
+    std::vector<double> stereoRight;
+    ProcessStereo(stereo, leftInput, rightInput, stereoLeft, stereoRight);
+    CHECK(AllFinite(stereoLeft));
+    CHECK(AllFinite(stereoRight));
+    CHECK_EQ(stereoLeft.size(), monoLeft.size());
+
+    for (std::size_t index = 0; index < stereoLeft.size(); ++index)
+      CHECK_EQ(stereoLeft[index], monoLeft[index]);
   }
 
   // At a matching sample rate the resampler is bypassed, so the model node is

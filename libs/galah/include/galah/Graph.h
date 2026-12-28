@@ -23,10 +23,16 @@ struct ParameterValue
   double value = 0.0;
 };
 
-/** True for the two explicit exposure node types. */
+/** True for the two explicit numeric exposure node types. */
 inline bool IsExposedNodeType(const std::string& typeId)
 {
   return typeId == "exposed_value" || typeId == "exposed_output";
+}
+
+/** True for the explicit file exposure node type. */
+inline bool IsFileExposedNodeType(const std::string& typeId)
+{
+  return typeId == "exposed_file";
 }
 
 /** True for a reusable subgraph/component reference node. */
@@ -64,6 +70,23 @@ struct ExposureConfig
   std::vector<std::string> valueLabels;
 };
 
+/**
+ * Inline configuration for an `exposed_file` node: the product-UI id, display
+ * name, grouping and file extension filter. The selected file itself lives in
+ * the target loader node's state (the file wire selects the destination).
+ */
+struct FileExposureConfig
+{
+  /** Stable product/UI id ("model"); must be unique in the graph. */
+  std::string id;
+  /** Display name. */
+  std::string name;
+  /** Grouping label for the UI; may be empty. */
+  std::string group;
+  /** File extension filter ("nam", "wav"); empty accepts any file. */
+  std::string extension;
+};
+
 /** One processor instance in a graph description. */
 struct NodeDesc
 {
@@ -86,6 +109,9 @@ struct NodeDesc
   /** Inline exposure configuration for `exposed_value`/`exposed_output`
    *  nodes; empty/default for ordinary nodes. */
   ExposureConfig exposure;
+  /** Inline configuration for `exposed_file` nodes; empty/default for
+   *  ordinary nodes. */
+  FileExposureConfig fileExposure;
   /** Relative path to another `.galahlab.json` for a `subgraph` node. The
    *  path is relative to the containing lab file. */
   std::string subgraphPath;
@@ -117,8 +143,9 @@ struct GraphEndpoint
 {
   NodeId node = kInvalidNode;
   int port = 0;
-  /** Layout of an external input. Ignored for outputs: an output takes the
-   *  layout of the node port it references. */
+  /** Compile-time layout of an external input, supplied by the host (or the
+   *  GalahLab test toggle) and never persisted in graph state/JSON. Ignored
+   *  for outputs: an output takes the layout of the node port it references. */
   ChannelLayout layout = ChannelLayout::Mono;
 };
 
@@ -139,6 +166,21 @@ struct ControlWire
 };
 
 /**
+ * One file-selection connection: an `exposed_file` node supplies the selected
+ * path for a loader node's file slot. Each exposed file drives at most one
+ * destination slot and each slot takes at most one source.
+ */
+struct FileWire
+{
+  /** Node owning the exposed file configuration. */
+  NodeId fromNode = kInvalidNode;
+  /** Node owning the file slot. */
+  NodeId toNode = kInvalidNode;
+  /** Slot name on the target node ("file"). */
+  std::string toSlot;
+};
+
+/**
  * Editable graph model, owned by the UI thread. An input port takes at most
  * one wire; combining signals is an explicit mixer node, never implicit
  * summing. Unconnected inputs read as silence. An external input is the
@@ -148,13 +190,16 @@ struct GraphDesc
 {
   std::vector<NodeDesc> nodes;
   std::vector<Wire> wires;
-  /** External inputs in port order; each feeds one node input port. Its
-   *  `layout` is the source layout that flexible nodes inherit. */
+  /** External inputs in port order; each feeds one node input port. The
+   *  caller sets `layout` before Compile to the host-supplied input layout
+   *  that flexible nodes inherit; it is not serialized. */
   std::vector<GraphEndpoint> inputs;
   /** External outputs in port order; each reads one node output port. */
   std::vector<GraphEndpoint> outputs;
   /** Control-rate connections between logic nodes and parameters. */
   std::vector<ControlWire> controlWires;
+  /** File-selection connections from exposed_file nodes to loader slots. */
+  std::vector<FileWire> fileWires;
 };
 
 /** Why a graph description is invalid. */
@@ -169,6 +214,7 @@ enum class GraphErrorCode
   LayoutMismatch,
   InvalidParameter,
   InvalidControl,
+  InvalidFile,
 };
 
 /** One diagnostic with enough context to point at the offending element. */

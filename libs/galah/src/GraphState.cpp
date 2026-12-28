@@ -144,7 +144,7 @@ private:
   std::size_t mPos = 0;
 };
 
-bool ReadEndpoints(Reader& reader, std::vector<GraphEndpoint>& endpoints, bool readLayout)
+bool ReadEndpoints(Reader& reader, std::vector<GraphEndpoint>& endpoints, bool legacyLayout)
 {
   std::uint32_t count = 0;
 
@@ -158,21 +158,21 @@ bool ReadEndpoints(Reader& reader, std::vector<GraphEndpoint>& endpoints, bool r
     if (!reader.I32(endpoint.node) || !reader.I32(endpoint.port))
       return false;
 
-    if (readLayout)
+    // Versions 5-8 stored an external input layout; it is host-supplied now,
+    // so skip the field and leave the endpoint at its Mono default.
+    if (legacyLayout)
     {
-      std::uint32_t layout = 1;
+      std::uint32_t discardedLayout = 1;
 
-      if (!reader.U32(layout))
+      if (!reader.U32(discardedLayout))
         return false;
-
-      endpoint.layout = static_cast<ChannelLayout>(layout);
     }
   }
 
   return true;
 }
 
-void WriteEndpoints(Writer& writer, const std::vector<GraphEndpoint>& endpoints, bool writeLayout)
+void WriteEndpoints(Writer& writer, const std::vector<GraphEndpoint>& endpoints)
 {
   writer.U32(static_cast<std::uint32_t>(endpoints.size()));
 
@@ -180,9 +180,6 @@ void WriteEndpoints(Writer& writer, const std::vector<GraphEndpoint>& endpoints,
   {
     writer.I32(endpoint.node);
     writer.I32(endpoint.port);
-
-    if (writeLayout)
-      writer.U32(static_cast<std::uint32_t>(endpoint.layout));
   }
 }
 
@@ -196,6 +193,27 @@ bool HasExposureConfig(const NodeDesc& node)
          config.skew != ExposureConfig{}.skew ||
          config.displayScale != ExposureConfig{}.displayScale ||
          config.flags != ExposureConfig{}.flags;
+}
+
+bool HasFileExposureConfig(const NodeDesc& node)
+{
+  const FileExposureConfig& config = node.fileExposure;
+  return IsFileExposedNodeType(node.typeId) || !config.id.empty() || !config.name.empty() ||
+         !config.group.empty() || !config.extension.empty();
+}
+
+void WriteFileExposure(Writer& writer, const FileExposureConfig& config)
+{
+  writer.String(config.id);
+  writer.String(config.name);
+  writer.String(config.group);
+  writer.String(config.extension);
+}
+
+bool ReadFileExposure(Reader& reader, FileExposureConfig& config)
+{
+  return reader.String(config.id) && reader.String(config.name) &&
+         reader.String(config.group) && reader.String(config.extension);
 }
 
 void WriteExposure(Writer& writer, const ExposureConfig& config)
@@ -279,6 +297,13 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
 
     if (hasExposure)
       WriteExposure(writer, node.exposure);
+
+    // Version 8: inline file-selection exposure config.
+    const bool hasFileExposure = HasFileExposureConfig(node);
+    writer.U32(hasFileExposure ? 1u : 0u);
+
+    if (hasFileExposure)
+      WriteFileExposure(writer, node.fileExposure);
   }
 
   writer.U32(static_cast<std::uint32_t>(graph.wires.size()));
@@ -291,9 +316,10 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
     writer.I32(wire.toPort);
   }
 
-  // Version 5: external input layouts, then plain control wires.
-  WriteEndpoints(writer, graph.inputs, true);
-  WriteEndpoints(writer, graph.outputs, false);
+  // Version 5: plain control wires; input layouts were persisted through v8
+  // and are host-supplied from v9 on.
+  WriteEndpoints(writer, graph.inputs);
+  WriteEndpoints(writer, graph.outputs);
 
   writer.U32(static_cast<std::uint32_t>(graph.controlWires.size()));
 
@@ -303,6 +329,16 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
     writer.String(wire.fromParameter);
     writer.I32(wire.toNode);
     writer.String(wire.toParameter);
+  }
+
+  // Version 8: file-selection wires.
+  writer.U32(static_cast<std::uint32_t>(graph.fileWires.size()));
+
+  for (const FileWire& wire : graph.fileWires)
+  {
+    writer.I32(wire.fromNode);
+    writer.I32(wire.toNode);
+    writer.String(wire.toSlot);
   }
 
   std::vector<unsigned char> tail = writer.Take();
@@ -346,9 +382,10 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Version 7 is the current split format. Older graph chunks are rejected,
-  // never reinterpreted.
-  if (version != 7)
+  // Versions 7 and 8 upgrade to 9: v7 defaults the file-exposure fields, and
+  // both older versions discard their persisted external input layouts. Older
+  // split versions are rejected, never reinterpreted.
+  if (version != 7 && version != 8 && version != 9)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
                       "chunk version " + std::to_string(version) + " is not supported");
@@ -433,6 +470,23 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
       error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
       return false;
     }
+
+    if (version >= 8)
+    {
+      std::uint32_t hasFileExposure = 0;
+
+      if (!reader.U32(hasFileExposure) || hasFileExposure > 1)
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+
+      if (hasFileExposure != 0 && !ReadFileExposure(reader, node.fileExposure))
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+    }
   }
 
   std::uint32_t wireCount = 0;
@@ -455,7 +509,7 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     }
   }
 
-  if (!ReadEndpoints(reader, loaded.inputs, true) ||
+  if (!ReadEndpoints(reader, loaded.inputs, version <= 8) ||
       !ReadEndpoints(reader, loaded.outputs, false))
   {
     error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
@@ -477,6 +531,29 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     {
       if (!reader.I32(wire.fromNode) || !reader.String(wire.fromParameter) ||
           !reader.I32(wire.toNode) || !reader.String(wire.toParameter))
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+    }
+  }
+
+  if (version >= 8)
+  {
+    std::uint32_t fileWireCount = 0;
+
+    if (!reader.U32(fileWireCount) || fileWireCount > reader.Remaining())
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
+    }
+
+    loaded.fileWires.resize(fileWireCount);
+
+    for (FileWire& wire : loaded.fileWires)
+    {
+      if (!reader.I32(wire.fromNode) || !reader.I32(wire.toNode) ||
+          !reader.String(wire.toSlot))
       {
         error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
         return false;

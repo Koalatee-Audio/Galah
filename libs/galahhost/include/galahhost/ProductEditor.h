@@ -40,6 +40,14 @@ struct ProductUiBinding
   std::function<void(const std::string&)> action;
   /** Bitmap for an embedded asset name; may be empty. */
   std::function<::iplug::igraphics::IBitmap(const std::string&)> bitmap;
+  /** Whether an exposed file id exists. */
+  std::function<bool(const std::string&)> fileBound;
+  /** Whether an exposed file is active in the running graph. */
+  std::function<bool(const std::string&)> fileActive;
+  /** Current path for an exposed file id. */
+  std::function<std::string(const std::string&)> filePath;
+  /** Runs a file selector's browse action. */
+  std::function<void(const std::string&)> chooseFile;
 };
 
 /** Controls the product editor attached: the meters to feed and every bound

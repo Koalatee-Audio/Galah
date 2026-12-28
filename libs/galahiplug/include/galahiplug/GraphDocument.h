@@ -43,11 +43,6 @@ public:
   bool ClearGraphInput();
   bool ClearGraphOutput();
 
-  /** Layout of the graph's external input (Mono or Stereo); the "in" boundary
-   *  node toggles it. Saved with the graph's input endpoint. */
-  galah::ChannelLayout GraphInputLayout() const { return mInputLayout; }
-  bool SetGraphInputLayout(galah::ChannelLayout layout);
-
   /** Removes the node and every wire or endpoint that references it. */
   bool RemoveNode(std::uint64_t id);
 
@@ -67,6 +62,12 @@ public:
                        std::uint64_t to, const std::string& toParameter);
   /** Removes a control wire by its index; false when out of range. */
   bool RemoveControlWire(int index);
+
+  /** Connects an exposed_file node to a loader node's file slot, replacing
+   *  any existing file wire into that destination slot. */
+  bool ConnectFile(std::uint64_t from, std::uint64_t to, const std::string& toSlot);
+  /** Removes a file wire by its index; false when out of range. */
+  bool RemoveFileWire(int index);
 
   /** Sets a named parameter value; creates the entry when missing. */
   bool SetParameter(std::uint64_t id, const std::string& parameterId, double value);
@@ -88,6 +89,9 @@ public:
    *  Revision() so editor fields rebuild; the DSP topology does not change. */
   bool SetNodeExposure(std::uint64_t id, const galah::ExposureConfig& exposure);
 
+  /** Replaces an exposed_file node's inline file-exposure configuration. */
+  bool SetNodeFileExposure(std::uint64_t id, const galah::FileExposureConfig& exposure);
+
   /** Sets a subgraph node's relative lab file reference ("" clears it). */
   bool SetNodeSubgraph(std::uint64_t id, const std::string& path);
 
@@ -102,6 +106,9 @@ public:
   /** Exposed parameters derived from the graph's exposed nodes, node order. */
   std::vector<galah::ExposedParameter> ExposedParameters() const;
 
+  /** Exposed file selectors derived from exposed_file nodes and file wires. */
+  std::vector<galah::ExposedFile> ExposedFiles() const;
+
   const GraphDesc& Description() const { return mDescription; }
   int Revision() const { return mRevision; }
 
@@ -114,12 +121,13 @@ public:
   /** Node id of a wire's source or target, 0 when the index is invalid. */
   std::uint64_t NodeIdAt(int index) const;
 
-  /** Serializes the pure reusable GalahLab graph document (v9): graph,
+  /** Serializes the pure reusable GalahLab graph document (v11): graph,
    *  positions and next id only, with no UI/product metadata. */
   std::string SaveGraphDocumentJson() const;
 
-  /** Replaces the document from a pure `.galahlab.json` (v9); older product
-   *  documents are rejected. Keeps the current document on failure. */
+  /** Replaces the document from a pure `.galahlab.json` (v11, or v10/v9 which
+   *  upgrade); older product documents are rejected. Keeps the current
+   *  document on failure. */
   bool LoadGraphDocumentJson(const std::string& json, std::string& error);
 
   /** Replaces the graph description (used when the DSP module receives one
@@ -128,7 +136,6 @@ public:
 
 private:
   GraphDesc mDescription;
-  galah::ChannelLayout mInputLayout = galah::ChannelLayout::Mono;
   std::map<std::uint64_t, Position> mPositions;
   // 1 and 2 are the editor's boundary nodes.
   std::uint64_t mNextId = 3;

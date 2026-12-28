@@ -76,9 +76,10 @@ protected:
   virtual void OnUiAction(const std::string& /*action*/) {}
 
 #if defined(APP_API)
-  /** Opens the standalone app's audio/MIDI preferences; a product implements
-   *  this with its own ID_PREFERENCES resource id. */
-  virtual void OpenSettings() {}
+  /** Opens the standalone app's audio/MIDI preferences. The default posts the
+   *  standard iPlug ID_PREFERENCES command; a product with custom resources can
+   *  override it. */
+  virtual void OpenSettings();
 
   /** Flips the standalone input between both host channels and channel 1 only,
    *  saves the preference and updates the footer button. */
@@ -101,6 +102,10 @@ protected:
 #endif
 
 private:
+  /** Input channel layout the host (or the standalone input mode) supplies to
+   *  the graph. */
+  galah::ChannelLayout HostInputLayout() const;
+
   /** Registers host parameters and finishes shared plugin setup after the
    *  project has been loaded. */
   void FinishConstruction();
@@ -175,7 +180,17 @@ private:
   /** Refreshes the disabled state of controls bound to now-inactive
    *  parameters. */
   void ApplyUiActiveStates();
+
+  /** Opens the file dialog for an exposed file and applies the selection. */
+  void ChooseExposedFile(const std::string& exposedId);
+
+  /** Refreshes the displayed filenames of attached file selectors. */
+  void RefreshFileSelectors();
 #endif
+
+  /** Rebuilds and publishes the graph when a RequiresPrepare or file change
+   *  has requested it. Main thread only. */
+  void ApplyPendingRebuild();
 
   ProductRuntime mRuntime;
   // The preset browser: the Default preset is the document's defaults; user

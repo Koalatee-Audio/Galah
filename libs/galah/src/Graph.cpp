@@ -155,6 +155,65 @@ std::vector<GraphError> ValidateGraph(const GraphDesc& graph, CyclePolicy cycles
                                  "graph output " + std::to_string(index) + ": port is negative"));
   }
 
+  // File-selection wires: an exposed_file node points at an existing target
+  // slot, with one source per exposed file and one source per destination.
+  for (int index = 0; index < static_cast<int>(graph.fileWires.size()); ++index)
+  {
+    const FileWire& wire = graph.fileWires[static_cast<std::size_t>(index)];
+
+    if (!IsValidNode(graph, wire.fromNode))
+    {
+      errors.push_back(MakeError(GraphErrorCode::UnknownNode, wire.fromNode, -1, index,
+                                 "file wire " + std::to_string(index) + ": source node " +
+                                   std::to_string(wire.fromNode) + " does not exist"));
+    }
+    else if (!IsFileExposedNodeType(
+               graph.nodes[static_cast<std::size_t>(wire.fromNode)].typeId))
+    {
+      errors.push_back(MakeError(GraphErrorCode::InvalidFile, wire.fromNode, -1, index,
+                                 "file wire " + std::to_string(index) + ": source node " +
+                                   std::to_string(wire.fromNode) + " is not an exposed file"));
+    }
+
+    if (!IsValidNode(graph, wire.toNode))
+    {
+      errors.push_back(MakeError(GraphErrorCode::UnknownNode, wire.toNode, -1, index,
+                                 "file wire " + std::to_string(index) + ": target node " +
+                                   std::to_string(wire.toNode) + " does not exist"));
+    }
+
+    if (wire.toSlot.empty())
+    {
+      errors.push_back(MakeError(GraphErrorCode::InvalidFile, wire.toNode, -1, index,
+                                 "file wire " + std::to_string(index) + ": target slot is empty"));
+    }
+
+    for (int previous = 0; previous < index; ++previous)
+    {
+      const FileWire& other = graph.fileWires[static_cast<std::size_t>(previous)];
+
+      if (wire.fromNode == other.fromNode)
+      {
+        errors.push_back(MakeError(
+          GraphErrorCode::InvalidFile, wire.fromNode, -1, index,
+          "file wire " + std::to_string(index) + ": exposed file node " +
+            std::to_string(wire.fromNode) + " is already wired by file wire " +
+            std::to_string(previous)));
+        break;
+      }
+
+      if (wire.toNode == other.toNode && wire.toSlot == other.toSlot)
+      {
+        errors.push_back(MakeError(
+          GraphErrorCode::InvalidFile, wire.toNode, -1, index,
+          "file wire " + std::to_string(index) + ": slot \"" + wire.toSlot + "\" of node " +
+            std::to_string(wire.toNode) + " is already connected by file wire " +
+            std::to_string(previous)));
+        break;
+      }
+    }
+  }
+
   // Compile allows cycles: whether one is valid depends on the processor
   // types (a non-zero FeedbackBreakSamples in the loop), which this structural
   // check cannot know. The cycle check below is therefore the last one.

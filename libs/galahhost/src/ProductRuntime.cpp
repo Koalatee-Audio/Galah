@@ -87,13 +87,16 @@ bool ValidateProject(const iplug::StudioProject& project,
 {
   std::vector<ProductError> productErrors;
   ValidateExposedParameters(project.Graph().Description(), graph, productErrors);
+  ValidateExposedFiles(project.Graph().Description(), productErrors);
   ValidateProductMetadata(project.Product(), productErrors);
 
   for (const ProductError& productError : productErrors)
     error += (error.empty() ? "" : " | ") + productError.message;
 
+  const std::vector<ExposedFile> exposedFiles =
+    DeriveExposedFiles(project.Graph().Description());
   std::vector<std::string> uiErrors;
-  iplug::ValidateUi(project.Ui(), exposedParameters, uiErrors);
+  iplug::ValidateUi(project.Ui(), exposedParameters, exposedFiles, uiErrors);
 
   for (const std::string& uiError : uiErrors)
     error += (error.empty() ? "" : " | ") + uiError;
@@ -105,6 +108,7 @@ bool ValidateProject(const iplug::StudioProject& project,
 void ProductRuntime::RefreshExposedView()
 {
   mExposedParameters = mProject.Graph().ExposedParameters();
+  mExposedFiles = galah::DeriveExposedFiles(mProject.Graph().Description());
   mParameterIds.clear();
 
   // Host order: exposed inputs in graph node order. Exposed outputs are
@@ -162,7 +166,7 @@ void ProductRuntime::RestoreGraph(GraphDesc description)
 }
 
 bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSetup& setup,
-                             std::string& error)
+                             std::string& error, ChannelLayout inputLayout)
 {
   error.clear();
   RequireValidSubgraphs(mProject, registry, error);
@@ -172,7 +176,12 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
 
   ProcessorRegistry compileRegistry = registry;
   RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, registry));
-  CompileResult compiled = Compile(mProject.Graph().Description(), compileRegistry);
+  GraphDesc graph = mProject.Graph().Description();
+
+  for (GraphEndpoint& input : graph.inputs)
+    input.layout = inputLayout;
+
+  CompileResult compiled = Compile(graph, compileRegistry);
 
   if (!compiled.graph)
   {
@@ -206,7 +215,7 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
 }
 
 bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSetup& setup,
-                             std::string& error)
+                             std::string& error, ChannelLayout inputLayout)
 {
   error.clear();
   mRebuildRequested.store(false, std::memory_order_release);
@@ -236,7 +245,12 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
 
   ProcessorRegistry compileRegistry = registry;
   RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, registry));
-  CompileResult compiled = Compile(mProject.Graph().Description(), compileRegistry);
+  GraphDesc graph = mProject.Graph().Description();
+
+  for (GraphEndpoint& input : graph.inputs)
+    input.layout = inputLayout;
+
+  CompileResult compiled = Compile(graph, compileRegistry);
 
   if (!compiled.graph)
   {
@@ -289,6 +303,46 @@ bool ProductRuntime::IsActive(const std::string& exposedId) const
   {
     if (parameter.id == exposedId)
       return IsParameterActive(*graph, parameter.path);
+  }
+
+  return false;
+}
+
+std::string ProductRuntime::ExposedFilePath(const std::string& exposedId) const
+{
+  for (const ExposedFile& file : mExposedFiles)
+  {
+    if (file.id == exposedId)
+      return file.path;
+  }
+
+  return {};
+}
+
+bool ProductRuntime::SetExposedFile(const std::string& exposedId, const std::string& path)
+{
+  const std::vector<ExposedFile> files =
+    galah::DeriveExposedFiles(mProject.Graph().Description());
+
+  for (const ExposedFile& file : files)
+  {
+    if (file.id != exposedId)
+      continue;
+
+    if (file.targetNode < 0 || file.targetSlot.empty())
+      return false;
+
+    const std::uint64_t nodeId = mProject.Graph().NodeIdAt(file.targetNode);
+
+    if (nodeId == 0)
+      return false;
+
+    if (!mProject.Graph().SetState(nodeId, file.targetSlot, path))
+      return false;
+
+    RefreshExposedView();
+    RequestRebuild();
+    return true;
   }
 
   return false;

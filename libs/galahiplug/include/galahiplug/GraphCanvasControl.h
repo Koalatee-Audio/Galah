@@ -107,7 +107,9 @@ private:
     std::uint64_t controlNode = 0;
     std::string controlParameter;
     bool controlOutput = false;
-    bool inputLayout = false;
+    int fileWire = -1;      // index into GraphDesc::fileWires
+    std::uint64_t fileNode = 0;
+    bool fileOutput = false;
   };
 
   Hit HitTest(float x, float y) const;
@@ -117,7 +119,6 @@ private:
   std::pair<float, float> ParameterSocketCenter(std::uint64_t nodeId,
                                                  const std::string& parameterId,
                                                  bool output) const;
-  ::iplug::igraphics::IRECT InputLayoutBounds() const;
   bool IsSocketConnected(std::uint64_t nodeId, const std::string& parameterId,
                           bool output) const;
   /** True when a parameter is written by a control wire or by its processor
@@ -140,6 +141,7 @@ private:
   ::iplug::igraphics::IRECT InfoBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT ExplodeBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT FileIconBounds(std::uint64_t id) const;
+  std::pair<float, float> FileSocketCenter(std::uint64_t id, bool output) const;
   std::pair<float, float> PortCenter(std::uint64_t id, int port, bool output) const;
 
   /** One wire endpoint plus its outward normal (zero for a free cursor). */
@@ -169,6 +171,7 @@ private:
   WireEnd AudioEnd(std::uint64_t nodeId, int port, bool output) const;
   WireEnd ControlEnd(std::uint64_t nodeId, const std::string& parameterId,
                      bool output) const;
+  WireEnd FileEnd(std::uint64_t nodeId, bool output) const;
   /** Smooth direct curve when it clears the nodes, otherwise a rounded
    *  orthogonal route around them. */
   WirePath RouteWire(const WireEnd& from, const WireEnd& to) const;
@@ -180,6 +183,7 @@ private:
                 const ::iplug::igraphics::IColor& color, float thickness) const;
   ::iplug::igraphics::IRECT WireDeleteBounds(const Wire& wire) const;
   ::iplug::igraphics::IRECT ControlWireDeleteBounds(const ControlWire& wire) const;
+  ::iplug::igraphics::IRECT FileWireDeleteBounds(const FileWire& wire) const;
   ::iplug::igraphics::IRECT BoundaryDeleteBounds(bool output) const;
   void DrawWireDelete(::iplug::igraphics::IGraphics& g,
                       const ::iplug::igraphics::IRECT& bounds, bool hovered) const;
@@ -216,6 +220,7 @@ private:
     Move,
     Wire,
     ControlWire,
+    FileWire,
     Pan,
     ScrollV,
     ScrollH
@@ -234,6 +239,10 @@ private:
   float mControlX = 0.f;
   float mControlY = 0.f;
   int mHoverControlWire = -1;
+  std::uint64_t mFileFromNode = 0;
+  float mFileX = 0.f;
+  float mFileY = 0.f;
+  int mHoverFileWire = -1;
   float mPanX = 0.f;
   float mPanY = 0.f;
   // Node whose trash affordance is under the mouse (0 when none).

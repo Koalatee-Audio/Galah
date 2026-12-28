@@ -88,6 +88,12 @@ public:
   virtual std::vector<ParameterDesc> GetParameterDescs() const { return {}; }
 
   /**
+   * True when this type has a runtime-selectable file slot with this name
+   * (for example "file" on a NAM/IR loader). File wires target these slots.
+   */
+  virtual bool HasFileSlot(std::string_view /*slot*/) const { return false; }
+
+  /**
    * Binds this node's graph-owned parameter values. The graph calls it before
    * Prepare(), and the pointer stays valid for the node's lifetime; read it in
    * Prepare() (latency, allocation) and at the start of each Process block.

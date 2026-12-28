@@ -13,7 +13,7 @@ namespace galah::iplug
 {
 namespace
 {
-constexpr int kGraphDocumentVersion = 9;
+constexpr int kGraphDocumentVersion = 11;
 
 /** Drops a node index from a wire list and shifts the ones after it. */
 void RemoveNodeFromWires(std::vector<Wire>& wires, int index)
@@ -42,6 +42,27 @@ void RemoveNodeFromControlWires(std::vector<ControlWire>& wires, int index)
   for (int wire = static_cast<int>(wires.size()) - 1; wire >= 0; --wire)
   {
     ControlWire& connection = wires[static_cast<std::size_t>(wire)];
+
+    if (connection.fromNode == index || connection.toNode == index)
+    {
+      wires.erase(wires.begin() + wire);
+      continue;
+    }
+
+    if (connection.fromNode > index)
+      --connection.fromNode;
+
+    if (connection.toNode > index)
+      --connection.toNode;
+  }
+}
+
+/** Drops a node index from a file wire list and shifts the ones after it. */
+void RemoveNodeFromFileWires(std::vector<FileWire>& wires, int index)
+{
+  for (int wire = static_cast<int>(wires.size()) - 1; wire >= 0; --wire)
+  {
+    FileWire& connection = wires[static_cast<std::size_t>(wire)];
 
     if (connection.fromNode == index || connection.toNode == index)
     {
@@ -96,6 +117,11 @@ std::uint64_t GraphDocument::AddNode(std::string typeId, Position position)
                        std::to_string(id);
     node.exposure.name = node.typeId == "exposed_value" ? "Value" : "Output";
   }
+  else if (galah::IsFileExposedNodeType(node.typeId))
+  {
+    node.fileExposure.id = "file_" + std::to_string(id);
+    node.fileExposure.name = "File";
+  }
 
   mDescription.nodes.push_back(std::move(node));
   mPositions[id] = position;
@@ -115,6 +141,7 @@ bool GraphDocument::RemoveNode(std::uint64_t id)
   RemoveNodeFromEndpoints(mDescription.inputs, index);
   RemoveNodeFromEndpoints(mDescription.outputs, index);
   RemoveNodeFromControlWires(mDescription.controlWires, index);
+  RemoveNodeFromFileWires(mDescription.fileWires, index);
   mPositions.erase(id);
 
   if (mSelected == id)
@@ -221,27 +248,53 @@ bool GraphDocument::RemoveControlWire(int index)
   return true;
 }
 
+bool GraphDocument::ConnectFile(std::uint64_t from, std::uint64_t to, const std::string& toSlot)
+{
+  const int fromIndex = IndexOf(from);
+  const int toIndex = IndexOf(to);
+
+  if (fromIndex < 0 || toIndex < 0 || toSlot.empty())
+    return false;
+
+  // One source per destination slot: replace an existing file wire.
+  for (int index = static_cast<int>(mDescription.fileWires.size()) - 1; index >= 0; --index)
+  {
+    const FileWire& wire = mDescription.fileWires[static_cast<std::size_t>(index)];
+
+    if (wire.toNode == toIndex && wire.toSlot == toSlot)
+      mDescription.fileWires.erase(mDescription.fileWires.begin() + index);
+  }
+
+  // One destination per exposed file: replace an existing wire from the same
+  // source so the product-UI binding stays unambiguous.
+  for (int index = static_cast<int>(mDescription.fileWires.size()) - 1; index >= 0; --index)
+  {
+    if (mDescription.fileWires[static_cast<std::size_t>(index)].fromNode == fromIndex)
+      mDescription.fileWires.erase(mDescription.fileWires.begin() + index);
+  }
+
+  mDescription.fileWires.push_back(FileWire{fromIndex, toIndex, toSlot});
+  ++mRevision;
+  return true;
+}
+
+bool GraphDocument::RemoveFileWire(int index)
+{
+  if (index < 0 || index >= static_cast<int>(mDescription.fileWires.size()))
+    return false;
+
+  mDescription.fileWires.erase(mDescription.fileWires.begin() + index);
+  ++mRevision;
+  return true;
+}
+
 bool GraphDocument::SetGraphInput(std::uint64_t node, int port){
   const int index = IndexOf(node);
 
   if (index < 0)
     return false;
 
-  mDescription.inputs = {GraphEndpoint{index, port, mInputLayout}};
-  ++mRevision;
-  return true;
-}
-
-bool GraphDocument::SetGraphInputLayout(galah::ChannelLayout layout)
-{
-  if (mInputLayout == layout)
-    return false;
-
-  mInputLayout = layout;
-
-  for (GraphEndpoint& endpoint : mDescription.inputs)
-    endpoint.layout = layout;
-
+  mDescription.inputs = {GraphEndpoint{index, port}};
   ++mRevision;
   return true;
 }
@@ -332,9 +385,6 @@ void GraphDocument::ReplaceGraph(GraphDesc description)
 {
   mDescription = std::move(description);
 
-  if (!mDescription.inputs.empty())
-    mInputLayout = mDescription.inputs.front().layout;
-
   for (const NodeDesc& node : mDescription.nodes)
     mNextId = std::max(mNextId, node.id + 1);
 
@@ -377,6 +427,24 @@ bool GraphDocument::SetNodeExposure(std::uint64_t id,
   return true;
 }
 
+bool GraphDocument::SetNodeFileExposure(std::uint64_t id,
+                                        const galah::FileExposureConfig& exposure)
+{
+  const int index = IndexOf(id);
+
+  if (index < 0)
+    return false;
+
+  NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(index)];
+
+  if (!galah::IsFileExposedNodeType(node.typeId))
+    return false;
+
+  node.fileExposure = exposure;
+  ++mRevision;
+  return true;
+}
+
 bool GraphDocument::SetNodeSubgraph(std::uint64_t id, const std::string& path)
 {
   const int index = IndexOf(id);
@@ -400,6 +468,11 @@ bool GraphDocument::SetNodeSubgraph(std::uint64_t id, const std::string& path)
 std::vector<galah::ExposedParameter> GraphDocument::ExposedParameters() const
 {
   return galah::DeriveExposedParameters(mDescription);
+}
+
+std::vector<galah::ExposedFile> GraphDocument::ExposedFiles() const
+{
+  return galah::DeriveExposedFiles(mDescription);
 }
 
 GraphDocument::Position GraphDocument::NodePosition(std::uint64_t id) const
@@ -458,7 +531,7 @@ bool GraphDocument::LoadGraphDocumentJson(const std::string& json, std::string& 
 
   const int version = versionIt->get<int>();
 
-  if (version != kGraphDocumentVersion)
+  if (version < kGraphDocumentVersion - 2 || version > kGraphDocumentVersion)
   {
     error = "unsupported document version " + std::to_string(version) +
             " (GalahLab graph documents are v" +
@@ -531,9 +604,6 @@ bool GraphDocument::LoadGraphDocumentJson(const std::string& json, std::string& 
   nextId = std::max(nextId, std::uint64_t{3});
 
   mDescription = std::move(description);
-  mInputLayout = mDescription.inputs.empty()
-                    ? galah::ChannelLayout::Mono
-                    : mDescription.inputs.front().layout;
   mPositions = std::move(positions);
   mNextId = nextId;
   mSelected = 0;
@@ -696,11 +766,25 @@ bool GraphDocument::ExplodeSubgraph(std::uint64_t id, const galah::GraphDesc& re
     newControlWires.push_back(std::move(mapped));
   }
 
+  std::vector<FileWire> newFileWires;
+
+  for (const FileWire& wire : mDescription.fileWires)
+  {
+    if (wire.fromNode == targetIndex || wire.toNode == targetIndex)
+      continue;
+
+    FileWire mapped = wire;
+    mapped.fromNode = mapOld(wire.fromNode);
+    mapped.toNode = mapOld(wire.toNode);
+    newFileWires.push_back(std::move(mapped));
+  }
+
   mDescription.nodes = std::move(newNodes);
   mDescription.wires = std::move(newWires);
   mDescription.inputs = std::move(newInputs);
   mDescription.outputs = std::move(newOutputs);
   mDescription.controlWires = std::move(newControlWires);
+  mDescription.fileWires = std::move(newFileWires);
 
   mPositions.erase(id);
 

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "galah/GraphJson.h"
+#include "galah/Logic.h"
 #include "galahhost/StandardRegistry.h"
 #include "test_harness.h"
 
@@ -92,6 +93,183 @@ void RunProductRuntimeChecks()
 {
   const galah::ProcessorRegistry registry = galah::host::MakeStandardRegistry();
   const galah::ProcessSetup setup{48000.0, 512};
+
+  // An exposed_file selection writes the loader node's state and requests a
+  // rebuild; the product runtime exposes the resolved path.
+  {
+    class ProbeLoader final : public galah::Processor
+    {
+    public:
+      std::string_view TypeId() const override { return "probe_loader"; }
+      int NumInputPorts() const override { return 1; }
+      int NumOutputPorts() const override { return 1; }
+      galah::ChannelLayout InputLayout(int) const override { return galah::ChannelLayout::Mono; }
+      galah::ChannelLayout OutputLayout(int) const override { return galah::ChannelLayout::Mono; }
+      bool HasFileSlot(std::string_view slot) const override { return slot == "file"; }
+      void Prepare(const galah::ProcessSetup&) override {}
+      void Reset() override {}
+      void Process(const galah::ProcessContext& context, galah::AudioBlock* const* inputs,
+                   galah::AudioBlock* const* outputs) override
+      {
+        for (int frame = 0; frame < context.numFrames; ++frame)
+          outputs[0]->Channel(0)[frame] = inputs[0]->Channel(0)[frame];
+      }
+    };
+
+    galah::ProcessorRegistry probeRegistry;
+    probeRegistry.Register("exposed_file",
+                           [](const galah::NodeDesc&) {
+                             return std::make_unique<galah::ExposedFileNode>();
+                           });
+    probeRegistry.Register("probe_loader",
+                           [](const galah::NodeDesc&) {
+                             return std::make_unique<ProbeLoader>();
+                           });
+
+    StudioProject project;
+    project.Product().name = "File Test";
+    project.Product().uniqueId = "FlTe";
+    galah::iplug::GraphDocument& document = project.Graph();
+    const std::uint64_t exposed = document.AddNode("exposed_file", {0.f, 0.f});
+    const std::uint64_t loader = document.AddNode("probe_loader", {100.f, 0.f});
+    galah::FileExposureConfig config;
+    config.id = "model";
+    config.name = "Amp model";
+    config.extension = "nam";
+    CHECK(document.SetNodeFileExposure(exposed, config));
+    CHECK(document.ConnectFile(exposed, loader, "file"));
+    document.SetGraphInput(loader, 0);
+    document.SetGraphOutput(loader, 0);
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK_EQ(runtime.ExposedFiles().size(), std::size_t{1});
+    CHECK(runtime.ExposedFilePath("model").empty());
+    CHECK(runtime.Prepare(probeRegistry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    CHECK(!runtime.SetExposedFile("missing", "C:/models/other.nam"));
+    CHECK(runtime.SetExposedFile("model", "C:/models/amp.nam"));
+    CHECK(runtime.RebuildRequested());
+    CHECK_EQ(runtime.ExposedFilePath("model"), std::string("C:/models/amp.nam"));
+    CHECK_EQ(runtime.Document().Description().nodes[1].state.at("file"),
+             std::string("C:/models/amp.nam"));
+
+    CHECK(runtime.Rebuild(probeRegistry, setup, error));
+    CHECK(!runtime.RebuildRequested());
+    CHECK(runtime.Graph() != nullptr);
+    CHECK_EQ(runtime.Graph()->GetDescription().nodes[1].state.at("file"),
+             std::string("C:/models/amp.nam"));
+  }
+
+  // External input layout is supplied per Prepare/Rebuild and is not written
+  // into the product document.
+  {
+    const StudioProject project = MakeProject();
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+      CHECK(runtime.Graph()->InputLayout(0) == galah::ChannelLayout::Mono);
+
+    CHECK(runtime.Prepare(registry, setup, error, galah::ChannelLayout::Stereo));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+      CHECK(runtime.Graph()->InputLayout(0) == galah::ChannelLayout::Stereo);
+
+    CHECK_EQ(runtime.Document().Description().inputs.size(), 1u);
+
+    if (runtime.Document().Description().inputs.size() == 1)
+      CHECK(runtime.Document().Description().inputs[0].layout ==
+            galah::ChannelLayout::Mono);
+
+    CHECK(runtime.Rebuild(registry, setup, error, galah::ChannelLayout::Mono));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+      CHECK(runtime.Graph()->InputLayout(0) == galah::ChannelLayout::Mono);
+
+    runtime.Collect();
+  }
+
+#ifdef GALAH_TESTS_HAVE_NAM
+  // Real NAM and IR loaders: selecting a different file through an exposed
+  // file and rebuilding actually changes the rendered audio.
+  {
+    const std::string firstModel = std::string(GALAH_NAM_MODELS_DIR) + "/wavenet.nam";
+    const std::string secondModel = std::string(GALAH_NAM_MODELS_DIR) + "/lstm.nam";
+
+    StudioProject project;
+    project.Product().name = "Loader Runtime Test";
+    project.Product().uniqueId = "LdRt";
+    galah::iplug::GraphDocument& document = project.Graph();
+    const std::uint64_t loader = document.AddNode("nam_loader", {100.f, 0.f});
+    const std::uint64_t exposed = document.AddNode("exposed_file", {0.f, 0.f});
+    galah::FileExposureConfig config;
+    config.id = "model";
+    config.name = "Amp model";
+    config.extension = "nam";
+    CHECK(document.SetNodeFileExposure(exposed, config));
+    CHECK(document.ConnectFile(exposed, loader, "file"));
+    CHECK(document.SetState(loader, "file", firstModel));
+    document.SetGraphInput(loader, 0);
+    document.SetGraphOutput(loader, 0);
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    auto render = [&runtime]()
+    {
+      galah::RuntimeGraph* graph = runtime.Graph();
+      if (graph == nullptr)
+        return std::vector<double>{};
+
+      constexpr int frames = 256;
+      std::vector<double> input(frames, 0.0);
+      std::vector<double> output(frames, 0.0);
+      input[0] = 1.0;
+
+      for (int frame = 1; frame < frames; ++frame)
+        input[static_cast<std::size_t>(frame)] = 0.25 * std::sin(0.1 * frame);
+
+      double* inChannels[1] = {input.data()};
+      double* outChannels[1] = {output.data()};
+      galah::AudioBlock inBlock{inChannels, 1, frames};
+      galah::AudioBlock outBlock{outChannels, 1, frames};
+      galah::AudioBlock* inputs[1] = {&inBlock};
+      galah::AudioBlock* outputs[1] = {&outBlock};
+      graph->Process(galah::ProcessContext{frames}, inputs, outputs);
+      return output;
+    };
+
+    runtime.Graph()->Prepare(setup);
+    const std::vector<double> before = render();
+    CHECK(runtime.SetExposedFile("model", secondModel));
+    CHECK(runtime.RebuildRequested());
+    CHECK(runtime.Rebuild(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+    const std::vector<double> after = render();
+
+    bool differs = false;
+
+    for (std::size_t index = 0; index < before.size() && index < after.size(); ++index)
+    {
+      if (std::abs(before[index] - after[index]) > 1e-9)
+        differs = true;
+    }
+
+    CHECK(differs);
+    CHECK(runtime.Graph()->GetDescription().nodes[0].state.at("file") == secondModel);
+  }
+#endif
 
   // A host parameter change on an exposed value driving a RequiresPrepare
   // target requests a rebuild, keeps every live value and updates the document

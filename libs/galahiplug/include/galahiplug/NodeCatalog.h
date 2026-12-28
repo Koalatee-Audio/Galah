@@ -27,6 +27,8 @@ namespace galah::iplug
   std::string category;
   /** One-line explanation of what the type does; empty when obvious. */
   std::string description;
+  /** True when an exposed_file node can drive this type's "file" slot. */
+  bool fileSlot = false;
 };
 
 /** What the editor needs to know about one processor type. */
@@ -40,6 +42,8 @@ struct NodeTypeInfo
   std::string fileStateKey;
   std::string fileExtension;
   std::string description;
+  /** True when an exposed_file node can drive this type's "file" slot. */
+  bool fileSlot = false;
 };
 
 /** Port surface of one node, resolved from its configured parameters. */
@@ -83,6 +87,7 @@ public:
       info.fileStateKey = type.fileStateKey;
       info.fileExtension = type.fileExtension;
       info.description = type.description;
+      info.fileSlot = type.fileSlot;
       mTypes.emplace(type.typeId, std::move(info));
     }
   }

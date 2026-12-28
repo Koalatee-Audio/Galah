@@ -131,6 +131,7 @@ END
 #include "..\config.h"
 ROBOTO_FN TTF ROBOTO_FN
 REMIXICON_FN TTF REMIXICON_FN
+FONTAUDIO_FN TTF FONTAUDIO_FN
 GALAH_BADGE_FN PNG GALAH_BADGE_FN
 GALAH_BADGE_2X_FN PNG GALAH_BADGE_2X_FN
 /////////////////////////////////////////////////////////////////////////////

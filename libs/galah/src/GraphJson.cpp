@@ -61,6 +61,54 @@ bool HasExposureConfig(const NodeDesc& node)
          config.flags != ExposureConfig{}.flags;
 }
 
+bool HasFileExposureConfig(const NodeDesc& node)
+{
+  const FileExposureConfig& config = node.fileExposure;
+  return IsFileExposedNodeType(node.typeId) || !config.id.empty() || !config.name.empty() ||
+         !config.group.empty() || !config.extension.empty();
+}
+
+Json WriteFileExposureJson(const FileExposureConfig& config)
+{
+  return Json{{"id", config.id},
+              {"name", config.name},
+              {"group", config.group},
+              {"extension", config.extension}};
+}
+
+bool ReadFileExposureJson(const Json& entry, FileExposureConfig& config, int nodeIndex,
+                          GraphStateError& error)
+{
+  const std::string context = "nodes[" + std::to_string(nodeIndex) + "].fileExposure";
+
+  if (!entry.is_object())
+  {
+    error = MakeError(GraphStateErrorCode::InvalidData, context + " must be an object");
+    return false;
+  }
+
+  const auto readString = [&](const char* key, std::string& target)
+  {
+    const auto it = entry.find(key);
+
+    if (it == entry.end())
+      return true;
+
+    if (!it->is_string())
+    {
+      error = MakeError(GraphStateErrorCode::InvalidData,
+                        context + "." + key + " must be a string");
+      return false;
+    }
+
+    target = it->get<std::string>();
+    return true;
+  };
+
+  return readString("id", config.id) && readString("name", config.name) &&
+         readString("group", config.group) && readString("extension", config.extension);
+}
+
 Json WriteExposureJson(const ExposureConfig& config)
 {
   return Json{{"id", config.id},
@@ -204,18 +252,15 @@ bool ReadExposureJson(const Json& entry, ExposureConfig& config, int nodeIndex,
   return true;
 }
 
-Json WriteEndpoints(const std::vector<GraphEndpoint>& endpoints, bool writeLayout)
+Json WriteEndpoints(const std::vector<GraphEndpoint>& endpoints)
 {
   Json array = Json::array();
 
   for (const GraphEndpoint& endpoint : endpoints)
   {
-    Json entry{{"node", endpoint.node}, {"port", endpoint.port}};
-
-    if (writeLayout && endpoint.layout != ChannelLayout::Mono)
-      entry["layout"] = ChannelLayoutName(endpoint.layout);
-
-    array.push_back(std::move(entry));
+    // Channel layout is supplied by the host at compile time and never
+    // persisted in graph JSON.
+    array.push_back(Json{{"node", endpoint.node}, {"port", endpoint.port}});
   }
 
   return array;
@@ -263,32 +308,8 @@ bool ReadEndpoints(const Json& root, const char* key, std::vector<GraphEndpoint>
       return false;
     }
 
-    const auto layoutIt = entry.find("layout");
-
-    if (layoutIt != entry.end())
-    {
-      if (!layoutIt->is_string())
-      {
-        error = MakeError(GraphStateErrorCode::InvalidData,
-                          std::string(key) + "[" + std::to_string(index) +
-                            "].layout must be \"mono\" or \"stereo\"");
-        return false;
-      }
-
-      const std::string layout = layoutIt->get<std::string>();
-
-      if (layout == "mono")
-        endpoint.layout = ChannelLayout::Mono;
-      else if (layout == "stereo")
-        endpoint.layout = ChannelLayout::Stereo;
-      else
-      {
-        error = MakeError(GraphStateErrorCode::InvalidData,
-                          std::string(key) + "[" + std::to_string(index) +
-                            "].layout must be \"mono\" or \"stereo\"");
-        return false;
-      }
-    }
+    // v8 and older stored a "layout" string here; it is ignored on upgrade
+    // because the host supplies the external input layout.
   }
 
   return true;
@@ -333,6 +354,9 @@ std::string SaveGraphJson(const GraphDesc& graph)
     if (HasExposureConfig(node))
       entry["exposure"] = WriteExposureJson(node.exposure);
 
+    if (HasFileExposureConfig(node))
+      entry["fileExposure"] = WriteFileExposureJson(node.fileExposure);
+
     nodes.push_back(std::move(entry));
   }
 
@@ -349,8 +373,8 @@ std::string SaveGraphJson(const GraphDesc& graph)
   }
 
   root["wires"] = std::move(wires);
-  root["inputs"] = WriteEndpoints(graph.inputs, true);
-  root["outputs"] = WriteEndpoints(graph.outputs, false);
+  root["inputs"] = WriteEndpoints(graph.inputs);
+  root["outputs"] = WriteEndpoints(graph.outputs);
 
   Json controlWires = Json::array();
 
@@ -363,6 +387,16 @@ std::string SaveGraphJson(const GraphDesc& graph)
   }
 
   root["controlWires"] = std::move(controlWires);
+
+  Json fileWires = Json::array();
+
+  for (const FileWire& wire : graph.fileWires)
+  {
+    fileWires.push_back(Json{
+      {"fromNode", wire.fromNode}, {"toNode", wire.toNode}, {"toSlot", wire.toSlot}});
+  }
+
+  root["fileWires"] = std::move(fileWires);
 
   return root.dump(2);
 }
@@ -395,9 +429,10 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     return false;
   }
 
-  // Version 7 is the current split graph format. Older documents are rejected,
-  // never reinterpreted.
-  if (version != kGraphStateVersion)
+  // Versions 7 and 8 upgrade to 9: v7 defaults the file-exposure fields, and
+  // both older versions ignore their persisted external input layouts. Older
+  // split documents are rejected, never reinterpreted.
+  if (version != 7 && version != 8 && version != kGraphStateVersion)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
                       "document version " + std::to_string(version) + " is not supported");
@@ -543,6 +578,12 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     if (exposureIt != entry.end() &&
         !ReadExposureJson(*exposureIt, node.exposure, index, error))
       return false;
+
+    const auto fileExposureIt = entry.find("fileExposure");
+
+    if (fileExposureIt != entry.end() &&
+        !ReadFileExposureJson(*fileExposureIt, node.fileExposure, index, error))
+      return false;
   }
 
   const auto wiresIt = root.find("wires");
@@ -631,6 +672,51 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
       // Version 4 wires carried optional scale/offset; version 5 wires are
       // plain values (mapping is an explicit scale_offset node).
       loaded.controlWires.push_back(std::move(wire));
+      ++index;
+    }
+  }
+
+  const auto fileWires = root.find("fileWires");
+
+  if (fileWires != root.end())
+  {
+    if (!fileWires->is_array())
+    {
+      error = MakeError(GraphStateErrorCode::InvalidData, "fileWires must be an array");
+      return false;
+    }
+
+    int index = 0;
+
+    for (const Json& entry : *fileWires)
+    {
+      const std::string context = "fileWires[" + std::to_string(index) + "]";
+
+      if (!entry.is_object())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData, context + " must be an object");
+        return false;
+      }
+
+      FileWire wire;
+
+      if (!ReadInt(entry, "fromNode", wire.fromNode) || !ReadInt(entry, "toNode", wire.toNode))
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          context + " must have integer fromNode and toNode");
+        return false;
+      }
+
+      const auto slot = entry.find("toSlot");
+
+      if (slot == entry.end() || !slot->is_string())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData, context + " must have string toSlot");
+        return false;
+      }
+
+      wire.toSlot = slot->get<std::string>();
+      loaded.fileWires.push_back(std::move(wire));
       ++index;
     }
   }

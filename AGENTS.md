@@ -214,11 +214,13 @@ are implemented. See `docs/design/state-versions.md` for the formats and
   backdrop dismisses the modal. Undo/redo uses 100-entry snapshot histories
   (`Ctrl+Z` / `Ctrl+Shift+Z` and header buttons).
 - Current split formats (see `docs/design/state-versions.md`):
-  `.galahlab.json` v9 (pure graph, positions, inline exposed-node config and
-  `subgraph` relative paths; graph chunk/JSON v7); `.galahstudio.zip` archive
-  v1, project JSON v2 (`project.galahstudio.json` with metadata including
-  `product.version`, UI spec/theme, `main.galahlab.json`, `labs/` dependency
-  lab files and `resources/`); product state and `.galahpreset` v2.
+  `.galahlab.json` v11 (pure graph, positions, inline exposed-node config,
+  `exposed_file` file wires and `subgraph` relative paths; graph chunk/JSON
+  v9); `.galahstudio.zip` archive v1, project JSON v2
+  (`project.galahstudio.json` with metadata including `product.version`, UI
+  spec/theme, `main.galahlab.json`, `labs/` dependency lab files and
+  `resources/`); product state and `.galahpreset` v2 (outer layout embeds graph
+  v9 and loads v7/v8 through the graph upgrade).
   `galah_add_product()` supplies iPlug's `PLUG_VERSION_HEX` and
   `PLUG_VERSION_STR` compile definitions from `product.version`; product
   `config.h` files keep their version macros behind `#ifndef` fallbacks.
@@ -231,7 +233,10 @@ are implemented. See `docs/design/state-versions.md` for the formats and
   nodes. Footswitch and LED elements bind to an exposed parameter through
   their ordinary `parameter` field; there is no implicit host footswitch or
   bypass parameter. Node channel layouts are derived by `Compile` from external
-  input layouts (stored on `GraphEndpoint`), not from a per-node parameter.
+  input layouts, not from a per-node parameter. The host supplies the input
+  layout at runtime (`ProductRuntime::Prepare/Rebuild`; GalahLab's footer
+  toggle is a test-only stand-in) and it is never persisted in graph state,
+  presets or lab documents (`GraphEndpoint::layout` is transient).
   `UiSpec.h`/`UiSpec.cpp` are compiled headlessly into `galah_tests`, so they
   must never reference iPlug2 types (colors are stored as plain `UiColor`).
 - `galah::ParameterFlags::Output` marks parameters written by a processor for
@@ -249,8 +254,11 @@ are implemented. See `docs/design/state-versions.md` for the formats and
   loads archive fonts under their file stem and images by file name. Nothing
   needs to be listed in `main.rc` or deployed next to the binary. iPlug2's
   NanoVG `LoadBitmap` only decodes `.png`, `.jpg` and `.jpeg`
-  (`BitmapExtSupported`), so keep image assets to those. The example lab copy
-  in `src/GalahLab/copy-example.cmake` is optional by design: removing
+  (`BitmapExtSupported`), so keep image assets to those. The fixed product
+  chrome draws Remix icons and the fontaudio input glyph, so product archives
+  include `resources/fonts/remixicon.ttf` and `resources/fonts/fontaudio.ttf`.
+  The example lab copy in `src/GalahLab/copy-example.cmake` is optional by
+  design: removing
   `examples/GalahLab` must never break the build.
 - iPlug2 gotcha: `IVStyle`'s default label/value text is black
   (`DEFAULT_TEXT_FGCOLOR`). A theme-driven control must build its `IVStyle`
@@ -312,8 +320,9 @@ are implemented. See `docs/design/state-versions.md` for the formats and
 - Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
   holds the shared geometry (header with the centred preset dropdown in every
   format; standalone-only footer with the status readout, the input Mono/Stereo
-  toggle and the settings button)
-  and GalahLab's LAYOUT EDITOR draws placeholders with the same functions. Its
+  toggle and the settings button), GalahLab uses the same footer for its status
+  readout, test-only input Mono/Stereo toggle and settings cog, and GalahStudio
+  draws placeholders with the same functions. Its
   measurements come from `galahiplug::Theme::chrome` (derived from the type
   scale and padding by `Theme::ResetChrome()`); don't hard-code chrome sizes.
   User presets are `.galahpreset` JSON files under `<user config>/<manufacturer>/

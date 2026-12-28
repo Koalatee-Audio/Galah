@@ -80,6 +80,8 @@ ProcessorRegistry MakeStandardRegistry()
                     { return std::make_unique<ExposedValueNode>(); });
   registry.Register("exposed_output", [](const NodeDesc&)
                     { return std::make_unique<ExposedOutputNode>(); });
+  registry.Register("exposed_file", [](const NodeDesc&)
+                    { return std::make_unique<ExposedFileNode>(); });
   registry.Register("scale_offset", [](const NodeDesc&)
                     { return std::make_unique<ScaleOffsetNode>(); });
   registry.Register("math", [](const NodeDesc&)
@@ -128,6 +130,40 @@ ProcessorRegistry MakeStandardRegistry()
   {
     auto processor = std::make_unique<StereoIrProcessor>();
     const auto it = node.state.find("ir");
+
+    if (it != node.state.end())
+    {
+      std::string error;
+      processor->LoadIR(it->second, error);
+    }
+
+    return processor;
+  });
+
+  registry.Register("nam_loader", [](const NodeDesc& node)
+  {
+    auto processor = std::make_unique<NamLoaderProcessor>();
+    auto it = node.state.find("file");
+
+    if (it == node.state.end())
+      it = node.state.find("default");
+
+    if (it != node.state.end())
+    {
+      std::string error;
+      processor->LoadModel(it->second, error);
+    }
+
+    return processor;
+  });
+
+  registry.Register("ir_loader", [](const NodeDesc& node)
+  {
+    auto processor = std::make_unique<IrLoaderProcessor>();
+    auto it = node.state.find("file");
+
+    if (it == node.state.end())
+      it = node.state.find("default");
 
     if (it != node.state.end())
     {

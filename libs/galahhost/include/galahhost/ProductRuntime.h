@@ -43,10 +43,12 @@ public:
 
   /**
    * Compiles and prepares the document's graph and resolves every exposed
-   * parameter path. Reports compile, validation or unresolved-path errors.
+   * parameter path. `inputLayout` is supplied by the host (or the standalone
+   * input mode / test toggle) and is not stored in the document. Reports
+   * compile, validation or unresolved-path errors.
    */
   bool Prepare(const ProcessorRegistry& registry, const ProcessSetup& setup,
-               std::string& error);
+               std::string& error, ChannelLayout inputLayout = ChannelLayout::Mono);
 
   /**
    * Re-compiles and re-prepares the graph after a RequiresPrepare value
@@ -55,7 +57,7 @@ public:
    * until the handoff.
    */
   bool Rebuild(const ProcessorRegistry& registry, const ProcessSetup& setup,
-               std::string& error);
+               std::string& error, ChannelLayout inputLayout = ChannelLayout::Mono);
 
   /** Audio thread: the graph for this block, possibly null. Real-time safe. */
   RuntimeGraph* BeginBlock() { return mHandoff.BeginBlock(); }
@@ -77,6 +79,19 @@ public:
   {
     return mExposedParameters;
   }
+
+  /** Exposed file selectors derived from exposed_file nodes and file wires. */
+  const std::vector<galah::ExposedFile>& ExposedFiles() const { return mExposedFiles; }
+
+  /** Current file path for an exposed file id, or empty. */
+  std::string ExposedFilePath(const std::string& exposedId) const;
+
+  /**
+   * Writes a new file path into the loader node wired to an exposed file and
+   * requests a rebuild so the model/IR reloads on the main thread. Main
+   * thread only.
+   */
+  bool SetExposedFile(const std::string& exposedId, const std::string& path);
 
   /** Exposed parameter ids, in host parameter order. */
   const std::vector<std::string>& ParameterIds() const { return mParameterIds; }
@@ -105,6 +120,7 @@ private:
   galah::GraphHandoff mHandoff;
   std::atomic<bool> mRebuildRequested{false};
   std::vector<galah::ExposedParameter> mExposedParameters;
+  std::vector<galah::ExposedFile> mExposedFiles;
   std::vector<std::string> mParameterIds;
   // Store index per exposed parameter, resolved in Prepare() (document order,
   // output-only entries included so the UI can bind meters).

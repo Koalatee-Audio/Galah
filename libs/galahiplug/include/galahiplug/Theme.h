@@ -109,6 +109,18 @@ struct Theme
   }
 };
 
+/** True when the theme's background is visually dark. Use this for native
+ *  window chrome (a custom palette may be dark even when the base mode is
+ *  light). */
+inline bool ThemeIsDark(const Theme& theme)
+{
+  const ::iplug::igraphics::IColor& color = theme.background;
+  const float luminance = 0.2126f * static_cast<float>(color.R) +
+                          0.7152f * static_cast<float>(color.G) +
+                          0.0722f * static_cast<float>(color.B);
+  return luminance < 128.f;
+}
+
 /** The standard dark theme. */
 const Theme& DefaultDarkTheme();
 

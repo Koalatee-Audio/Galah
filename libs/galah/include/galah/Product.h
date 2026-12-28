@@ -45,6 +45,30 @@ struct ExposedParameter
 };
 
 /**
+ * One file selection exposed to the product UI: an `exposed_file` node wired
+ * to a loader node's file slot. The selected path is stored in the target
+ * node's opaque state, so it is saved with the graph and presets like any
+ * other document state.
+ */
+struct ExposedFile
+{
+  /** Stable product/UI id ("model"); survives graph edits. */
+  std::string id;
+  /** Display name. */
+  std::string name;
+  /** Grouping label for the UI; may be empty. */
+  std::string group;
+  /** File extension filter ("nam", "wav"); empty accepts any file. */
+  std::string extension;
+  /** Current path from the target node's state; empty when none is set. */
+  std::string path;
+  /** Target graph node index, or -1 when the exposed file is not wired. */
+  int targetNode = -1;
+  /** Target file slot name on the node ("file"); empty when unwired. */
+  std::string targetSlot;
+};
+
+/**
  * How an exposed parameter is offered to a host or a preview control:
  * a toggle (Boolean, 0/1), a choice (Stepped with at least two labels on an
  * integer range), or a continuous number. Both the product host registration
@@ -120,6 +144,14 @@ std::vector<ExposedParameter> DeriveExposedParameters(const GraphDesc& graph);
  */
 bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compiled,
                                std::vector<ProductError>& errors);
+
+/** Derives the exposed file-selector view from exposed_file nodes and file
+ *  wires, in graph node order. */
+std::vector<ExposedFile> DeriveExposedFiles(const GraphDesc& graph);
+
+/** Checks exposed_file configuration: unique non-empty ids (no collision with
+ *  numeric exposed ids), non-empty names and a wired target file slot. */
+bool ValidateExposedFiles(const GraphDesc& graph, std::vector<ProductError>& errors);
 
 /** Checks product metadata (name, four-character unique id). */
 bool ValidateProductMetadata(const ProductMetadata& product,

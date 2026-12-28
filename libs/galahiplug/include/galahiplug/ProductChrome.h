@@ -144,7 +144,9 @@ public:
 
     const IRECT status = ProductStatusBounds(mRECT, mTheme, scale);
     g.DrawText(text, "CPU --%   -- ms", status);
-    g.DrawText(icon, kIconRiMic2Line, ProductInputButtonBounds(mRECT, mTheme, scale));
+    const IText inputIcon =
+      IText(mTheme.textSmall * scale, EAlign::Center, mTheme.dimText).WithFont(kFontaudioFont);
+    g.DrawText(inputIcon, kIconFauStereo, ProductInputButtonBounds(mRECT, mTheme, scale));
     g.DrawText(icon, kIconRiSettings3Line, ProductSettingsButtonBounds(mRECT, mTheme, scale));
   }
 

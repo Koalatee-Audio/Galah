@@ -24,7 +24,10 @@ enum class UiElementType
   /** Indicator light: shows the bypass state. */
   Led,
   /** Bitmap from the product's resources; binds to no parameter. */
-  Image
+  Image,
+  /** Current filename label plus a browse button; binds to an exposed file
+   *  id's path in `parameter`. */
+  FileSelector
 };
 
 /** Lowercase name used in the JSON and for diagnostics. */
@@ -168,5 +171,6 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error);
  */
 bool ValidateUi(const UiSpec& spec,
                 const std::vector<galah::ExposedParameter>& exposedParameters,
+                const std::vector<galah::ExposedFile>& exposedFiles,
                 std::vector<std::string>& errors);
 } // namespace galah::iplug

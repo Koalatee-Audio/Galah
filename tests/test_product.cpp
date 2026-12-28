@@ -133,6 +133,54 @@ void RunProductChecks()
     CHECK_EQ(errors.size(), std::size_t{4});
   }
 
+  // Exposed files are derived from exposed_file nodes and file wires, and
+  // validation requires unique ids/names and a wired target slot.
+  {
+    galah::GraphDesc graph;
+    galah::NodeDesc exposed;
+    exposed.typeId = "exposed_file";
+    exposed.fileExposure.id = "model";
+    exposed.fileExposure.name = "Amp model";
+    exposed.fileExposure.group = "Amp";
+    exposed.fileExposure.extension = "nam";
+    galah::NodeDesc loader;
+    loader.typeId = "nam_loader";
+    loader.state["file"] = "C:/models/amp.nam";
+    graph.nodes = {exposed, loader};
+    graph.fileWires = {{0, 1, "file"}};
+
+    const std::vector<galah::ExposedFile> files = galah::DeriveExposedFiles(graph);
+    CHECK_EQ(files.size(), std::size_t{1});
+
+    if (files.size() == 1)
+    {
+      CHECK_EQ(files[0].id, std::string("model"));
+      CHECK_EQ(files[0].name, std::string("Amp model"));
+      CHECK_EQ(files[0].extension, std::string("nam"));
+      CHECK_EQ(files[0].path, std::string("C:/models/amp.nam"));
+      CHECK_EQ(files[0].targetNode, 1);
+      CHECK_EQ(files[0].targetSlot, std::string("file"));
+    }
+
+    std::vector<galah::ProductError> errors;
+    CHECK(galah::ValidateExposedFiles(graph, errors));
+
+    graph.fileWires.clear();
+    CHECK(!galah::ValidateExposedFiles(graph, errors));
+    errors.clear();
+
+    graph.nodes[0].fileExposure.name.clear();
+    graph.fileWires = {{0, 1, "file"}};
+    CHECK(!galah::ValidateExposedFiles(graph, errors));
+    errors.clear();
+
+    // A numeric exposure id and a file exposure id cannot collide.
+    graph.nodes[0].fileExposure.name = "Amp model";
+    graph.nodes.push_back(galah::NodeDesc{.typeId = "exposed_value"});
+    graph.nodes[2].exposure.id = "model";
+    CHECK(!galah::ValidateExposedFiles(graph, errors));
+  }
+
   // Product versions are numeric MAJOR.MINOR.PATCH within iPlug's packed
   // 16/8/8-bit limits.
   {

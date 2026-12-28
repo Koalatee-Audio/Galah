@@ -84,7 +84,7 @@ Only Windows has been built and run so far. Tests can also be run with the
 
 ## Formats and product builds
 
-- **GalahLab document** (`.galahlab.json`, v9): pure graph, node positions,
+- **GalahLab document** (`.galahlab.json`, v11): pure graph, node positions,
   inline exposed-node config and relative subgraph references. No UI spec,
   theme, product metadata or resources.
 - **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v2):

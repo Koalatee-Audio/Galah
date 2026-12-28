@@ -8,11 +8,16 @@
 
 #include "galah/GraphState.h"
 
+#include "IGraphicsConstants.h"
+
 #include "galahiplug/ChromeControls.h"
+#include "galahiplug/FileDialogPath.h"
+#include "galahiplug/FileSelectorControl.h"
 #include "galahiplug/IconButtonControl.h"
 #include "galahiplug/Icons.h"
 #include "galahiplug/PresetControls.h"
 #include "galahiplug/ProductChrome.h"
+#include "galahiplug/WindowChrome.h"
 
 #include "galahhost/ProductParameters.h"
 #include "galahhost/ProductPresets.h"
@@ -20,6 +25,10 @@
 #include "galahhost/ProductState.h"
 #include "galahhost/ProductStatus.h"
 #include "galahhost/StandardRegistry.h"
+
+#ifdef OS_WIN
+#include <windows.h>
+#endif
 
 namespace galah::host
 {
@@ -46,6 +55,7 @@ std::string Trimmed(const std::string& text)
 
   return text.substr(start, end - start);
 }
+
 } // namespace
 
 ProductPlugin::ProductPlugin(const ::iplug::InstanceInfo& info, const ::iplug::Config& config,
@@ -110,6 +120,13 @@ void ProductPlugin::ApplyDocumentTheme()
 #if IPLUG_EDITOR
 void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
 {
+#if defined(APP_API) && defined(OS_WIN)
+  // The standalone window title bar follows the product's theme; hosted
+  // formats leave the host's window chrome alone.
+  galah::iplug::ApplyDarkTitleBar(graphics.GetWindow(),
+                                  galah::iplug::ThemeIsDark(mTheme));
+#endif
+
   // Fonts and images come from the studio archive resources: load them by
   // name once per editor. A new IGraphics reloads them.
   if (mAssetsGraphics != &graphics)
@@ -158,10 +175,33 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
     const auto it = mBitmaps.find(name);
     return it != mBitmaps.end() ? it->second : ::iplug::igraphics::IBitmap();
   };
+  binding.fileBound = [this](const std::string& id)
+  {
+    for (const ExposedFile& file : mRuntime.ExposedFiles())
+    {
+      if (file.id == id)
+        return true;
+    }
+
+    return false;
+  };
+  binding.fileActive = [this](const std::string& id)
+  {
+    for (const ExposedFile& file : mRuntime.ExposedFiles())
+    {
+      if (file.id == id)
+        return file.targetNode >= 0;
+    }
+
+    return false;
+  };
+  binding.filePath = [this](const std::string& id) { return mRuntime.ExposedFilePath(id); };
+  binding.chooseFile = [this](const std::string& id) { ChooseExposedFile(id); };
   ProductUi ui = AttachProductUi(graphics, mRuntime.Project(), mTheme, binding);
   mMeters = std::move(ui.meters);
   mAttachedUi = std::move(ui.elements);
   mRefreshUiActive = true;
+  RefreshFileSelectors();
   ApplyUiActiveStates();
 }
 
@@ -169,8 +209,73 @@ void ProductPlugin::ApplyUiActiveStates()
 {
   iplug::UiBinding binding;
   binding.parameterActive = [this](const std::string& id) { return mRuntime.IsActive(id); };
+  binding.fileActive = [this](const std::string& id)
+  {
+    for (const ExposedFile& file : mRuntime.ExposedFiles())
+    {
+      if (file.id == id)
+        return file.targetNode >= 0;
+    }
+
+    return false;
+  };
   iplug::UpdateUiElementDisabled(mAttachedUi, binding);
   mRefreshUiActive = false;
+}
+
+void ProductPlugin::RefreshFileSelectors()
+{
+  for (const iplug::AttachedUiElement& entry : mAttachedUi)
+  {
+    if (entry.control == nullptr || entry.element == nullptr ||
+        entry.element->type != iplug::UiElementType::FileSelector)
+      continue;
+
+    auto* selector = static_cast<iplug::FileSelectorControl*>(entry.control);
+    selector->SetPath(mRuntime.ExposedFilePath(entry.element->parameter));
+  }
+}
+
+void ProductPlugin::ChooseExposedFile(const std::string& exposedId)
+{
+  ::iplug::igraphics::IGraphics* ui = GetUI();
+
+  if (ui == nullptr)
+    return;
+
+  std::string extension;
+
+  for (const ExposedFile& file : mRuntime.ExposedFiles())
+  {
+    if (file.id == exposedId)
+    {
+      extension = file.extension;
+      break;
+    }
+  }
+
+  WDL_String fileName;
+  WDL_String path;
+  ui->PromptForFile(
+    fileName, path, ::iplug::igraphics::EFileAction::Open, extension.c_str(),
+    [this, exposedId](const WDL_String& chosenName, const WDL_String& chosenPath)
+    {
+      if (chosenName.GetLength() == 0)
+        return;
+
+      const std::filesystem::path file = iplug::ResolveDialogPath(chosenName, chosenPath);
+
+      if (mRuntime.SetExposedFile(exposedId, iplug::Utf8FromPath(file)))
+      {
+        ApplyPendingRebuild();
+        RefreshFileSelectors();
+      }
+      else
+      {
+        DBGMSG("Product file selection: exposed file \"%s\" is not wired\n",
+               exposedId.c_str());
+      }
+    });
 }
 
 void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
@@ -207,10 +312,13 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
 
   const IText iconText =
     IText(mTheme.textNormal, EAlign::Center, mTheme.dimText).WithFont(iplug::kRemixIconFont);
+  const IText inputIconText =
+    IText(mTheme.textNormal, EAlign::Center, mTheme.dimText)
+      .WithFont(iplug::kFontaudioFont);
   const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
   auto* inputButton = new iplug::IconButtonControl(
     ProductInputButtonBounds(bounds, mTheme), [this](IControl*) { ToggleInputStereo(); },
-    inputStereo ? iplug::kIconRiMic2Line : iplug::kIconRiMicLine, iconText, mTheme.text);
+    inputStereo ? iplug::kIconFauStereo : iplug::kIconFauMono, inputIconText, mTheme.text);
   inputButton->SetTooltip(inputStereo
                              ? "Stereo input: using both input channels (click for mono)."
                              : "Mono input: using input channel 1 only (click for stereo).");
@@ -262,6 +370,19 @@ void ProductPlugin::UpdateMeters()
 #endif // IPLUG_EDITOR
 
 #if defined(APP_API)
+void ProductPlugin::OpenSettings()
+{
+#if defined(OS_WIN) && IPLUG_EDITOR
+  // Post the standard iPlug standalone preferences command (the product's
+  // main.rc menu uses this ID); products can override this for custom IDs.
+  if (::iplug::igraphics::IGraphics* ui = GetUI())
+  {
+    if (HWND window = GetAncestor(static_cast<HWND>(ui->GetWindow()), GA_ROOT))
+      SendMessage(window, WM_COMMAND, MAKEWPARAM(40006, 0), 0);
+  }
+#endif
+}
+
 void ProductPlugin::RefreshInputButton()
 {
 #if IPLUG_EDITOR
@@ -269,7 +390,7 @@ void ProductPlugin::RefreshInputButton()
     return;
 
   const bool stereo = mInputStereo.load(std::memory_order_relaxed);
-  mInputButton->SetIcon(stereo ? iplug::kIconRiMic2Line : iplug::kIconRiMicLine);
+  mInputButton->SetIcon(stereo ? iplug::kIconFauStereo : iplug::kIconFauMono);
   mInputButton->SetTooltip(stereo
                               ? "Stereo input: using both input channels (click for mono)."
                               : "Mono input: using input channel 1 only (click for stereo).");
@@ -290,8 +411,22 @@ void ProductPlugin::ToggleInputStereo()
     DBGMSG("Product settings: %s\n", error.c_str());
 
   RefreshInputButton();
+  // The graph input layout follows the standalone input mode.
+  mRuntime.RequestRebuild();
 }
 #endif // APP_API
+
+galah::ChannelLayout ProductPlugin::HostInputLayout() const
+{
+#if defined(APP_API)
+  return mInputStereo.load(std::memory_order_relaxed) ? galah::ChannelLayout::Stereo
+                                                      : galah::ChannelLayout::Mono;
+#else
+  // Hosted formats: the DAW drives the input channel count.
+  return NInChansConnected() > 1 ? galah::ChannelLayout::Stereo
+                                 : galah::ChannelLayout::Mono;
+#endif
+}
 
 int ProductPlugin::HostIndex(const std::string& exposedId) const
 {
@@ -520,7 +655,7 @@ void ProductPlugin::OnReset()
   std::string error;
   const ProcessorRegistry registry = MakeRegistry();
 
-  if (!mRuntime.Prepare(registry, {sampleRate, kMaxBlockFrames}, error))
+  if (!mRuntime.Prepare(registry, {sampleRate, kMaxBlockFrames}, error, HostInputLayout()))
     DBGMSG("Product runtime: %s\n", error.c_str());
 
   PrepareHostBuffers(mRuntime.Graph());
@@ -577,8 +712,13 @@ void ProductPlugin::ProcessBlock(::iplug::sample** inputs, ::iplug::sample** out
   {
     const int chunk = std::min(nFrames - offset, kMaxBlockFrames);
 
+#if defined(APP_API)
     const bool stereoInput =
       mInputStereo.load(std::memory_order_relaxed) && numIn > 1;
+#else
+    // Hosted formats: use exactly the channels the host connected.
+    const bool stereoInput = numIn > 1;
+#endif
 
     for (int frame = 0; frame < chunk; ++frame)
     {
@@ -643,32 +783,47 @@ void ProductPlugin::ProcessBlock(::iplug::sample** inputs, ::iplug::sample** out
 }
 #endif // IPLUG_DSP
 
-void ProductPlugin::OnIdle()
+void ProductPlugin::ApplyPendingRebuild()
 {
-  // A RequiresPrepare parameter changed (host automation, macro, a tempo-synced
-  // calculation or a structural switch): rebuild off the audio thread and hand
-  // the new graph over. The timer that drives this runs without an editor too.
-  if (mRuntime.RebuildRequested() && GetSampleRate() > 0.0)
-  {
-    std::string error;
+  // A RequiresPrepare parameter or file selection changed: rebuild off the
+  // audio thread and hand the new graph over.
+  if (!mRuntime.RebuildRequested() || GetSampleRate() <= 0.0)
+    return;
 
-    if (!mRuntime.Rebuild(MakeRegistry(), {GetSampleRate(), kMaxBlockFrames}, error))
-      DBGMSG("Product rebuild: %s\n", error.c_str());
+  std::string error;
 
-    SetLatency(mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0);
+  if (!mRuntime.Rebuild(MakeRegistry(), {GetSampleRate(), kMaxBlockFrames}, error,
+                        HostInputLayout()))
+    DBGMSG("Product rebuild: %s\n", error.c_str());
+
+  SetLatency(mRuntime.Graph() != nullptr ? mRuntime.Graph()->LatencySamples() : 0);
 
 #if IPLUG_DSP
-    PrepareHostBuffers(mRuntime.Graph());
+  PrepareHostBuffers(mRuntime.Graph());
 #endif
 
 #if IPLUG_EDITOR
-    mRefreshUiActive = true;
+  mRefreshUiActive = true;
 #endif
-  }
+}
+
+void ProductPlugin::OnIdle()
+{
+  // The host's input layout can change (mono/stereo track, standalone input
+  // mode); recompile so the graph's external input matches it.
+  if (!mRuntime.RebuildRequested() && mRuntime.Graph() != nullptr &&
+      mRuntime.Graph()->NumInputPorts() > 0 &&
+      mRuntime.Graph()->InputLayout(0) != HostInputLayout())
+    mRuntime.RequestRebuild();
+
+  ApplyPendingRebuild();
 
 #if IPLUG_EDITOR
   if (mRefreshUiActive && GetUI() != nullptr)
+  {
+    RefreshFileSelectors();
     ApplyUiActiveStates();
+  }
 
   UpdateMeters();
 #endif

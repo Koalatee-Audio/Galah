@@ -25,6 +25,7 @@
 #include "galahiplug/ConfirmModal.h"
 #include "galahiplug/Controls.h"
 #include "galahiplug/FileDialogPath.h"
+#include "galahiplug/FileSelectorControl.h"
 #include "galahiplug/MenuFieldControl.h"
 #include "galahiplug/ProductChrome.h"
 #include "galahiplug/TextHelpers.h"
@@ -435,7 +436,7 @@ std::vector<UiElementType> AllUiElementTypes()
   return {UiElementType::Knob,   UiElementType::Slider, UiElementType::Button,
           UiElementType::Toggle, UiElementType::Meter,  UiElementType::Label,
           UiElementType::Panel,  UiElementType::Tab,    UiElementType::Footswitch,
-          UiElementType::Led,    UiElementType::Image};
+          UiElementType::Led,    UiElementType::Image,  UiElementType::FileSelector};
 }
 
 const char* EditorTypeIcon(UiElementType type)
@@ -453,6 +454,7 @@ const char* EditorTypeIcon(UiElementType type)
     case UiElementType::Footswitch: return galah::iplug::kIconRiFootprintLine;
     case UiElementType::Led: return galah::iplug::kIconRiLightbulbLine;
     case UiElementType::Image: return galah::iplug::kIconRiImageLine;
+    case UiElementType::FileSelector: return galah::iplug::kIconRiFolderOpenLine;
   }
 
   return galah::iplug::kIconRiListSettingsLine;
@@ -1432,6 +1434,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     pGraphics->EnableMouseOver(true);
     pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
     pGraphics->LoadFont(galah::iplug::kRemixIconFont, REMIXICON_FN);
+    pGraphics->LoadFont(galah::iplug::kFontaudioFont, FONTAUDIO_FN);
     const IBitmap badge = pGraphics->LoadBitmap(GALAH_BADGE_FN);
 
     // In-app pop-up menus, styled to the theme instead of iPlug's white default.
@@ -2353,10 +2356,13 @@ void GalahStudio::ReportProductStatus()
 {
   std::vector<galah::ProductError> errors;
   galah::ValidateExposedParameters(mProject.Graph().Description(), mActiveGraph, errors);
+  galah::ValidateExposedFiles(mProject.Graph().Description(), errors);
   galah::ValidateProductMetadata(mProject.Product(), errors);
 
+  const std::vector<galah::ExposedFile> exposedFiles = mProject.Graph().ExposedFiles();
   std::vector<std::string> uiErrors;
-  galah::iplug::ValidateUi(mProject.Ui(), mProject.Graph().ExposedParameters(), uiErrors);
+  galah::iplug::ValidateUi(mProject.Ui(), mProject.Graph().ExposedParameters(), exposedFiles,
+                           uiErrors);
 
   const std::size_t count = errors.size() + uiErrors.size();
 
@@ -2676,6 +2682,7 @@ const char* UiElementIcon(galah::iplug::UiElementType type)
     case galah::iplug::UiElementType::Footswitch: return galah::iplug::kIconRiFootprintLine;
     case galah::iplug::UiElementType::Led: return galah::iplug::kIconRiLightbulbLine;
     case galah::iplug::UiElementType::Image: return galah::iplug::kIconRiImageLine;
+    case galah::iplug::UiElementType::FileSelector: return galah::iplug::kIconRiFolderOpenLine;
   }
 
   return galah::iplug::kIconRiListSettingsLine;
@@ -2753,6 +2760,12 @@ void GalahStudio::OpenAddElementModal()
   content.parameters.push_back("");
   for (const galah::ExposedParameter& parameter : mProject.Graph().ExposedParameters())
     content.parameters.push_back(parameter.id);
+  for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+  {
+    if (std::find(content.parameters.begin(), content.parameters.end(), file.id) ==
+        content.parameters.end())
+      content.parameters.push_back(file.id);
+  }
   content.images = AvailableImages();
   content.canvasWidth = canvasWidth;
   content.canvasHeight = canvasHeight;
@@ -2797,6 +2810,12 @@ void GalahStudio::OpenEditElementModal()
   content.parameters.push_back("");
   for (const galah::ExposedParameter& parameter : mProject.Graph().ExposedParameters())
     content.parameters.push_back(parameter.id);
+  for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+  {
+    if (std::find(content.parameters.begin(), content.parameters.end(), file.id) ==
+        content.parameters.end())
+      content.parameters.push_back(file.id);
+  }
   content.images = AvailableImages();
   content.canvasWidth = std::max(0.f, static_cast<float>(mProject.Ui().width));
   content.canvasHeight = std::max(0.f, static_cast<float>(mProject.Ui().height));
@@ -3278,6 +3297,97 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
     mStatus = "action: " + action;
     RefreshStatus();
   };
+  binding.fileBound = [this](const std::string& id)
+  {
+    for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+    {
+      if (file.id == id)
+        return true;
+    }
+
+    return false;
+  };
+  binding.fileActive = [this](const std::string& id)
+  {
+    for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+    {
+      if (file.id == id)
+        return file.targetNode >= 0;
+    }
+
+    return false;
+  };
+  binding.filePath = [this](const std::string& id)
+  {
+    for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+    {
+      if (file.id == id)
+        return file.path;
+    }
+
+    return std::string();
+  };
+  binding.chooseFile = [this, pGraphics](const std::string& id)
+  {
+    std::string extension;
+
+    for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+    {
+      if (file.id == id)
+      {
+        extension = file.extension;
+        break;
+      }
+    }
+
+    WDL_String fileName;
+    WDL_String dialogPath;
+    pGraphics->PromptForFile(
+      fileName, dialogPath, EFileAction::Open, extension.c_str(),
+      [this, id](const WDL_String& chosenName, const WDL_String& chosenPath)
+      {
+        if (chosenName.GetLength() == 0)
+          return;
+
+        const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
+        const std::vector<galah::ExposedFile> files = mProject.Graph().ExposedFiles();
+
+        for (const galah::ExposedFile& entry : files)
+        {
+          if (entry.id != id || entry.targetNode < 0 || entry.targetSlot.empty())
+            continue;
+
+          const std::uint64_t nodeId = mProject.Graph().NodeIdAt(entry.targetNode);
+
+          if (nodeId == 0)
+            continue;
+
+          PushUndo("file:" + id);
+
+          if (mProject.Graph().SetState(nodeId, entry.targetSlot,
+                                        galah::iplug::Utf8FromPath(file)))
+          {
+            mDirty = true;
+            mGraphDirty.store(true, std::memory_order_release);
+            mStatus = "file: " + galah::iplug::Utf8FromPath(file.filename());
+            RefreshStatus();
+            const std::string newPath = galah::iplug::Utf8FromPath(file);
+
+            for (const galah::iplug::AttachedUiElement& attached : mPreviewAttached)
+            {
+              if (attached.control != nullptr && attached.element != nullptr &&
+                  attached.element->type == galah::iplug::UiElementType::FileSelector &&
+                  attached.element->parameter == id)
+              {
+                static_cast<galah::iplug::FileSelectorControl*>(attached.control)
+                  ->SetPath(newPath);
+              }
+            }
+          }
+          break;
+        }
+      });
+  };
   binding.labels = [elementLabels](const galah::iplug::UiElement& element)
   { return elementLabels(element.parameter); };
   binding.clipBounds = frame;
@@ -3597,7 +3707,43 @@ void GalahStudio::UpdatePreviewUiState()
   };
   binding.parameterActive = [this](const std::string& id)
   { return PreviewParameterActive(id); };
+  binding.fileBound = [this](const std::string& id)
+  {
+    for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+    {
+      if (file.id == id)
+        return true;
+    }
+
+    return false;
+  };
+  binding.fileActive = [this](const std::string& id)
+  {
+    for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+    {
+      if (file.id == id)
+        return file.targetNode >= 0;
+    }
+
+    return false;
+  };
   galah::iplug::UpdateUiElementDisabled(mPreviewAttached, binding);
+
+  for (const galah::iplug::AttachedUiElement& entry : mPreviewAttached)
+  {
+    if (entry.control == nullptr || entry.element == nullptr ||
+        entry.element->type != galah::iplug::UiElementType::FileSelector)
+      continue;
+
+    for (const galah::ExposedFile& file : mProject.Graph().ExposedFiles())
+    {
+      if (file.id == entry.element->parameter)
+      {
+        static_cast<galah::iplug::FileSelectorControl*>(entry.control)->SetPath(file.path);
+        break;
+      }
+    }
+  }
 }
 
 void GalahStudio::UpdatePreviewMeters()

@@ -8,6 +8,7 @@
 #include "galahiplug/Buttons.h"
 #include "galahiplug/ChoiceControls.h"
 #include "galahiplug/DialKnobControl.h"
+#include "galahiplug/FileSelectorControl.h"
 #include "galahiplug/GainMeterControl.h"
 #include "galahiplug/PedalControls.h"
 #include "galahiplug/SliderControl.h"
@@ -204,6 +205,15 @@ private:
 
 bool UiElementActive(const UiElement& element, const UiBinding& binding)
 {
+  if (element.type == UiElementType::FileSelector)
+  {
+    if (element.parameter.empty())
+      return false;
+
+    const bool exists = !binding.fileBound || binding.fileBound(element.parameter);
+    return exists && (!binding.fileActive || binding.fileActive(element.parameter));
+  }
+
   if (!binding.parameterActive)
     return true;
 
@@ -440,6 +450,37 @@ std::vector<AttachedUiElement> AttachUiElements(
         else
           addPlaceholder(element.asset.empty() ? std::string("No asset")
                                                : "Missing asset: " + element.asset);
+        break;
+      }
+      case UiElementType::FileSelector:
+      {
+        const bool exists = !element.parameter.empty() &&
+                            (!binding.fileBound || binding.fileBound(element.parameter));
+
+        if (exists)
+        {
+          const std::string path =
+            binding.filePath ? binding.filePath(element.parameter) : std::string();
+          const std::string id = element.parameter;
+          std::function<void(const std::string&)> choose = binding.chooseFile;
+          const IText textStyle = IText(size(theme.textSmall), EAlign::Center, theme.text)
+                                    .WithFont(theme.fontBody);
+          const std::string browseLabel =
+            element.text.empty() ? "Browse..." : element.text;
+          attach(element,
+                 new FileSelectorControl(
+                   bounds, theme, textStyle, browseLabel,
+                   [id, choose]()
+                   {
+                     if (choose)
+                       choose(id);
+                   },
+                   path));
+        }
+        else
+        {
+          addPlaceholder(missingParameter(element.parameter));
+        }
         break;
       }
       default:

@@ -25,7 +25,7 @@ constexpr TypeName kTypeNames[] = {
   {UiElementType::Meter, "meter"},         {UiElementType::Label, "label"},
   {UiElementType::Panel, "panel"},         {UiElementType::Tab, "tab"},
   {UiElementType::Footswitch, "footswitch"}, {UiElementType::Led, "led"},
-  {UiElementType::Image, "image"},
+  {UiElementType::Image, "image"},          {UiElementType::FileSelector, "file_selector"},
 };
 
 bool Fail(std::string& error, std::string message)
@@ -340,6 +340,7 @@ UiElementSize DefaultUiElementSize(UiElementType type)
     case UiElementType::Footswitch: return {100.f, 100.f};
     case UiElementType::Led: return {40.f, 40.f};
     case UiElementType::Image: return {160.f, 100.f};
+    case UiElementType::FileSelector: return {300.f, 36.f};
   }
 
   return {};
@@ -487,6 +488,7 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
 
 bool ValidateUi(const UiSpec& spec,
                 const std::vector<galah::ExposedParameter>& exposedParameters,
+                const std::vector<galah::ExposedFile>& exposedFiles,
                 std::vector<std::string>& errors)
 {
   const std::size_t before = errors.size();
@@ -497,9 +499,13 @@ bool ValidateUi(const UiSpec& spec,
 
   std::set<std::string> ids;
   std::set<std::string> bindable;
+  std::set<std::string> bindableFiles;
 
   for (const galah::ExposedParameter& parameter : exposedParameters)
     bindable.insert(parameter.id);
+
+  for (const galah::ExposedFile& file : exposedFiles)
+    bindableFiles.insert(file.id);
 
   int index = 0;
 
@@ -515,7 +521,14 @@ bool ValidateUi(const UiSpec& spec,
     if (element.width <= 0.f || element.height <= 0.f)
       add(context + ": empty size");
 
-    if (!element.parameter.empty() && bindable.find(element.parameter) == bindable.end())
+    if (element.type == UiElementType::FileSelector)
+    {
+      if (element.parameter.empty())
+        add(context + ": no exposed file bound");
+      else if (bindableFiles.find(element.parameter) == bindableFiles.end())
+        add(context + ": file \"" + element.parameter + "\" is not an exposed file");
+    }
+    else if (!element.parameter.empty() && bindable.find(element.parameter) == bindable.end())
       add(context + ": parameter \"" + element.parameter +
           "\" is not an exposed parameter or macro");
     else if (element.parameter.empty() && element.type == UiElementType::Button &&

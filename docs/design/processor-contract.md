@@ -65,9 +65,12 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `DownmixProcessor` | `downmix` | stereo in, mono out | none | averages the channels |
 | `UpmixProcessor` | `upmix` | mono in, stereo out | none | duplicates into both channels |
 | `NamModelProcessor` | `nam_model` | mono 1 in, 1 out | `lite` (stepped: Off/On; `RequiresPrepare`) | opaque node state for the model file; latency from the model |
+| `NamLoaderProcessor` | `nam_loader` | 1 in, 1 out (layout derived; mono or stereo with one model instance per channel) | `lite` (stepped: Off/On; `RequiresPrepare`) | same DSP as `nam_model`; file slot `"file"` driven by `exposed_file` (state `file`, optional `default`); reloads on rebuild |
 | `IrProcessor` | `ir` | mono 1 in, 1 out | none | opaque node state for the IR file; convolution latency |
+| `IrLoaderProcessor` | `ir_loader` | 1 in, 1 out (layout derived; stereo runs the mono IR per channel) | none | same DSP as `ir`; file slot `"file"` driven by `exposed_file` (state `file`, optional `default`); reloads on rebuild |
 | `StereoIrProcessor` | `ir_stereo` | mono in, 2 mono out (L, R) | none | stereo IRs only; registered in the lab and standard registries alongside `ir`/`nam_model` when NAM is available |
 | `ValueNode` | `value` | no audio ports | `value` - a number | internal plain value source; product exposure uses explicit `exposed_value`/`exposed_output` nodes |
+| `ExposedFileNode` | `exposed_file` | no audio ports | none | marker carrying inline `FileExposureConfig`; a `FileWire` connects it to a loader's `"file"` slot; UI-only, not a host parameter |
 | `ScaleOffsetNode` | `scale_offset` | no audio ports | `input`, `scale`, `offset`, `out` (`Output`) | out = offset + scale * input |
 | `MathNode` | `math` | no audio ports | `operation` (Add/Subtract/Multiply/Divide), `a`, `b`, `out` (`Output`) | arithmetic control node |
 | `ClampNode` | `clamp` | no audio ports | `input`, `min`, `max`, `out` (`Output`) | limits a value between two bounds |
@@ -93,8 +96,12 @@ descriptor or separate exposed-parameter list remains; host parameter order
 follows graph node order.
 
 **Channel layout is derived, not a node parameter.** Each `GraphDesc` external
-input carries a `ChannelLayout` in its `GraphEndpoint` (the lab's "in" node
-toggles Mono/Stereo). `Compile` propagates layouts along wires: layout-flexible
+input carries a transient `ChannelLayout` in its `GraphEndpoint` that the
+caller supplies before `Compile`: `ProductRuntime::Prepare/Rebuild` takes the
+host's input layout (the DAW's connected channels, or the standalone product's
+input mode), and GalahLab's footer toggle supplies a test-only layout. It is
+never persisted in graph state, presets or lab documents. `Compile` propagates
+layouts along wires: layout-flexible
 processors (`IsLayoutFlexible()`, nearly all processors) adopt the widest layout
 reaching their inputs, and a mono wire feeding a stereo flexible node is
 duplicated at input setup. Fixed-layout processors (`downmix`, `upmix`,
@@ -194,12 +201,23 @@ Implemented in `galah/GraphState.h`:
   endpoints. `RuntimeGraph::CaptureState()` snapshots the live parameter
   values into it.
 - `SaveGraphState`/`LoadGraphState` encode it as a versioned little-endian
-  binary chunk. Version 5 adds external input layouts and plain control wires;
-  version 3 adds the per-node enabled flag; version 2 stores each node's stable
-  id, named parameter values and opaque state and loads as all-enabled. A newer
-  version is rejected and an older one is migrated, never reinterpreted. Version
-  1 (positional values, no ids) is rejected: the project is pre-release and has
+  binary chunk. Version 9 stops persisting external input layouts (the host
+  supplies them at compile time; v7/v8 chunks drop their stored layouts);
+  version 8 adds `NodeDesc::fileExposure` and `fileWires` (v7 upgrades with
+  empty file fields); version 5 adds plain control wires; version 3 adds the
+  per-node enabled flag; version 2 stores each node's stable id, named
+  parameter values and opaque state and loads as all-enabled. A newer version
+  is rejected and an older one is migrated, never reinterpreted. Version 1
+  (positional values, no ids) is rejected: the project is pre-release and has
   no v1 documents.
+- File selection: `exposed_file` nodes carry `FileExposureConfig` inline;
+  `GraphDesc::fileWires` targets a loader node's `"file"` slot (validated
+  against `Processor::HasFileSlot`). The selected absolute path stays in the
+  target node's opaque state (`state["file"]`, optional `state["default"]`),
+  so host state and presets carry it with the graph. Changing a file does not
+  use the numeric parameter store: `ProductRuntime::SetExposedFile()` updates
+  the node state and requests a main-thread rebuild; the UI binds a
+  `file_selector` element to the exposed file id.
 - A disabled node stays in the document with its parameters and wiring, but
   `Compile` runs it as a port-matched silence: the real processor is never
   executed, so a switched-off branch costs nothing on the audio thread. Its

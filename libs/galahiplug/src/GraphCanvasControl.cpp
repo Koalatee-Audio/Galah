@@ -49,6 +49,9 @@ constexpr float kBoundaryHeight = 46.f;
 constexpr int kExposureRowCount = 10;
 const char* const kExposureRowLabels[kExposureRowCount] = {
   "id", "name", "group", "min", "max", "skew", "unit", "scale", "kind", "labels"};
+constexpr int kFileExposureRowCount = 4;
+const char* const kFileExposureRowLabels[kFileExposureRowCount] = {
+  "id", "name", "group", "ext"};
 
 IRECT DeleteBoundsAt(std::pair<float, float> center)
 {
@@ -233,12 +236,6 @@ void GraphCanvasControl::RefreshFields()
   SetDirty(false);
 }
 
-IRECT GraphCanvasControl::InputLayoutBounds() const
-{
-  const IRECT bounds = NodeBounds(GraphDocument::kGraphInputId);
-  return IRECT(bounds.L, bounds.B + 4.f, bounds.R, bounds.B + 26.f);
-}
-
 float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& ports,
                                      int parameterCount) const
 {
@@ -247,7 +244,9 @@ float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& 
   const float exposureRows =
     galah::IsExposedNodeType(info.typeId)
       ? kRowHeight * static_cast<float>(kExposureRowCount)
-      : 0.f;
+      : (galah::IsFileExposedNodeType(info.typeId)
+           ? kRowHeight * static_cast<float>(kFileExposureRowCount)
+           : 0.f);
   return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(parameterCount)) +
          exposureRows + fileRow + kFooterHeight + 6.f;
 }
@@ -296,8 +295,13 @@ IRECT GraphCanvasControl::ExposureRowBounds(std::uint64_t id, int row) const
 {
   const NodeDesc* node = FindNode(id);
 
-  if (node == nullptr || !galah::IsExposedNodeType(node->typeId) || row < 0 ||
-      row >= kExposureRowCount)
+  if (node == nullptr || row < 0)
+    return IRECT();
+
+  const bool numeric = galah::IsExposedNodeType(node->typeId);
+  const bool file = galah::IsFileExposedNodeType(node->typeId);
+
+  if ((!numeric && !file) || row >= (numeric ? kExposureRowCount : kFileExposureRowCount))
     return IRECT();
 
   const int parameterRows = static_cast<int>(mCatalog.Parameters(*node).size());
@@ -317,6 +321,20 @@ IRECT GraphCanvasControl::ExposureValueBounds(std::uint64_t id, int row) const
 
 std::string GraphCanvasControl::ExposureFieldText(const galah::NodeDesc& node, int row) const
 {
+  if (galah::IsFileExposedNodeType(node.typeId))
+  {
+    const galah::FileExposureConfig& file = node.fileExposure;
+
+    switch (row)
+    {
+      case 0: return file.id;
+      case 1: return file.name;
+      case 2: return file.group;
+      case 3: return file.extension;
+      default: return {};
+    }
+  }
+
   const galah::ExposureConfig& config = node.exposure;
 
   switch (row)
@@ -382,6 +400,33 @@ void GraphCanvasControl::ApplyExposureText(const std::string& text)
 
   if (node == nullptr)
     return;
+
+  if (galah::IsFileExposedNodeType(node->typeId))
+  {
+    galah::FileExposureConfig fileConfig = node->fileExposure;
+    const int fileField = mActiveExposureField;
+
+    if (fileField == 0)
+      fileConfig.id = text;
+    else if (fileField == 1)
+      fileConfig.name = text;
+    else if (fileField == 2)
+      fileConfig.group = text;
+    else if (fileField == 3)
+      fileConfig.extension = text;
+
+    if (OnBeforeEdit)
+      OnBeforeEdit("fileExposure:" + std::to_string(mActiveExposureNode) + ":" +
+                   std::to_string(fileField));
+
+    mDocument.SetNodeFileExposure(mActiveExposureNode, fileConfig);
+    mFieldsRevision = -1;
+
+    if (OnExposureChanged)
+      OnExposureChanged(mActiveExposureNode);
+
+    return;
+  }
 
   galah::ExposureConfig config = node->exposure;
   const int field = mActiveExposureField;
@@ -490,7 +535,7 @@ void GraphCanvasControl::ApplyExposureKind(int kind)
 
   const NodeDesc* node = FindNode(mActiveExposureNode);
 
-  if (node == nullptr)
+  if (node == nullptr || !galah::IsExposedNodeType(node->typeId))
     return;
 
   galah::ExposureConfig config = node->exposure;
@@ -751,6 +796,21 @@ IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
   return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
 
+std::pair<float, float> GraphCanvasControl::FileSocketCenter(std::uint64_t id,
+                                                             bool output) const
+{
+  const IRECT bounds = NodeBounds(id);
+
+  if (output)
+  {
+    // Exposed-file source socket on the right edge of the first body row.
+    return {bounds.R + kSocketOffset, bounds.T + kHeaderHeight + 0.5f * kRowHeight};
+  }
+
+  // Loader destination socket on the left edge of its file row.
+  return {bounds.L - kSocketOffset, FileIconBounds(id).MH()};
+}
+
 std::pair<float, float> GraphCanvasControl::PortCenter(std::uint64_t id, int port,
                                                        bool output) const
 {
@@ -800,6 +860,17 @@ GraphCanvasControl::WireEnd GraphCanvasControl::ControlEnd(
   std::uint64_t nodeId, const std::string& parameterId, bool output) const
 {
   const auto point = ParameterSocketCenter(nodeId, parameterId, output);
+  WireEnd end;
+  end.x = point.first;
+  end.y = point.second;
+  end.dx = output ? 1.f : -1.f;
+  return end;
+}
+
+GraphCanvasControl::WireEnd GraphCanvasControl::FileEnd(std::uint64_t nodeId,
+                                                         bool output) const
+{
+  const auto point = FileSocketCenter(nodeId, output);
   WireEnd end;
   end.x = point.first;
   end.y = point.second;
@@ -1402,6 +1473,18 @@ IRECT GraphCanvasControl::ControlWireDeleteBounds(const ControlWire& wire) const
   return DeleteBoundsAt(WireMidpoint(path));
 }
 
+IRECT GraphCanvasControl::FileWireDeleteBounds(const FileWire& wire) const
+{
+  const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
+  const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
+
+  if (from == 0 || to == 0)
+    return IRECT();
+
+  const WirePath path = RouteWire(FileEnd(from, true), FileEnd(to, false));
+  return DeleteBoundsAt(WireMidpoint(path));
+}
+
 IRECT GraphCanvasControl::BoundaryDeleteBounds(bool output) const
 {
   const GraphDesc& graph = mDocument.Description();
@@ -1479,8 +1562,7 @@ GraphDocument::Position GraphCanvasControl::SpawnPosition(const NodeTypeInfo& in
     // every node. The candidate and the existing node both own margins.
     const IRECT padded = candidate.GetPadded(2.f * kNodeOuterMargin);
 
-    if (padded.Intersects(InputLayoutBounds()) ||
-        padded.Intersects(NodeBounds(GraphDocument::kGraphInputId)) ||
+    if (padded.Intersects(NodeBounds(GraphDocument::kGraphInputId)) ||
         padded.Intersects(NodeBounds(GraphDocument::kGraphOutputId)))
       return true;
 
@@ -1687,6 +1769,19 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
     }
   }
 
+  for (int index = static_cast<int>(graph.fileWires.size()) - 1; index >= 0; --index)
+  {
+    const IRECT button =
+      FileWireDeleteBounds(graph.fileWires[static_cast<std::size_t>(index)]);
+
+    if (button.W() > 0.f && button.Contains(x, y))
+    {
+      Hit hit;
+      hit.fileWire = index;
+      return hit;
+    }
+  }
+
   const IRECT inputButton = BoundaryDeleteBounds(false);
 
   if (inputButton.W() > 0.f && inputButton.Contains(x, y))
@@ -1744,6 +1839,34 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
         return {node.id, port, -1, true, false};
     }
 
+    if (galah::IsFileExposedNodeType(node.typeId))
+    {
+      const auto socket = FileSocketCenter(node.id, true);
+
+      if (Distance(x, y, socket.first, socket.second) <= kControlSocketHit)
+      {
+        Hit hit;
+        hit.node = node.id;
+        hit.fileNode = node.id;
+        hit.fileOutput = true;
+        return hit;
+      }
+    }
+
+    if (info->fileSlot)
+    {
+      const auto socket = FileSocketCenter(node.id, false);
+
+      if (Distance(x, y, socket.first, socket.second) <= kControlSocketHit)
+      {
+        Hit hit;
+        hit.node = node.id;
+        hit.fileNode = node.id;
+        hit.fileOutput = false;
+        return hit;
+      }
+    }
+
     const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(node);
 
     // Control sockets sit just inside each parameter row's left and right
@@ -1784,9 +1907,13 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
         return {node.id, -1, row, false, false};
     }
 
-    if (galah::IsExposedNodeType(node.typeId))
+    if (galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId))
     {
-      for (int row = 0; row < kExposureRowCount; ++row)
+      const int exposureRows = galah::IsFileExposedNodeType(node.typeId)
+                                 ? kFileExposureRowCount
+                                 : kExposureRowCount;
+
+      for (int row = 0; row < exposureRows; ++row)
       {
         if (ExposureValueBounds(node.id, row).Contains(x, y))
         {
@@ -1817,14 +1944,6 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
 
     if (!info->fileStateKey.empty() && FileIconBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, false, true};
-  }
-
-  // The input boundary's layout toggle sits just below the "in" node.
-  if (InputLayoutBounds().Contains(x, y))
-  {
-    Hit hit;
-    hit.inputLayout = true;
-    return hit;
   }
 
   // Node bodies: boundary nodes are drawn on top, so they win here too.
@@ -1901,6 +2020,21 @@ void GraphCanvasControl::Draw(IGraphics& g)
              hovered ? 2.2f : 1.5f);
   }
 
+  // File wires: exposed file source to loader file slot.
+  for (int index = 0; index < static_cast<int>(graph.fileWires.size()); ++index)
+  {
+    const FileWire& wire = graph.fileWires[static_cast<std::size_t>(index)];
+    const std::uint64_t fromId = mDocument.NodeIdAt(wire.fromNode);
+    const std::uint64_t toId = mDocument.NodeIdAt(wire.toNode);
+
+    if (fromId == 0 || toId == 0)
+      continue;
+
+    const bool hovered = mHoverFileWire == index;
+    DrawWire(g, FileEnd(fromId, true), FileEnd(toId, false), mTheme.accent,
+             hovered ? 2.2f : 1.5f);
+  }
+
   // The graph boundary as wires from the in/out nodes.
   if (!graph.inputs.empty())
   {
@@ -1933,7 +2067,8 @@ void GraphCanvasControl::Draw(IGraphics& g)
     const NodeTypeInfo* info = mCatalog.Find(node.typeId);
     const IRECT bounds = NodeBounds(node.id).GetTranslated(offsetX, offsetY);
     const bool selected = mDocument.Selected() == node.id;
-    const bool exposedValue = galah::IsExposedNodeType(node.typeId);
+    const bool exposedValue =
+      galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId);
 
     g.FillRoundRect(mTheme.panel, bounds, 5.f);
 
@@ -1949,8 +2084,12 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     if (exposedValue)
     {
-      if (!node.exposure.name.empty())
-        title = UpperCase(node.exposure.name);
+      const std::string& exposedName = galah::IsFileExposedNodeType(node.typeId)
+                                         ? node.fileExposure.name
+                                         : node.exposure.name;
+
+      if (!exposedName.empty())
+        title = UpperCase(exposedName);
 
       g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(kRemixIconFont),
                  kIconRiPushpinFill, headerBounds.GetFromLeft(24.f));
@@ -2018,20 +2157,24 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     // Inline exposure configuration on explicit exposed nodes: field label on
     // the left, editable value box on the right.
-    if (galah::IsExposedNodeType(node.typeId))
+    if (galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId))
     {
+      const bool fileExposure = galah::IsFileExposedNodeType(node.typeId);
+      const int exposureRows = fileExposure ? kFileExposureRowCount : kExposureRowCount;
+      const char* const* labels =
+        fileExposure ? kFileExposureRowLabels : kExposureRowLabels;
       const IText labelText =
         IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
       const IText valueText =
         IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
 
-      for (int row = 0; row < kExposureRowCount; ++row)
+      for (int row = 0; row < exposureRows; ++row)
       {
         const IRECT rowBounds =
           ExposureRowBounds(node.id, row).GetTranslated(offsetX, offsetY);
         const IRECT valueBounds =
           ExposureValueBounds(node.id, row).GetTranslated(offsetX, offsetY);
-        g.DrawText(labelText, kExposureRowLabels[row],
+        g.DrawText(labelText, labels[row],
                    rowBounds.GetReducedFromRight(valueBounds.W() + 6.f));
         g.FillRoundRect(mTheme.background, valueBounds, 3.f);
         const std::string value = ExposureFieldText(node, row);
@@ -2039,6 +2182,29 @@ void GraphCanvasControl::Draw(IGraphics& g)
                    FitText(g, value.c_str(), valueText, valueBounds.W() - 6.f).Get(),
                    valueBounds);
       }
+    }
+
+    // File sockets: exposed_file sources on the right, loader slots on the left.
+    if (galah::IsFileExposedNodeType(node.typeId) || info->fileSlot)
+    {
+      const bool isExposed = galah::IsFileExposedNodeType(node.typeId);
+      const auto socket = FileSocketCenter(node.id, isExposed);
+      bool connected = false;
+
+      for (const FileWire& wire : graph.fileWires)
+      {
+        if (isExposed && wire.fromNode == mDocument.IndexOf(node.id))
+          connected = true;
+        else if (!isExposed && wire.toNode == mDocument.IndexOf(node.id))
+          connected = true;
+      }
+
+      const float sx = socket.first + offsetX;
+      const float sy = socket.second + offsetY;
+      const float edgeX = isExposed ? bounds.R : bounds.L;
+      g.DrawLine(mTheme.dimText, edgeX, sy, sx, sy, nullptr, 2.f);
+      g.FillCircle(connected ? mTheme.accent : mTheme.panel, sx, sy, kControlSocketRadius);
+      g.DrawCircle(mTheme.dimText, sx, sy, kControlSocketRadius, nullptr, 1.f);
     }
 
     // A disabled node (manually, or behind an unselected structural switch)
@@ -2141,16 +2307,6 @@ void GraphCanvasControl::Draw(IGraphics& g)
   drawBoundary(GraphDocument::kGraphInputId, "in");
   drawBoundary(GraphDocument::kGraphOutputId, "out");
 
-  // Mono/Stereo toggle just below the input boundary node.
-  {
-    const bool stereo = mDocument.GraphInputLayout() == ::galah::ChannelLayout::Stereo;
-    const IRECT toggle = InputLayoutBounds().GetTranslated(offsetX, offsetY);
-    g.FillRoundRect(stereo ? mTheme.accent : mTheme.header, toggle, 3.f);
-    g.DrawRoundRect(mTheme.panelBorder, toggle, 3.f, nullptr, 1.f);
-    g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
-                stereo ? "STEREO" : "MONO", toggle);
-  }
-
   const IRECT inputBounds = NodeBounds(GraphDocument::kGraphInputId).GetTranslated(offsetX, offsetY);
   const auto inPort = PortCenter(GraphDocument::kGraphInputId, 0, true);
   g.DrawLine(mTheme.accent, inputBounds.R, inPort.second + offsetY, inPort.first + offsetX,
@@ -2169,6 +2325,12 @@ void GraphCanvasControl::Draw(IGraphics& g)
              WireEnd{mControlX, mControlY, 0.f, 0.f}, mTheme.accent, 2.f);
   }
 
+  if (mDrag == Drag::FileWire && mFileFromNode != 0)
+  {
+    DrawWire(g, FileEnd(mFileFromNode, true), WireEnd{mFileX, mFileY, 0.f, 0.f}, mTheme.accent,
+             2.f);
+  }
+
   // The delete affordance appears only on the hovered wire at its actual
   // routed midpoint, keeping dense graphs readable.
   if (mHoverControlWire >= 0 &&
@@ -2176,6 +2338,12 @@ void GraphCanvasControl::Draw(IGraphics& g)
   {
     const ControlWire& wire = graph.controlWires[static_cast<std::size_t>(mHoverControlWire)];
     DrawWireDelete(g, ControlWireDeleteBounds(wire).GetTranslated(offsetX, offsetY), true);
+  }
+
+  if (mHoverFileWire >= 0 && mHoverFileWire < static_cast<int>(graph.fileWires.size()))
+  {
+    const FileWire& wire = graph.fileWires[static_cast<std::size_t>(mHoverFileWire)];
+    DrawWireDelete(g, FileWireDeleteBounds(wire).GetTranslated(offsetX, offsetY), true);
   }
 
   if (mHoverWire >= 0 && mHoverWire < static_cast<int>(graph.wires.size()))
@@ -2243,19 +2411,15 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     return;
   }
 
-  if (hit.inputLayout)
+  if (hit.fileWire >= 0)
   {
     if (OnBeforeEdit)
       OnBeforeEdit("graph");
 
-    const ::galah::ChannelLayout next =
-      mDocument.GraphInputLayout() == ::galah::ChannelLayout::Stereo
-        ? ::galah::ChannelLayout::Mono
-        : ::galah::ChannelLayout::Stereo;
-
-    if (mDocument.SetGraphInputLayout(next) && OnStructureChanged)
+    if (mDocument.RemoveFileWire(hit.fileWire) && OnStructureChanged)
       OnStructureChanged();
 
+    ClampPan();
     SetDirty(false);
     return;
   }
@@ -2267,6 +2431,16 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     mControlFromParameter = hit.controlParameter;
     mControlX = worldX;
     mControlY = worldY;
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.fileNode != 0 && hit.fileOutput)
+  {
+    mDrag = Drag::FileWire;
+    mFileFromNode = hit.fileNode;
+    mFileX = worldX;
+    mFileY = worldY;
     SetDirty(false);
     return;
   }
@@ -2521,6 +2695,12 @@ void GraphCanvasControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*
     mControlY = worldY;
     SetDirty(false);
   }
+  else if (mDrag == Drag::FileWire)
+  {
+    mFileX = worldX;
+    mFileY = worldY;
+    SetDirty(false);
+  }
   else if (mDrag == Drag::Pan)
   {
     // Absolute, not the event deltas: a wheel message leaves iPlug's last
@@ -2590,6 +2770,30 @@ void GraphCanvasControl::OnMouseUp(float x, float y, const IMouseMod& /*mod*/)
     mControlFromNode = 0;
     mControlFromParameter.clear();
   }
+  else if (mDrag == Drag::FileWire)
+  {
+    const Hit hit = HitTest(worldX, worldY);
+    bool changed = false;
+
+    if (hit.fileNode != 0 && !hit.fileOutput)
+    {
+      const NodeDesc* target = FindNode(hit.fileNode);
+      const NodeTypeInfo* info = target != nullptr ? mCatalog.Find(target->typeId) : nullptr;
+
+      if (info != nullptr && info->fileSlot)
+      {
+        if (OnBeforeEdit)
+          OnBeforeEdit("graph");
+
+        changed = mDocument.ConnectFile(mFileFromNode, hit.fileNode, "file");
+      }
+    }
+
+    if (changed && OnStructureChanged)
+      OnStructureChanged();
+
+    mFileFromNode = 0;
+  }
 
   mDrag = Drag::None;
   mDragNode = 0;
@@ -2612,9 +2816,10 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
   int hoverWire = hit.wire;
   int hoverControlWire = hit.controlWire;
   int hoverBoundary = hit.boundary;
+  int hoverFileWire = hit.fileWire;
 
-  if (hoverWire < 0 && hoverControlWire < 0 && hoverBoundary == 0 && hit.node == 0 &&
-      !hit.inputLayout)
+  if (hoverWire < 0 && hoverControlWire < 0 && hoverBoundary == 0 && hoverFileWire < 0 &&
+      hit.node == 0)
   {
     float nearest = kHoverDistance;
 
@@ -2637,6 +2842,7 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
         hoverWire = index;
         hoverControlWire = -1;
         hoverBoundary = 0;
+        hoverFileWire = -1;
       }
     }
 
@@ -2662,6 +2868,29 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
         hoverWire = -1;
         hoverControlWire = index;
         hoverBoundary = 0;
+        hoverFileWire = -1;
+      }
+    }
+
+    for (int index = 0; index < static_cast<int>(graph.fileWires.size()); ++index)
+    {
+      const FileWire& wire = graph.fileWires[static_cast<std::size_t>(index)];
+      const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
+      const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
+
+      if (from == 0 || to == 0)
+        continue;
+
+      const WirePath path = RouteWire(FileEnd(from, true), FileEnd(to, false));
+      const float distance = WireDistance(path, worldX, worldY);
+
+      if (distance < nearest)
+      {
+        nearest = distance;
+        hoverWire = -1;
+        hoverControlWire = -1;
+        hoverBoundary = 0;
+        hoverFileWire = index;
       }
     }
 
@@ -2698,17 +2927,20 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
         hoverWire = -1;
         hoverControlWire = -1;
         hoverBoundary = boundary;
+        hoverFileWire = -1;
       }
     }
   }
 
   if (hoverTrash != mHoverTrash || hoverWire != mHoverWire ||
-      hoverBoundary != mHoverBoundary || hoverControlWire != mHoverControlWire)
+      hoverBoundary != mHoverBoundary || hoverControlWire != mHoverControlWire ||
+      hoverFileWire != mHoverFileWire)
   {
     mHoverTrash = hoverTrash;
     mHoverWire = hoverWire;
     mHoverBoundary = hoverBoundary;
     mHoverControlWire = hoverControlWire;
+    mHoverFileWire = hoverFileWire;
     SetDirty(false);
   }
 }
@@ -2717,12 +2949,14 @@ void GraphCanvasControl::OnMouseOut()
 {
   ::iplug::igraphics::IControl::OnMouseOut();
 
-  if (mHoverTrash != 0 || mHoverWire >= 0 || mHoverBoundary != 0 || mHoverControlWire >= 0)
+  if (mHoverTrash != 0 || mHoverWire >= 0 || mHoverBoundary != 0 || mHoverControlWire >= 0 ||
+      mHoverFileWire >= 0)
   {
     mHoverTrash = 0;
     mHoverWire = -1;
     mHoverBoundary = 0;
     mHoverControlWire = -1;
+    mHoverFileWire = -1;
     SetDirty(false);
   }
 }

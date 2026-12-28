@@ -75,6 +75,8 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<ExposedValueNode>(); });
   registry.Register("exposed_output", [](const NodeDesc&)
                     { return std::make_unique<ExposedOutputNode>(); });
+  registry.Register("exposed_file", [](const NodeDesc&)
+                    { return std::make_unique<ExposedFileNode>(); });
   registry.Register("scale_offset", [](const NodeDesc&)
                     { return std::make_unique<ScaleOffsetNode>(); });
   registry.Register("math", [](const NodeDesc&)
@@ -122,6 +124,40 @@ ProcessorRegistry MakeLabRegistry()
   {
     auto processor = std::make_unique<StereoIrProcessor>();
     const auto it = node.state.find("ir");
+
+    if (it != node.state.end())
+    {
+      std::string error;
+      processor->LoadIR(it->second, error);
+    }
+
+    return processor;
+  });
+
+  registry.Register("nam_loader", [](const NodeDesc& node)
+  {
+    auto processor = std::make_unique<NamLoaderProcessor>();
+    auto it = node.state.find("file");
+
+    if (it == node.state.end())
+      it = node.state.find("default");
+
+    if (it != node.state.end())
+    {
+      std::string error;
+      processor->LoadModel(it->second, error);
+    }
+
+    return processor;
+  });
+
+  registry.Register("ir_loader", [](const NodeDesc& node)
+  {
+    auto processor = std::make_unique<IrLoaderProcessor>();
+    auto it = node.state.find("file");
+
+    if (it == node.state.end())
+      it = node.state.find("default");
 
     if (it != node.state.end())
     {
@@ -183,6 +219,9 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"exposed_output", "", "", "Logic",
      "A display-only output exposed to the product UI. Drive it from a control wire such as a "
      "meter level; it is never a host parameter."},
+    {"exposed_file", "", "", "Logic",
+     "A file selection exposed to the product UI. Wire it to a loader node's file socket so "
+     "the product UI can browse for a new file."},
     {"scale_offset", "", "", "Logic",
      "Maps a value linearly: offset + scale * input."},
     {"math", "", "", "Logic",
@@ -205,6 +244,12 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "Adds room-like reflections: Spring, Hall, Plate, Room or Chamber character."},
     {"nam_model", "model", "nam", "Models",
      "A neural amp model: emulates an amp or pedal from a trained model."},
+    {"nam_loader", "file", "nam", "Models",
+     "A neural amp model with a file the product UI can change: wire an exposed file node "
+     "to its file socket.", true},
+    {"ir_loader", "file", "wav", "Models",
+     "An impulse response with a file the product UI can change: wire an exposed file node "
+     "to its file socket.", true},
     {"ir", "ir", "wav", "Models",
      "An impulse response, usually a speaker cabinet, convolved with the signal."},
     {"ir_stereo", "ir", "wav", "Models",

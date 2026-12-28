@@ -31,6 +31,16 @@ struct UiBinding
   std::function<bool(const std::string&)> parameterActive;
   /** Runs a button's named action; may be empty. */
   std::function<void(const std::string&)> action;
+  /** Whether an exposed file id exists. When set, a file selector bound to a
+   *  missing id shows a placeholder instead of a live control. */
+  std::function<bool(const std::string&)> fileBound;
+  /** Whether an exposed file is active in the running graph. Null means
+   *  everything is active. */
+  std::function<bool(const std::string&)> fileActive;
+  /** Current path for an exposed file id (shown as its filename). */
+  std::function<std::string(const std::string&)> filePath;
+  /** Runs the browse action for an exposed file id; may be empty. */
+  std::function<void(const std::string&)> chooseFile;
   /** Region element drawing is clipped to (the designed canvas). Unset keeps
    *  only the control's own bounds. An image may be placed partly outside the
    *  canvas, and its outside part must not draw over the surrounding UI. */

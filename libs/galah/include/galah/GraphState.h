@@ -8,10 +8,13 @@
 namespace galah
 {
 /** Version of the graph state chunk written by SaveGraphState(). */
-// Version 7 adds NodeDesc::subgraphPath for reusable subgraph/component nodes.
-// Version 6 added the typed inline exposure config; pre-split versions are
-// rejected with the split formats.
-inline constexpr int kGraphStateVersion = 7;
+// Version 9 stops persisting each external input's channel layout: the host (or
+// the GalahLab test toggle) supplies it at compile time. Version 8 added
+// NodeDesc::fileExposure and GraphDesc::fileWires for explicit exposed_file
+// nodes driving loader file slots; version 7 added NodeDesc::subgraphPath;
+// version 6 added inline exposure. Versions 7 and 8 are still readable, with
+// their stored input layouts discarded.
+inline constexpr int kGraphStateVersion = 9;
 
 /**
  * Serializes a graph description into the versioned binary graph chunk. Node

@@ -172,6 +172,80 @@ void RunGraphJsonChecks()
     CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
   }
 
+  // The explicit exposed_file config and file wires round-trip through JSON.
+  {
+    galah::GraphDesc graph;
+    graph.nodes.resize(2);
+    graph.nodes[0].id = 20;
+    graph.nodes[0].typeId = "exposed_file";
+    graph.nodes[0].fileExposure.id = "model";
+    graph.nodes[0].fileExposure.name = "Amp model";
+    graph.nodes[0].fileExposure.group = "Amp";
+    graph.nodes[0].fileExposure.extension = "nam";
+    graph.nodes[1].id = 21;
+    graph.nodes[1].typeId = "nam_loader";
+    graph.nodes[1].state["file"] = "C:/models/amp.nam";
+    graph.fileWires = {{0, 1, "file"}};
+
+    const std::string json = galah::SaveGraphJson(graph);
+    CHECK(json.find("\"fileExposure\"") != std::string::npos);
+    CHECK(json.find("\"fileWires\"") != std::string::npos);
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson(json, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 2u);
+
+    if (loaded.nodes.size() == 2 && loaded.fileWires.size() == 1)
+    {
+      CHECK_EQ(loaded.nodes[0].fileExposure.id, std::string("model"));
+      CHECK_EQ(loaded.nodes[0].fileExposure.name, std::string("Amp model"));
+      CHECK_EQ(loaded.nodes[0].fileExposure.extension, std::string("nam"));
+      CHECK_EQ(loaded.fileWires[0].fromNode, 0);
+      CHECK_EQ(loaded.fileWires[0].toNode, 1);
+      CHECK_EQ(loaded.fileWires[0].toSlot, std::string("file"));
+    }
+  }
+
+  // A version 7 JSON document (before file exposure) upgrades cleanly.
+  {
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson("{\"version\": 7, \"nodes\": []}", loaded, error));
+    CHECK(loaded.nodes.empty());
+    CHECK(loaded.fileWires.empty());
+  }
+
+  // External input layouts are host-supplied and never written to JSON; a v8
+  // document that stored one still loads with the layout discarded.
+  {
+    galah::GraphDesc graph;
+    graph.nodes.resize(1);
+    graph.nodes[0].id = 1;
+    graph.nodes[0].typeId = "gain";
+    graph.inputs = {{0, 0, galah::ChannelLayout::Stereo}};
+
+    const std::string json = galah::SaveGraphJson(graph);
+    CHECK(json.find("\"layout\"") == std::string::npos);
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson(json, loaded, error));
+    CHECK_EQ(loaded.inputs.size(), 1u);
+
+    if (loaded.inputs.size() == 1)
+      CHECK(loaded.inputs[0].layout == galah::ChannelLayout::Mono);
+
+    CHECK(galah::LoadGraphJson(
+      "{\"version\": 8, \"nodes\": [{\"id\": 1, \"type\": \"gain\"}], "
+      "\"inputs\": [{\"node\": 0, \"port\": 0, \"layout\": \"stereo\"}]}",
+      loaded, error));
+    CHECK_EQ(loaded.inputs.size(), 1u);
+
+    if (loaded.inputs.size() == 1)
+      CHECK(loaded.inputs[0].layout == galah::ChannelLayout::Mono);
+  }
+
   // A subgraph reference round-trips through JSON.
   {
     galah::GraphDesc graph;

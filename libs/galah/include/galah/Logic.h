@@ -104,6 +104,28 @@ protected:
   void Evaluate(const ProcessContext& /*context*/) override {}
 };
 
+/**
+ * An explicit exposed file: a zero-audio-port marker whose inline
+ * FileExposureConfig names a product-UI file selector. A file wire from this
+ * node chooses which loader node's file slot it drives. Deleting the node
+ * removes the exposure.
+ */
+class ExposedFileNode final : public Processor
+{
+public:
+  std::string_view TypeId() const override { return "exposed_file"; }
+  int NumInputPorts() const override { return 0; }
+  int NumOutputPorts() const override { return 0; }
+  ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  void Prepare(const ProcessSetup& /*setup*/) override {}
+  void Reset() override {}
+  void Process(const ProcessContext& /*context*/, AudioBlock* const* /*inputs*/,
+               AudioBlock* const* /*outputs*/) override
+  {
+  }
+};
+
 /** Linear map: out = offset + scale * input. */
 class ScaleOffsetNode final : public LogicNodeBase
 {

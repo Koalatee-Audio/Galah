@@ -189,7 +189,7 @@ void RunUiSpecChecks()
          {UiElementType::Knob, UiElementType::Slider, UiElementType::Button,
           UiElementType::Toggle, UiElementType::Meter, UiElementType::Label,
           UiElementType::Panel, UiElementType::Tab, UiElementType::Footswitch,
-          UiElementType::Led, UiElementType::Image})
+          UiElementType::Led, UiElementType::Image, UiElementType::FileSelector})
     {
       const auto size = galah::iplug::DefaultUiElementSize(type);
       CHECK(size.width > 0.f);
@@ -226,7 +226,7 @@ void RunUiSpecChecks()
     spec.elements.push_back(image);
 
     std::vector<std::string> errors;
-    CHECK(!galah::iplug::ValidateUi(spec, exposed, errors));
+    CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
     CHECK(errors.size() >= 3);
   }
 
@@ -277,7 +277,7 @@ void RunUiSpecChecks()
     exposed.push_back(parameter);
 
     std::vector<std::string> errors;
-    CHECK(galah::iplug::ValidateUi(spec, exposed, errors));
+    CHECK(galah::iplug::ValidateUi(spec, exposed, {}, errors));
     CHECK(errors.empty());
 
     UiElement unbound;
@@ -292,18 +292,69 @@ void RunUiSpecChecks()
     bareButton.width = 10.f;
     bareButton.height = 10.f;
     spec.elements.push_back(bareButton);
-    CHECK(!galah::iplug::ValidateUi(spec, exposed, errors));
+    CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
     CHECK(errors.size() >= 2);
   }
 
-  // GraphDocument control wires and the external input layout round-trip.
+  // FileSelector elements round-trip and validate against exposed files, not
+  // numeric exposed parameters.
+  {
+    UiSpec spec;
+    spec.width = 300;
+    spec.height = 200;
+    UiElement selector;
+    selector.id = "modelSelector";
+    selector.type = UiElementType::FileSelector;
+    selector.width = 200.f;
+    selector.height = 36.f;
+    selector.parameter = "model";
+    selector.text = "Choose...";
+    spec.elements.push_back(selector);
+
+    UiSpec loaded;
+    std::string error;
+    CHECK(LoadUiJson(SaveUiJson(spec), loaded, error));
+    CHECK_EQ(static_cast<int>(loaded.elements.size()), 1);
+
+    if (loaded.elements.size() == 1)
+    {
+      CHECK(loaded.elements[0].type == UiElementType::FileSelector);
+      CHECK_EQ(UiElementTypeName(loaded.elements[0].type), std::string("file_selector"));
+      CHECK_EQ(loaded.elements[0].parameter, std::string("model"));
+      CHECK_EQ(loaded.elements[0].text, std::string("Choose..."));
+    }
+
+    galah::ExposedFile file;
+    file.id = "model";
+    file.name = "Amp model";
+    std::vector<std::string> errors;
+    CHECK(galah::iplug::ValidateUi(spec, {}, {file}, errors));
+    CHECK(errors.empty());
+    CHECK(!galah::iplug::ValidateUi(spec, {}, {}, errors));
+    errors.clear();
+
+    selector.parameter = "";
+    spec.elements[0] = selector;
+    CHECK(!galah::iplug::ValidateUi(spec, {}, {file}, errors));
+    errors.clear();
+
+    // A numeric exposed parameter with the same id does not satisfy a file
+    // selector (that id belongs to the exposed file namespace only).
+    selector.parameter = "model";
+    spec.elements[0] = selector;
+    galah::ExposedParameter parameter;
+    parameter.id = "drive";
+    parameter.name = "Drive";
+    CHECK(!galah::iplug::ValidateUi(spec, {parameter}, {}, errors));
+  }
+
+  // GraphDocument control wires round-trip.
   {
     galah::iplug::GraphDocument document;
     const std::uint64_t macro = document.AddNode("value", {0.f, 0.f});
     const std::uint64_t target = document.AddNode("gain", {100.f, 0.f});
     document.SetGraphInput(target, 0);
     document.SetGraphOutput(target, 0);
-    CHECK(document.SetGraphInputLayout(galah::ChannelLayout::Stereo));
     CHECK(document.ConnectControl(macro, "value", target, "gain"));
     CHECK_EQ(document.Description().controlWires.size(), std::size_t{1});
     CHECK(document.Description().controlWires[0].fromNode == 0);
@@ -312,7 +363,6 @@ void RunUiSpecChecks()
     galah::iplug::GraphDocument loaded;
     std::string error;
     CHECK(loaded.LoadGraphDocumentJson(document.SaveGraphDocumentJson(), error));
-    CHECK(loaded.GraphInputLayout() == galah::ChannelLayout::Stereo);
     CHECK_EQ(loaded.Description().controlWires.size(), std::size_t{1});
     CHECK(loaded.RemoveControlWire(0));
     CHECK(loaded.Description().controlWires.empty());

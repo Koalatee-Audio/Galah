@@ -50,6 +50,10 @@ ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
   uiBinding.parameterBound = binding.parameterBound;
   uiBinding.parameterActive = binding.parameterActive;
   uiBinding.action = binding.action;
+  uiBinding.fileBound = binding.fileBound;
+  uiBinding.fileActive = binding.fileActive;
+  uiBinding.filePath = binding.filePath;
+  uiBinding.chooseFile = binding.chooseFile;
   uiBinding.labels = [&project](const iplug::UiElement& element)
   { return ElementLabels(project, element); };
   uiBinding.bitmap = binding.bitmap;

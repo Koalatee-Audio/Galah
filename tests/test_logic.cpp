@@ -392,7 +392,9 @@ void RunLogicChecks()
     CHECK(!unknownResult.Succeeded());
   }
 
-  // External input layouts and control wires round-trip through both codecs.
+  // Control wires round-trip through both codecs. External input layout is
+  // supplied at compile time (by the host or the GalahLab test toggle), so it
+  // is never persisted; older payloads drop any stored layout.
   {
     galah::GraphDesc graph;
     graph.nodes = {{.typeId = "value"}, {.typeId = "gain"}};
@@ -401,10 +403,12 @@ void RunLogicChecks()
     graph.controlWires = {{0, "value", 1, "gain"}};
 
     galah::GraphStateError error;
+    const std::string json = galah::SaveGraphJson(graph);
+    CHECK(json.find("\"layout\"") == std::string::npos);
     galah::GraphDesc fromJson;
-    CHECK(galah::LoadGraphJson(galah::SaveGraphJson(graph), fromJson, error));
+    CHECK(galah::LoadGraphJson(json, fromJson, error));
     CHECK(fromJson.inputs.size() == 1);
-    CHECK(fromJson.inputs[0].layout == galah::ChannelLayout::Stereo);
+    CHECK(fromJson.inputs[0].layout == galah::ChannelLayout::Mono);
     CHECK_EQ(fromJson.controlWires.size(), std::size_t{1});
     CHECK_EQ(fromJson.controlWires[0].fromParameter, std::string("value"));
     CHECK_EQ(fromJson.controlWires[0].toParameter, std::string("gain"));
@@ -412,9 +416,17 @@ void RunLogicChecks()
     galah::GraphDesc fromState;
     CHECK(galah::LoadGraphState(galah::SaveGraphState(graph), fromState, error));
     CHECK(fromState.inputs.size() == 1);
-    CHECK(fromState.inputs[0].layout == galah::ChannelLayout::Stereo);
+    CHECK(fromState.inputs[0].layout == galah::ChannelLayout::Mono);
     CHECK_EQ(fromState.controlWires.size(), std::size_t{1});
     CHECK_EQ(fromState.controlWires[0].toParameter, std::string("gain"));
+
+    // A v8 JSON payload with a stored stereo layout still loads, discarding it.
+    CHECK(galah::LoadGraphJson(
+      "{\"version\": 8, \"nodes\": [{\"id\": 1, \"type\": \"gain\"}], "
+      "\"inputs\": [{\"node\": 0, \"port\": 0, \"layout\": \"stereo\"}]}",
+      fromJson, error));
+    CHECK(fromJson.inputs.size() == 1);
+    CHECK(fromJson.inputs[0].layout == galah::ChannelLayout::Mono);
   }
 
   // Exposed value and output node types are explicit zero-port logic nodes.

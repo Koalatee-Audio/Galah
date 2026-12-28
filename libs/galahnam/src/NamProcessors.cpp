@@ -455,6 +455,158 @@ void NamModelProcessor::SetSlimmableSize(double size)
   mImpl->dsp.SetSlimmableSize(size);
 }
 
+// ---- NamLoaderProcessor ----
+
+namespace
+{
+template <typename Node>
+void ProcessLoaderChannels(Node& first, Node& second, ChannelLayout layout,
+                           const ProcessContext& context, AudioBlock* const* inputs,
+                           AudioBlock* const* outputs)
+{
+  if (inputs[0] == nullptr || outputs[0] == nullptr)
+    return;
+
+  const int channels = std::min(ChannelCount(layout),
+                                std::min(inputs[0]->numChannels, outputs[0]->numChannels));
+
+  for (int channel = 0; channel < channels; ++channel)
+  {
+    Sample* inputChannel[1] = {inputs[0]->Channel(channel)};
+    Sample* outputChannel[1] = {outputs[0]->Channel(channel)};
+    AudioBlock inputBlock{inputChannel, 1, context.numFrames};
+    AudioBlock outputBlock{outputChannel, 1, context.numFrames};
+    AudioBlock* nodeInputs[1] = {&inputBlock};
+    AudioBlock* nodeOutputs[1] = {&outputBlock};
+    (channel == 0 ? first : second).Process(context, nodeInputs, nodeOutputs);
+  }
+}
+} // namespace
+
+class NamLoaderProcessor::Impl
+{
+public:
+  NamModelProcessor first;
+  NamModelProcessor second;
+  std::string path;
+};
+
+NamLoaderProcessor::NamLoaderProcessor() : mImpl(std::make_unique<Impl>()) {}
+
+NamLoaderProcessor::~NamLoaderProcessor() = default;
+
+std::string_view NamLoaderProcessor::TypeId() const
+{
+  return "nam_loader";
+}
+
+int NamLoaderProcessor::NumInputPorts() const
+{
+  return 1;
+}
+
+int NamLoaderProcessor::NumOutputPorts() const
+{
+  return 1;
+}
+
+ChannelLayout NamLoaderProcessor::InputLayout(int /*port*/) const
+{
+  return mLayout;
+}
+
+ChannelLayout NamLoaderProcessor::OutputLayout(int /*port*/) const
+{
+  return mLayout;
+}
+
+void NamLoaderProcessor::SetChannelLayout(ChannelLayout layout)
+{
+  mLayout = layout;
+}
+
+bool NamLoaderProcessor::HasFileSlot(std::string_view slot) const
+{
+  return slot == "file";
+}
+
+std::vector<ParameterDesc> NamLoaderProcessor::GetParameterDescs() const
+{
+  return mImpl->first.GetParameterDescs();
+}
+
+void NamLoaderProcessor::SetParameterValues(const std::atomic<double>* values)
+{
+  mImpl->first.SetParameterValues(values);
+  mImpl->second.SetParameterValues(values);
+}
+
+void NamLoaderProcessor::Prepare(const ProcessSetup& setup)
+{
+  // Stereo runs one model instance per channel; load the second instance
+  // lazily here so a mono node never pays for two copies of the model.
+  if (ChannelCount(mLayout) > 1 && !mImpl->path.empty() && !mImpl->second.HasModel())
+  {
+    std::string error;
+    mImpl->second.LoadModel(mImpl->path, error);
+  }
+
+  mImpl->first.Prepare(setup);
+  mImpl->second.Prepare(setup);
+}
+
+void NamLoaderProcessor::Reset()
+{
+  mImpl->first.Reset();
+  mImpl->second.Reset();
+}
+
+int NamLoaderProcessor::LatencySamples() const
+{
+  return mImpl->first.LatencySamples();
+}
+
+void NamLoaderProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
+                                 AudioBlock* const* outputs)
+{
+  ProcessLoaderChannels(mImpl->first, mImpl->second, mLayout, context, inputs, outputs);
+}
+
+bool NamLoaderProcessor::LoadModel(const std::string& path, std::string& error)
+{
+  mImpl->path = path;
+  mImpl->second.ClearModel();
+  const bool loaded = mImpl->first.LoadModel(path, error);
+
+  if (!loaded)
+    mImpl->path.clear();
+
+  return loaded;
+}
+
+void NamLoaderProcessor::ClearModel()
+{
+  mImpl->path.clear();
+  mImpl->first.ClearModel();
+  mImpl->second.ClearModel();
+}
+
+bool NamLoaderProcessor::HasModel() const
+{
+  return mImpl->first.HasModel();
+}
+
+bool NamLoaderProcessor::IsSlimmable() const
+{
+  return mImpl->first.IsSlimmable();
+}
+
+void NamLoaderProcessor::SetSlimmableSize(double size)
+{
+  mImpl->first.SetSlimmableSize(size);
+  mImpl->second.SetSlimmableSize(size);
+}
+
 // ---- IrProcessor ----
 
 class IrProcessor::Impl
@@ -526,6 +678,108 @@ void IrProcessor::ClearIR()
 bool IrProcessor::HasIR() const
 {
   return mImpl->dsp.HasDsp();
+}
+
+// ---- IrLoaderProcessor ----
+
+class IrLoaderProcessor::Impl
+{
+public:
+  IrProcessor first;
+  IrProcessor second;
+  std::string path;
+};
+
+IrLoaderProcessor::IrLoaderProcessor() : mImpl(std::make_unique<Impl>()) {}
+
+IrLoaderProcessor::~IrLoaderProcessor() = default;
+
+std::string_view IrLoaderProcessor::TypeId() const
+{
+  return "ir_loader";
+}
+
+int IrLoaderProcessor::NumInputPorts() const
+{
+  return 1;
+}
+
+int IrLoaderProcessor::NumOutputPorts() const
+{
+  return 1;
+}
+
+ChannelLayout IrLoaderProcessor::InputLayout(int /*port*/) const
+{
+  return mLayout;
+}
+
+ChannelLayout IrLoaderProcessor::OutputLayout(int /*port*/) const
+{
+  return mLayout;
+}
+
+void IrLoaderProcessor::SetChannelLayout(ChannelLayout layout)
+{
+  mLayout = layout;
+}
+
+bool IrLoaderProcessor::HasFileSlot(std::string_view slot) const
+{
+  return slot == "file";
+}
+
+void IrLoaderProcessor::Prepare(const ProcessSetup& setup)
+{
+  if (ChannelCount(mLayout) > 1 && !mImpl->path.empty() && !mImpl->second.HasIR())
+  {
+    std::string error;
+    mImpl->second.LoadIR(mImpl->path, error);
+  }
+
+  mImpl->first.Prepare(setup);
+  mImpl->second.Prepare(setup);
+}
+
+void IrLoaderProcessor::Reset()
+{
+  mImpl->first.Reset();
+  mImpl->second.Reset();
+}
+
+int IrLoaderProcessor::LatencySamples() const
+{
+  return mImpl->first.LatencySamples();
+}
+
+void IrLoaderProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
+                                AudioBlock* const* outputs)
+{
+  ProcessLoaderChannels(mImpl->first, mImpl->second, mLayout, context, inputs, outputs);
+}
+
+bool IrLoaderProcessor::LoadIR(const std::string& path, std::string& error)
+{
+  mImpl->path = path;
+  mImpl->second.ClearIR();
+  const bool loaded = mImpl->first.LoadIR(path, error);
+
+  if (!loaded)
+    mImpl->path.clear();
+
+  return loaded;
+}
+
+void IrLoaderProcessor::ClearIR()
+{
+  mImpl->path.clear();
+  mImpl->first.ClearIR();
+  mImpl->second.ClearIR();
+}
+
+bool IrLoaderProcessor::HasIR() const
+{
+  return mImpl->first.HasIR();
 }
 
 // ---- StereoIrProcessor ----

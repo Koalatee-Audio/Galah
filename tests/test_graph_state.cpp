@@ -162,6 +162,73 @@ void RunGraphStateChecks()
     }
   }
 
+  // The explicit exposed_file config and file wires round-trip.
+  {
+    galah::GraphDesc graph;
+    graph.nodes = {Node("exposed_file"), Node("nam_loader")};
+    graph.nodes[0].id = 11;
+    graph.nodes[1].id = 12;
+    graph.nodes[0].fileExposure.id = "model";
+    graph.nodes[0].fileExposure.name = "Amp model";
+    graph.nodes[0].fileExposure.group = "Amp";
+    graph.nodes[0].fileExposure.extension = "nam";
+    graph.nodes[1].state["file"] = "C:/models/amp.nam";
+    graph.fileWires = {{0, 1, "file"}};
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(galah::SaveGraphState(graph), loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 2u);
+
+    if (loaded.nodes.size() == 2 && loaded.fileWires.size() == 1)
+    {
+      CHECK_EQ(loaded.nodes[0].fileExposure.id, std::string("model"));
+      CHECK_EQ(loaded.nodes[0].fileExposure.name, std::string("Amp model"));
+      CHECK_EQ(loaded.nodes[0].fileExposure.group, std::string("Amp"));
+      CHECK_EQ(loaded.nodes[0].fileExposure.extension, std::string("nam"));
+      CHECK_EQ(loaded.nodes[1].state.at("file"), std::string("C:/models/amp.nam"));
+      CHECK_EQ(loaded.fileWires[0].fromNode, 0);
+      CHECK_EQ(loaded.fileWires[0].toNode, 1);
+      CHECK_EQ(loaded.fileWires[0].toSlot, std::string("file"));
+    }
+  }
+
+  // A version 7 chunk (before file exposure) upgrades with empty file fields.
+  {
+    std::vector<unsigned char> chunk = {'G', 'L', 'S', 'G', 7, 0, 0, 0,
+                                        0, 0, 0, 0, 0, 0, 0, 0,
+                                        0, 0, 0, 0, 0, 0, 0, 0,
+                                        0, 0, 0, 0};
+    galah::GraphDesc loaded;
+    loaded.nodes = {Node("gain")};
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(chunk, loaded, error));
+    CHECK(loaded.nodes.empty());
+    CHECK(loaded.fileWires.empty());
+  }
+
+  // A version 8 chunk stored an external input layout; v9 discards it and
+  // leaves the host to supply the layout at compile time.
+  {
+    const std::vector<unsigned char> chunk = {
+      'G', 'L', 'S', 'G', 8, 0, 0, 0,
+      0, 0, 0, 0, // nodes
+      0, 0, 0, 0, // wires
+      1, 0, 0, 0, // one input
+      0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, // node 0, port 0, stereo layout
+      0, 0, 0, 0, // outputs
+      0, 0, 0, 0, // control wires
+      0, 0, 0, 0, // file wires
+    };
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(chunk, loaded, error));
+    CHECK_EQ(loaded.inputs.size(), 1u);
+
+    if (loaded.inputs.size() == 1)
+      CHECK(loaded.inputs[0].layout == galah::ChannelLayout::Mono);
+  }
+
   // A truncated chunk is rejected without touching the target.
   {
     std::vector<unsigned char> chunk = galah::SaveGraphState(galah::GraphDesc{});

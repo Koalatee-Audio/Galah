@@ -556,6 +556,35 @@ public:
       }
     }
 
+    // File wires need the processor instances: the source must be an
+    // exposed_file marker and the destination must accept that file slot.
+    for (int index = 0; index < static_cast<int>(graph.fileWires.size()); ++index)
+    {
+      const FileWire& wire = graph.fileWires[static_cast<std::size_t>(index)];
+
+      if (wire.fromNode < 0 || wire.fromNode >= nodeCount || wire.toNode < 0 ||
+          wire.toNode >= nodeCount)
+        continue;
+
+      const Processor* from = processors[static_cast<std::size_t>(wire.fromNode)].get();
+      const Processor* to = processors[static_cast<std::size_t>(wire.toNode)].get();
+
+      if (from != nullptr && from->TypeId() != "exposed_file")
+      {
+        errors.push_back(MakeError(GraphErrorCode::InvalidFile, wire.fromNode, -1, -1,
+                                   "file wire " + std::to_string(index) + ": source node " +
+                                     std::to_string(wire.fromNode) + " is not an exposed file"));
+      }
+
+      if (to != nullptr && !to->HasFileSlot(wire.toSlot))
+      {
+        errors.push_back(MakeError(GraphErrorCode::InvalidFile, wire.toNode, -1, -1,
+                                   "file wire " + std::to_string(index) + ": node " +
+                                     std::to_string(wire.toNode) + " has no file slot \"" +
+                                     wire.toSlot + "\""));
+      }
+    }
+
     // Resolve channel layouts. Layout-flexible nodes adopt the widest layout
     // reaching them through wires; fixed-layout nodes keep their declared
     // layouts and must match their sources exactly (no auto-conversion into a

@@ -47,7 +47,7 @@ galah::iplug::StudioProject MakeProject()
 
 void RunStudioProjectChecks()
 {
-  // The pure lab document v9 has no product/UI sections and round-trips its
+  // The pure lab document v11 has no product/UI sections and round-trips its
   // exposed nodes and positions.
   {
     galah::iplug::GraphDocument document;
@@ -63,7 +63,7 @@ void RunStudioProjectChecks()
     CHECK(document.SetNodeExposure(exposed, exposure));
 
     const std::string json = document.SaveGraphDocumentJson();
-    CHECK(json.find("\"version\": 9") != std::string::npos);
+    CHECK(json.find("\"version\": 11") != std::string::npos);
     CHECK(json.find("\"ui\"") == std::string::npos);
     CHECK(json.find("\"product\"") == std::string::npos);
     CHECK(json.find("\"exposure\"") != std::string::npos);
@@ -90,8 +90,39 @@ void RunStudioProjectChecks()
                             galah::SaveGraphJson(document.Description()) +
                             ", \"positions\": {}}";
     CHECK(!loaded.LoadGraphDocumentJson(old, error));
-    CHECK(error.find("v9") != std::string::npos);
+    CHECK(error.find("v11") != std::string::npos);
     CHECK_EQ(loaded.Description().nodes.size(), std::size_t{1});
+  }
+
+  // File wires resolve to loader state, round-trip through the lab document,
+  // and are removed with either endpoint.
+  {
+    galah::iplug::GraphDocument document;
+    const std::uint64_t exposed = document.AddNode("exposed_file", {0.f, 0.f});
+    const std::uint64_t loader = document.AddNode("nam_loader", {100.f, 0.f});
+    galah::FileExposureConfig config;
+    config.id = "model";
+    config.name = "Amp model";
+    config.extension = "nam";
+    CHECK(document.SetNodeFileExposure(exposed, config));
+    CHECK(document.ConnectFile(exposed, loader, "file"));
+    CHECK(document.SetState(loader, "file", "C:/models/amp.nam"));
+    CHECK_EQ(document.Description().fileWires.size(), std::size_t{1});
+    CHECK_EQ(document.ExposedFiles().size(), std::size_t{1});
+
+    if (document.ExposedFiles().size() == 1)
+    {
+      CHECK_EQ(document.ExposedFiles()[0].id, std::string("model"));
+      CHECK_EQ(document.ExposedFiles()[0].path, std::string("C:/models/amp.nam"));
+    }
+
+    galah::iplug::GraphDocument loaded;
+    std::string error;
+    CHECK(loaded.LoadGraphDocumentJson(document.SaveGraphDocumentJson(), error));
+    CHECK_EQ(loaded.Description().fileWires.size(), std::size_t{1});
+    CHECK_EQ(loaded.ExposedFiles().size(), std::size_t{1});
+    CHECK(loaded.RemoveNode(loader));
+    CHECK(loaded.Description().fileWires.empty());
   }
 
   // The studio archive round-trips the project, main lab file, dependency

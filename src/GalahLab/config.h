@@ -56,5 +56,6 @@
 
 #define ROBOTO_FN "Roboto-Regular.ttf"
 #define REMIXICON_FN "remixicon.ttf"
+#define FONTAUDIO_FN "fontaudio.ttf"
 #define GALAH_BADGE_FN "galah-badge.png"
 #define GALAH_BADGE_2X_FN "galah-badge@2x.png"

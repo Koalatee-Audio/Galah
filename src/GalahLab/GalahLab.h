@@ -23,6 +23,7 @@ namespace galah::iplug
 {
 class ConfirmModal;
 class GraphCanvasControl;
+class IconButtonControl;
 class InfoModal;
 } // namespace galah::iplug
 
@@ -62,6 +63,9 @@ public:
 private:
   void ApplyOutputGain();
   void AddNode(const std::string& typeId);
+  /** Flips the preview input between mono and stereo (a lab test setting,
+   *  not part of the graph document). */
+  void ToggleInputStereo();
   /** Resets the document to the default in -> gain -> out chain. */
   void NewDocument();
   /** Removes a node and schedules the graph rebuild. */
@@ -126,6 +130,8 @@ private:
   std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::GraphCanvasControl* mCanvas = nullptr;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::IconButtonControl* mInputButton = nullptr;
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ConfirmModal* mConfirm = nullptr;
@@ -143,6 +149,9 @@ private:
   bool mLayoutDirty = false;
   // Stand-in host tempo for the lab's logic-node preview.
   std::atomic<double> mPreviewTempo{120.0};
+  // Preview input layout test mode. The host (or a product's standalone
+  // setting) drives real input layouts; the graph document stores none.
+  std::atomic<bool> mInputStereo{false};
   // Owned theme value so the header toggle can switch modes; controls reference
   // this object, which is rebuilt in place.
   galah::iplug::Theme mTheme;

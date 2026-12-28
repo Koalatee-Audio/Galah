@@ -19,6 +19,7 @@
 
 #include "galahiplug/ChoiceControls.h"
 #include "galahiplug/ColorSwatchControl.h"
+#include "galahiplug/FileSelectorControl.h"
 #include "galahiplug/GraphCanvasControl.h"
 #include "galahiplug/InfoModal.h"
 #include "galahiplug/MenuFieldControl.h"
@@ -1390,6 +1391,25 @@ void ControlGallery::Layout(IGraphics* pGraphics)
         "open theme", theme, theme.panel,
         IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
       buttonRect);
+  }
+
+  // File selector: filename label plus browse button.
+  {
+    const IRECT area = nextRow(
+      70.f, "galah::iplug::FileSelectorControl",
+      "(bounds, theme, textStyle, browseLabel, onBrowse, path = {}). A filename label plus a "
+      "browse button; SetPath refreshes the displayed name and tooltip. The host supplies the "
+      "browse callback (usually a native file dialog).");
+    const IRECT selectorRect = area.GetFromTop(36.f).GetFromLeft(std::min(320.f, area.W()));
+    auto* selector = new galah::iplug::FileSelectorControl(
+      selectorRect, theme,
+      IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody), "Browse...",
+      nullptr, "models/Plexi Clean.nam");
+    selector->SetOnBrowse([selector]()
+    {
+      selector->SetPath(selector->Path().empty() ? "models/Plexi Clean.nam" : "");
+    });
+    pViewport->AddChild(selector, selectorRect);
   }
 
   // Graph canvas over the demo document.

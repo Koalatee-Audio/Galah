@@ -211,6 +211,113 @@ bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compi
   return errors.size() == before;
 }
 
+std::vector<ExposedFile> DeriveExposedFiles(const GraphDesc& graph)
+{
+  std::vector<ExposedFile> files;
+
+  for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+  {
+    const NodeDesc& node = graph.nodes[index];
+
+    if (!IsFileExposedNodeType(node.typeId))
+      continue;
+
+    ExposedFile file;
+    file.id = node.fileExposure.id;
+    file.name = node.fileExposure.name;
+    file.group = node.fileExposure.group;
+    file.extension = node.fileExposure.extension;
+
+    for (const FileWire& wire : graph.fileWires)
+    {
+      if (wire.fromNode != static_cast<int>(index))
+        continue;
+
+      file.targetNode = wire.toNode;
+      file.targetSlot = wire.toSlot;
+
+      if (wire.toNode >= 0 && wire.toNode < static_cast<int>(graph.nodes.size()) &&
+          !wire.toSlot.empty())
+      {
+        const NodeDesc& target = graph.nodes[static_cast<std::size_t>(wire.toNode)];
+        const auto it = target.state.find(wire.toSlot);
+
+        if (it != target.state.end())
+          file.path = it->second;
+        else if (wire.toSlot == "file")
+        {
+          const auto fallback = target.state.find("default");
+
+          if (fallback != target.state.end())
+            file.path = fallback->second;
+        }
+      }
+
+      break;
+    }
+
+    files.push_back(std::move(file));
+  }
+
+  return files;
+}
+
+bool ValidateExposedFiles(const GraphDesc& graph, std::vector<ProductError>& errors)
+{
+  const std::size_t before = errors.size();
+  const auto add = [&errors](std::string message) { errors.push_back({std::move(message)}); };
+  std::set<std::string> ids;
+
+  for (const NodeDesc& node : graph.nodes)
+  {
+    if (IsExposedNodeType(node.typeId) && !node.exposure.id.empty())
+      ids.insert(node.exposure.id);
+  }
+
+  for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+  {
+    const NodeDesc& node = graph.nodes[index];
+
+    if (!IsFileExposedNodeType(node.typeId))
+      continue;
+
+    const std::string context =
+      "exposed file node " + std::to_string(index) + " (\"" + node.fileExposure.id + "\")";
+
+    if (node.fileExposure.id.empty())
+      add("exposed file node " + std::to_string(index) + ": empty id");
+    else if (!ids.insert(node.fileExposure.id).second)
+      add(context + ": duplicate exposed id");
+
+    if (node.fileExposure.name.empty())
+      add(context + ": empty name");
+
+    const FileWire* wire = nullptr;
+
+    for (const FileWire& candidate : graph.fileWires)
+    {
+      if (candidate.fromNode == static_cast<int>(index))
+      {
+        wire = &candidate;
+        break;
+      }
+    }
+
+    if (wire == nullptr)
+    {
+      add(context + ": not wired to a file slot");
+      continue;
+    }
+
+    if (wire->toNode < 0 || wire->toNode >= static_cast<int>(graph.nodes.size()))
+      add(context + ": target node does not exist");
+    else if (wire->toSlot.empty())
+      add(context + ": target file slot is empty");
+  }
+
+  return errors.size() == before;
+}
+
 bool ParseProductVersion(const std::string& text, ProductVersion& version)
 {
   int parts[3] = {0, 0, 0};
