@@ -118,6 +118,30 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<IsMonoNode>(); });
   registry.Register("is_stereo", [](const NodeDesc&)
                     { return std::make_unique<IsStereoNode>(); });
+  registry.Register("compare", [](const NodeDesc&)
+                    { return std::make_unique<CompareNode>(); });
+  registry.Register("threshold", [](const NodeDesc&)
+                    { return std::make_unique<ThresholdNode>(); });
+  registry.Register("logic", [](const NodeDesc&)
+                    { return std::make_unique<LogicOperationNode>(); });
+  registry.Register("lookup", [](const NodeDesc&)
+                    { return std::make_unique<LookupNode>(); });
+  registry.Register("remap", [](const NodeDesc&)
+                    { return std::make_unique<RemapNode>(); });
+  registry.Register("slew", [](const NodeDesc&)
+                    { return std::make_unique<SlewNode>(); });
+  registry.Register("latch", [](const NodeDesc&)
+                    { return std::make_unique<LatchNode>(); });
+  registry.Register("edge", [](const NodeDesc&)
+                    { return std::make_unique<EdgeNode>(); });
+  registry.Register("sample_hold", [](const NodeDesc&)
+                    { return std::make_unique<SampleHoldNode>(); });
+  registry.Register("clock", [](const NodeDesc&)
+                    { return std::make_unique<ClockNode>(); });
+  registry.Register("counter", [](const NodeDesc&)
+                    { return std::make_unique<CounterNode>(); });
+  registry.Register("random", [](const NodeDesc&)
+                    { return std::make_unique<RandomNode>(); });
 
   // File-backed nodes load from their opaque state. A failed load leaves the
   // node silent; the canvas shows the file name so a typo is visible.
@@ -228,7 +252,7 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "wobble and sweeps."},
     {"envelope_follower", "", "", "Modulation",
      "Turns the signal's loudness into a smooth control signal for auto-wah, filters and "
-     "dynamic effects."},
+     "dynamic effects, and publishes its level for meters and logic."},
     {"vca", "", "", "Modulation",
      "Controls the signal's volume with a sample-rate control signal from the Mod input."},
     {"mod_delay", "", "", "Modulation",
@@ -268,19 +292,47 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"scale_offset", "", "", "Logic",
      "Maps a value linearly: offset + scale * input."},
     {"math", "", "", "Logic",
-     "Combines two values: add, subtract, multiply or divide."},
+     "Does arithmetic, min/max, powers, roots, logarithms, rounding, signs and modulo on two values."},
     {"clamp", "", "", "Logic",
      "Limits a value between a minimum and a maximum."},
     {"tempo_sync", "", "", "Logic",
-     "Turns a note division into a time in milliseconds using the host tempo."},
+     "Turns a note division (with optional multiplier) into milliseconds using the host tempo "
+     "and reports the tempo in BPM."},
     {"unit_conversion", "", "", "Logic",
-     "Converts a value between percent, linear, dB, Hz, kHz, samples and ms."},
+     "Converts between percent/linear/dB, Hz/kHz/BPM/period/MIDI, samples/ms/s and "
+     "semitones/cents/ratio."},
     {"select", "", "", "Logic",
      "Picks A or B by its Select value."},
     {"is_mono", "", "", "Logic",
      "Reports 1 when the containing graph's external input is mono, 0 when it is stereo."},
     {"is_stereo", "", "", "Logic",
      "Reports 1 when the containing graph's external input is stereo, 0 when it is mono."},
+    {"compare", "", "", "Logic",
+     "Compares two values (=, !=, <, <=, >, >=) and outputs 1 when true, 0 when false."},
+    {"threshold", "", "", "Logic",
+     "Turns on when a value reaches a threshold and stays on until it falls below a lower "
+     "hysteresis point, stopping chatter."},
+    {"logic", "", "", "Logic",
+     "Boolean AND, OR, XOR or NOT on on/off control values."},
+    {"lookup", "", "", "Logic",
+     "Chooses one of eight stored values with a selector, for multi-position mode switches."},
+    {"remap", "", "", "Logic",
+     "Maps a value from one range to another with linear, exponential, logarithmic or power "
+     "curves."},
+    {"slew", "", "", "Logic",
+     "Glides control changes with separate rise and fall times instead of jumping."},
+    {"latch", "", "", "Logic",
+     "Remembers an on/off state with Set, Reset and Toggle controls, like a footswitch."},
+    {"edge", "", "", "Logic",
+     "Outputs a one-block pulse when an on/off control rises, falls or changes."},
+    {"sample_hold", "", "", "Logic",
+     "Captures a value when a trigger turns on and holds it until the next trigger."},
+    {"clock", "", "", "Logic",
+     "A simple control-rate clock: pulses once per cycle and reports its cycle phase."},
+    {"counter", "", "", "Logic",
+     "Counts trigger pulses between a minimum and maximum, wrapping or clamping."},
+    {"random", "", "", "Logic",
+     "Holds a new random value between -1 and 1 each time its trigger rises."},
     {"meter", "", "", "Utility",
      "Measures the signal's level without changing it; a product's UI can display it."},
     {"noise_gate", "", "", "Utility",

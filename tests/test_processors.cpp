@@ -112,8 +112,10 @@ void RunNewProcessorChecks()
   {
     galah::NoiseGateProcessor gate;
     const std::vector<galah::ParameterDesc> descs = gate.GetParameterDescs();
-    CHECK_EQ(descs.size(), std::size_t{7});
+    CHECK_EQ(descs.size(), std::size_t{8});
     CHECK_EQ(descs[0].id, std::string("enabled"));
+    CHECK_EQ(descs[7].id, std::string("gain"));
+    CHECK(galah::HasFlag(descs[7].flags, galah::ParameterFlags::Output));
 
     galah::ParameterStore store;
     FillStore(gate, {{0, 0.0}}, store);
@@ -126,6 +128,7 @@ void RunNewProcessorChecks()
     FillStore(gate2, {{0, 1.0}, {1, -40.0}, {2, 1.0}, {3, 5.0}, {4, 2.0}, {5, 0.0}, {6, 6.0}},
               store);
     gate2.SetParameterValues(store.Data(0));
+    gate2.SetOutputParameterValues(store.Data(0));
     gate2.Prepare({48000.0, 512});
     const std::vector<double> loud = Sine(2048, 0.5);
     std::vector<double> out(loud.size(), 0.0);
@@ -150,11 +153,13 @@ void RunNewProcessorChecks()
     };
     processBlock(gate2, loud, out);
     CHECK_NEAR(out.back(), loud.back(), 1e-3);
+    CHECK(store.Get(7) > 0.8);
 
     std::vector<double> quiet(4096, 1e-4);
     std::vector<double> quietOut(quiet.size(), 0.0);
     processBlock(gate2, quiet, quietOut);
     CHECK(std::abs(quietOut.back()) < 1e-6);
+    CHECK_NEAR(store.Get(7), 0.0, 1e-9);
   }
 
   // Stereo gate uses a linked detector: a loud left channel opens the right.
@@ -175,14 +180,19 @@ void RunNewProcessorChecks()
   {
     galah::CompressorProcessor compressor;
     const std::vector<galah::ParameterDesc> descs = compressor.GetParameterDescs();
-    CHECK_EQ(descs.size(), std::size_t{5});
+    CHECK_EQ(descs.size(), std::size_t{6});
     CHECK_EQ(descs[0].id, std::string("amount"));
+    CHECK_EQ(descs[5].id, std::string("gain_reduction"));
+    CHECK(galah::HasFlag(descs[5].flags, galah::ParameterFlags::Output));
+    CHECK_EQ(descs[5].unit, std::string("dB"));
 
     galah::ParameterStore store;
     FillStore(compressor, {{0, 0.0}}, store);
+    compressor.SetOutputParameterValues(store.Data(0));
     const std::vector<double> signal = Sine(512, 0.5);
     const std::vector<double> transparent = RunMono(compressor, store, signal);
     CHECK_EQ(MaxDifference(transparent, signal), 0.0);
+    CHECK_NEAR(store.Get(5), 0.0, 1e-12);
 
     // Full amount changes the signal; stereo channels match two mono runs.
     galah::CompressorProcessor compL;
@@ -190,13 +200,18 @@ void RunNewProcessorChecks()
     galah::CompressorProcessor compStereo(galah::ChannelLayout::Stereo);
     galah::ParameterStore storeMono, storeStereo;
     FillStore(compL, {{0, 100.0}, {1, 3.0}, {2, 600.0}, {3, 4.0}, {4, 100.0}}, storeMono);
+    compL.SetOutputParameterValues(storeMono.Data(0));
     FillStore(compStereo, {{0, 100.0}, {1, 3.0}, {2, 600.0}, {3, 4.0}, {4, 100.0}}, storeStereo);
+    compStereo.SetOutputParameterValues(storeStereo.Data(0));
     const std::vector<double> left = Sine(512, 0.5);
     const std::vector<double> right = Sine(512, 0.1);
     const std::vector<double> outLeft = RunMono(compL, storeMono, left);
+    const double leftReduction = storeMono.Get(5);
+    CHECK(leftReduction > 0.0);
     FillStore(compR, {{0, 100.0}, {1, 3.0}, {2, 600.0}, {3, 4.0}, {4, 100.0}}, storeMono);
     const std::vector<double> outRight = RunMono(compR, storeMono, right);
     const StereoBuffers outStereo = RunStereo(compStereo, storeStereo, left, right);
+    CHECK(storeStereo.Get(5) >= leftReduction - 1e-12);
     CHECK(MaxDifference(outLeft, left) > 1e-4);
     CHECK_NEAR(MaxDifference(outStereo.left, outLeft), 0.0, 1e-12);
     CHECK_NEAR(MaxDifference(outStereo.right, outRight), 0.0, 1e-12);

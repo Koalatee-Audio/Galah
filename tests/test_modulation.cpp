@@ -65,6 +65,7 @@ std::vector<double> RunEnvelope(galah::Processor& processor, galah::ParameterSto
                                  const std::vector<double>& input, int sampleRate = 48000)
 {
   processor.SetParameterValues(store.Data(0));
+  processor.SetOutputParameterValues(store.Data(0));
   processor.Prepare({static_cast<double>(sampleRate), 512});
   std::vector<double> in = input;
   std::vector<double> out(input.size(), 0.0);
@@ -299,12 +300,14 @@ void RunModulationChecks()
     CHECK(follower.InputLayout(0) == galah::ChannelLayout::Stereo);
     CHECK(follower.OutputLayout(0) == galah::ChannelLayout::Stereo);
     const std::vector<galah::ParameterDesc> descs = follower.GetParameterDescs();
-    CHECK_EQ(descs.size(), 4u);
+    CHECK_EQ(descs.size(), 5u);
     CHECK_EQ(descs[0].id, "mode");
     CHECK_EQ(descs[1].id, "attack");
     CHECK_EQ(descs[2].id, "release");
     CHECK_EQ(descs[3].id, "gain");
+    CHECK_EQ(descs[4].id, "level");
     CHECK(galah::HasFlag(descs[0].flags, galah::ParameterFlags::Stepped));
+    CHECK(galah::HasFlag(descs[4].flags, galah::ParameterFlags::Output));
     CHECK_EQ(descs[0].valueLabels.size(), 2u);
     CHECK_EQ(descs[0].valueLabels[0], "Peak");
     CHECK_EQ(descs[0].valueLabels[1], "RMS");
@@ -335,6 +338,7 @@ void RunModulationChecks()
       const std::vector<double> scaledOut = RunEnvelope(scaled, store, {0.5, 0.25});
       CHECK_NEAR(scaledOut[0], 1.0, 1e-12);
       CHECK_NEAR(scaledOut[1], 0.5, 1e-12);
+      CHECK_NEAR(store.Get(4), 0.5, 1e-12);
     }
 
     // Attack rises quickly; release falls slowly.

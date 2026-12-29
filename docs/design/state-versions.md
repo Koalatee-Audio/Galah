@@ -28,7 +28,13 @@ documented step instead of a silent reinterpretation.
   `is_stereo`, `oscillator`, `bitcrusher`, `pitch_detector` and `pitch_shift` nodes and the appended
   `waveshaper` `Diode`/`Tube`/`Rectify` modes plus the appended `echo`
   `damping` and `reverb` `decay`/`damping`/`pre_delay`/`low_cut` parameters
-  follow the same append-only rule. The Phase 1 stereo
+  follow the same append-only rule. Phase 2's control additions (`compare`,
+  `threshold`, `logic`, `lookup`, `remap`, `slew`, `latch`, `edge`,
+  `sample_hold`, `clock`, `counter`, `random`), the appended `math`
+  operations, `tempo_sync` divisions/multiplier/`bpm`, `unit_conversion`
+  units, and the appended `envelope_follower` `level`, `compressor`
+  `gain_reduction` and `noise_gate` `gain` output parameters are also
+  append-only (existing indices and stored parameter ids are unchanged). The Phase 1 stereo
   behavior of `nam_model`/`nam_loader`/`ir`/`ir_loader` also changes no stored
   fields: those nodes continue to decode unchanged and follow the host-supplied
   input layout at compile time (`ir`/`ir_loader` widen their output for a

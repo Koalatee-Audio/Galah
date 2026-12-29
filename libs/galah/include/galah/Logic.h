@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -137,7 +138,7 @@ protected:
   void Evaluate(const ProcessContext& context) override;
 };
 
-/** Two-input math: add, subtract, multiply or divide. */
+/** Two-input math: arithmetic, min/max, powers, rounding and signs. */
 class MathNode final : public LogicNodeBase
 {
 public:
@@ -146,10 +147,79 @@ public:
     Add = 0,
     Subtract = 1,
     Multiply = 2,
-    Divide = 3
+    Divide = 3,
+    Min = 4,
+    Max = 5,
+    Abs = 6,
+    Pow = 7,
+    Exp = 8,
+    Log = 9,
+    Sqrt = 10,
+    Round = 11,
+    Sign = 12,
+    Modulo = 13
   };
 
   std::string_view TypeId() const override { return "math"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+};
+
+/** Compares two values and outputs a Boolean result. */
+class CompareNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "compare"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+};
+
+/** Schmitt trigger: turns on at Threshold, off below Threshold - Hysteresis. */
+class ThresholdNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "threshold"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void Reset() override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  bool mOn = false;
+};
+
+/** Boolean logic: AND, OR, XOR or NOT on 0/1 control values. */
+class LogicOperationNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "logic"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+};
+
+/** Chooses one of eight stored values by a stepped Select value. */
+class LookupNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "lookup"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+};
+
+/** Maps a value from one range to another with a selectable response curve. */
+class RemapNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "remap"; }
   std::vector<ParameterDesc> GetParameterDescs() const override;
 
 protected:
@@ -243,5 +313,118 @@ protected:
 
 private:
   ChannelLayout mGraphInputLayout = ChannelLayout::Mono;
+};
+
+/** Smooths control jumps with separate rise and fall times. */
+class SlewNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "slew"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void Reset() override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  double mValue = 0.0;
+};
+
+/** Set/reset latch with a rising-edge toggle input. */
+class LatchNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "latch"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void Reset() override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  bool mValue = false;
+  bool mPreviousToggle = false;
+};
+
+/** One-block pulse on a rising, falling or any input change. */
+class EdgeNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "edge"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void Reset() override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  bool mPrevious = false;
+};
+
+/** Captures Input when Trigger rises and holds it until the next trigger. */
+class SampleHoldNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "sample_hold"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void Reset() override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  double mHeld = 0.0;
+  bool mPreviousTrigger = false;
+};
+
+/** Control-rate clock: one-block pulse and saw phase from a rate in Hz. */
+class ClockNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "clock"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void Reset() override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  double mPhase = 0.0;
+};
+
+/** Counts trigger edges between Min and Max, wrapping or clamping. */
+class CounterNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "counter"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void Reset() override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  double mValue = 0.0;
+  bool mInitialized = false;
+  bool mPreviousTrigger = false;
+};
+
+/** Holds a deterministic random value in -1..1, refreshed on Trigger edges. */
+class RandomNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "random"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void Reset() override;
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  double NextRandom();
+
+  double mHeld = 0.0;
+  bool mPreviousTrigger = false;
+  std::uint32_t mState = 0x1234567u;
 };
 } // namespace galah

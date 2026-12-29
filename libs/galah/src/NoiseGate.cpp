@@ -213,6 +213,10 @@ std::vector<ParameterDesc> NoiseGateProcessor::GetParameterDescs() const
     MakeDesc("hysteresis", "Hysteresis",
               "How far below the threshold the signal must fall before the gate closes.", 0.0, 24.0,
               kDefaultHysteresisDb, "dB"),
+    MakeDesc("gain", "Gain",
+              "Block-rate gate gain for meters and control wires: 1 means fully open, 0 means "
+              "fully silent.",
+              0.0, 1.0, 0.0, "", ParameterFlags::Output),
   };
 }
 
@@ -231,6 +235,9 @@ void NoiseGateProcessor::Reset()
 {
   for (ChannelState& channel : mChannels)
     channel.Reset();
+
+  if (mOutputs != nullptr)
+    mOutputs[7].store(0.0, std::memory_order_relaxed);
 }
 
 void NoiseGateProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
@@ -288,6 +295,13 @@ void NoiseGateProcessor::Process(const ProcessContext& context, AudioBlock* cons
     mChannels[static_cast<std::size_t>(channel)].Process(
       mSidechain.data(), inputs[0]->Channel(channel), outputs[0]->Channel(channel), frames,
       thresholdDb, hysteresisDb);
+  }
+
+  if (mOutputs != nullptr)
+  {
+    const double gain = channels > 0 ? mChannels[0].mGain : 0.0;
+    mOutputs[7].store(std::isfinite(gain) ? std::clamp(gain, 0.0, 1.0) : 0.0,
+                      std::memory_order_relaxed);
   }
 }
 } // namespace galah

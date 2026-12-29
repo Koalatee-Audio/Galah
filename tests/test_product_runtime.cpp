@@ -450,6 +450,18 @@ void RunProductRuntimeChecks()
     CHECK(standard.Contains("bitcrusher"));
     CHECK(standard.Contains("pitch_detector"));
     CHECK(standard.Contains("pitch_shift"));
+    CHECK(standard.Contains("compare"));
+    CHECK(standard.Contains("threshold"));
+    CHECK(standard.Contains("logic"));
+    CHECK(standard.Contains("lookup"));
+    CHECK(standard.Contains("remap"));
+    CHECK(standard.Contains("slew"));
+    CHECK(standard.Contains("latch"));
+    CHECK(standard.Contains("edge"));
+    CHECK(standard.Contains("sample_hold"));
+    CHECK(standard.Contains("clock"));
+    CHECK(standard.Contains("counter"));
+    CHECK(standard.Contains("random"));
     CHECK(standard.Contains("exposed_value"));
     CHECK(standard.Contains("exposed_output"));
 #ifdef GALAH_HAVE_NAM

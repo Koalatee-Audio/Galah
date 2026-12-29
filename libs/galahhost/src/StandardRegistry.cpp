@@ -126,6 +126,30 @@ ProcessorRegistry MakeStandardRegistry()
                     { return std::make_unique<IsMonoNode>(); });
   registry.Register("is_stereo", [](const NodeDesc&)
                     { return std::make_unique<IsStereoNode>(); });
+  registry.Register("compare", [](const NodeDesc&)
+                    { return std::make_unique<CompareNode>(); });
+  registry.Register("threshold", [](const NodeDesc&)
+                    { return std::make_unique<ThresholdNode>(); });
+  registry.Register("logic", [](const NodeDesc&)
+                    { return std::make_unique<LogicOperationNode>(); });
+  registry.Register("lookup", [](const NodeDesc&)
+                    { return std::make_unique<LookupNode>(); });
+  registry.Register("remap", [](const NodeDesc&)
+                    { return std::make_unique<RemapNode>(); });
+  registry.Register("slew", [](const NodeDesc&)
+                    { return std::make_unique<SlewNode>(); });
+  registry.Register("latch", [](const NodeDesc&)
+                    { return std::make_unique<LatchNode>(); });
+  registry.Register("edge", [](const NodeDesc&)
+                    { return std::make_unique<EdgeNode>(); });
+  registry.Register("sample_hold", [](const NodeDesc&)
+                    { return std::make_unique<SampleHoldNode>(); });
+  registry.Register("clock", [](const NodeDesc&)
+                    { return std::make_unique<ClockNode>(); });
+  registry.Register("counter", [](const NodeDesc&)
+                    { return std::make_unique<CounterNode>(); });
+  registry.Register("random", [](const NodeDesc&)
+                    { return std::make_unique<RandomNode>(); });
 
 #ifdef GALAH_HAVE_NAM
   // File-backed nodes load from their opaque state; a failed load leaves the

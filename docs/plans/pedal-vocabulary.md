@@ -40,10 +40,22 @@ Follow the existing design rules:
 
 ## Handoff - how to pick this up
 
-**Current state (2026-12-29):** Phase 0 decisions and Phase 1 are complete;
-Phase 2 is in progress (`is_mono`/`is_stereo` layout queries,
-`oscillator`/`bitcrusher`/`pitch_detector`/`pitch_shift` landed and the
-waveshaper/echo/reverb extensions); Phases 2-5 remain open. Runtime NAM/IR file selection
+**Current state (2026-12-29):** Phases 0, 1 and 2 are complete; Phases 3-5
+remain open. Phase 2 added `is_mono`/`is_stereo` layout queries,
+`oscillator`/`bitcrusher`/`pitch_detector`/`pitch_shift`, the
+waveshaper/echo/reverb extensions, and the control/analysis additions
+(`compare`, `threshold`, `logic`, `lookup`, `remap`, `slew`, `latch`, `edge`,
+`sample_hold`, `clock`, `counter`, `random`, expanded `math`,
+`tempo_sync`, `unit_conversion`, and block-rate outputs from
+`envelope_follower`, `compressor` and `noise_gate`). Phase 2 verification:
+release build of `galah_tests`, GalahLab and GalahStudio, `ctest --preset
+release`, ASan build of `galah_tests` and `ctest --preset asan` all passed;
+new coverage is in `tests/test_synthesis.cpp`, `test_pitch.cpp`,
+`test_logic.cpp`, `test_modulation.cpp`, `test_processors.cpp`,
+`test_waveshaper.cpp`, `test_echo.cpp` and `test_product_runtime.cpp`.
+Phase 3 is next and is UI/Gallery/Studio work that needs off-screen captures
+and real interaction checks, so pick it up in an interactive mode.
+Runtime NAM/IR file selection
 (`nam_loader`/
 `ir_loader`, `exposed_file`, `file_selector`), host-driven input layout and
 fit/scale product windows landed separately on 2026-12-28. Phase 1 made
@@ -59,10 +71,11 @@ canvas (verified by an off-screen capture and, on 2026-12-29 in Roam, with
 real mouse drags in GalahLab from the LFO output to the SVF and VCA `Mod`
 sockets; both wires connected on input port 1 and the preview stayed `ok`).
 GalahStudio's preview canvas shows product UI elements rather than graph
-ports; it runs the same compiled graph. The standard registry now registers 49
+ports; it runs the same compiled graph. The standard registry now registers 61
 type IDs (Phase 2 added `is_mono`, `is_stereo`, `oscillator`, `bitcrusher`,
-`pitch_detector` and `pitch_shift`); `LabTypes()` has 50 entries including
-`subgraph`. Phase 1 verification: release build and
+`pitch_detector`, `pitch_shift`, `compare`, `threshold`, `logic`, `lookup`,
+`remap`, `slew`, `latch`, `edge`, `sample_hold`, `clock`, `counter` and
+`random`); `LabTypes()` has 62 entries including `subgraph`. Phase 1 verification: release build and
 `ctest --preset release`; ASan build of `galah_tests` and `ctest --preset
 asan` also passed. See `tests/test_nam.cpp`, `test_band_path.cpp`,
 `test_routing.cpp`, `test_modulation.cpp`, `test_svf.cpp` and
@@ -697,13 +710,32 @@ one is unchecked unless its open item is explicitly deferred.
     recompiles with a control wire, and subgraph declared Mono/Stereo layouts
     inside a parent graph; registries and processor-contract/state-version
     docs updated.
-- [ ] Add comparison/threshold (+ hysteresis), multi-way control
+- [x] Add comparison/threshold (+ hysteresis), multi-way control
   lookup/selection, remap/curve and expanded math functions; add tests for
   domain snapping, non-finite inputs and stepped operators.
-- [ ] Extend unit conversions and tempo divisions/conversions per the logic
+  - Implemented (2026-12-29): `compare` (==, !=, <, <=, >, >= -> Boolean
+    Output), `threshold` (Schmitt trigger with hysteresis and Reset state),
+    `lookup` (8-step selector with eight stored values), `remap` (input/output
+    ranges with Linear/Exponential/Logarithmic/Power curves) and appended
+    `math` operations Min/Max/Absolute/Power/Exponential/Logarithm/Square
+    Root/Round/Sign/Modulo at indices 4..13 (existing 0..3 unchanged).
+    `tests/test_logic.cpp` covers metadata/descriptions, every operator,
+    non-finite operands, domain snapping and Reset.
+- [x] Extend unit conversions and tempo divisions/conversions per the logic
   section; add stateful control helpers (slew, latch/toggle, edge/one-shot,
   sample-and-hold) and expose block-rate outputs from envelope/pitch analysis
   nodes; add descriptions and tests for every new logic node.
+  - Implemented (2026-12-29): `unit_conversion` appends seconds/BPM/period
+    ms/MIDI/semitones/cents/ratio units with percent<->dB, Hz<->period ms,
+    BPM<->Hz/period, MIDI<->Hz, semitones/cents<->ratio and samples/ms/s
+    conversions; `tempo_sync` appends whole/half/dotted/triplet divisions,
+    1/64, a multiplier and a `bpm` output; new `slew`, `latch`, `edge`,
+    `sample_hold`, `clock`, `counter` and `random` control nodes;
+    `envelope_follower` appends a block-rate `level` Output (pitch analysis
+    already publishes frequency/level/confidence). `tests/test_logic.cpp`
+    covers old and new indices, conversions, state and Reset;
+    `tests/test_modulation.cpp` covers the envelope `level` output and
+    `tests/test_processors.cpp` covers compressor/noise-gate outputs.
 - [x] Add `pitch_shift` (Time Domain and Phase Vocoder methods with
   Fast/Balanced/High `RequiresPrepare` quality selectors), `pitch_detector`
   (YIN), `oscillator` and `bitcrusher` with parameter/description metadata,
@@ -742,10 +774,20 @@ one is unchecked unless its open item is explicitly deferred.
     zero-latency/PDC and tempo-sync behavior are unchanged; `tests/test_echo.cpp`
     covers the new parameter, damping behavior and repeat tails, and
     `tests/test_stereo.cpp` still verifies per-channel independence.
-- [ ] Add optional gain-reduction/level output parameters for compressor/gate
+- [x] Add optional gain-reduction/level output parameters for compressor/gate
   if UI meters need them.
-- [ ] Register in all registries, update docs and add processor unit tests
+  - Implemented (2026-12-29): `compressor` appends `gain_reduction` (dB,
+    Output, loudest channel after Mix excluding makeup) and `noise_gate`
+    appends `gain` (0..1 linear, Output); `envelope_follower` appends `level`
+    as above. `tests/test_processors.cpp` covers the output metadata, active
+    reduction/gain and disabled/zero state.
+- [x] Register in all registries, update docs and add processor unit tests
   covering mono/stereo, sample-rate changes, reset, latency and invalid input.
+  - Implemented (2026-12-29): every Phase 2 type is in the standard, Lab and
+    Studio registries (61 standard type IDs, 62 `LabTypes()` entries including
+    `subgraph`) and checked by `tests/test_product_runtime.cpp`; contract and
+    state-version docs updated, and processor unit tests cover metadata,
+    non-finite/invalid input, reset, layout and latency where applicable.
 
 ### Phase 3 - UI kit, Gallery and Studio
 

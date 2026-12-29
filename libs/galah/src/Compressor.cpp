@@ -90,6 +90,7 @@ struct CompressorProcessor::ChannelState
     mAmount = 0.0;
     mRatio = 1.0;
     mMix = 1.0;
+    mLastGainReductionDb = 0.0;
   }
 
   void SetParams(double attackMs, double releaseMs, double ratio, double amount, double mix)
@@ -120,6 +121,7 @@ struct CompressorProcessor::ChannelState
       mDetectedDb = kReferenceDb;
       mRatio = 1.0;
       mMix = 1.0;
+      mLastGainReductionDb = 0.0;
       return;
     }
 
@@ -155,6 +157,7 @@ struct CompressorProcessor::ChannelState
       const double wetGain = dspmath::DbToAmpClamped(makeupDb - grDb, kMinDb, kMaxWetGainDb);
       const double wet = x * wetGain;
       buffer[i] = static_cast<Sample>((1.0 - mMix) * x + mMix * wet);
+      mLastGainReductionDb = grDb * mMix;
     }
   }
 
@@ -173,6 +176,7 @@ struct CompressorProcessor::ChannelState
   double mAmount = 0.0;
   double mRatio = 1.0;
   double mMix = 1.0;
+  double mLastGainReductionDb = 0.0;
 };
 
 CompressorProcessor::CompressorProcessor(ChannelLayout layout) : mLayout(layout) {}
@@ -195,6 +199,17 @@ std::vector<ParameterDesc> CompressorProcessor::GetParameterDescs() const
     MakeDesc("mix", "Mix",
               "Blends between the untouched signal (0%) and the compressed signal (100%).", 0.0,
               100.0, kDefaultMixPercent, "%"),
+    ParameterDesc{
+      .id = "gain_reduction",
+      .name = "Gain Reduction",
+      .minValue = 0.0,
+      .maxValue = 120.0,
+      .defaultValue = 0.0,
+      .unit = "dB",
+      .flags = ParameterFlags::Output,
+      .description =
+        "Block-rate gain reduction on the loudest channel after Mix, in dB, for meters and "
+        "control wires. Makeup gain is not included."},
   };
 }
 
@@ -217,7 +232,11 @@ void CompressorProcessor::Reset()
     channel.mAmount = 0.0;
     channel.mRatio = 1.0;
     channel.mMix = 1.0;
+    channel.mLastGainReductionDb = 0.0;
   }
+
+  if (mOutputs != nullptr)
+    mOutputs[5].store(0.0, std::memory_order_relaxed);
 }
 
 void CompressorProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
@@ -234,6 +253,8 @@ void CompressorProcessor::Process(const ProcessContext& context, AudioBlock* con
   const int channels = ChannelCount(mLayout);
   const int frames = context.numFrames;
 
+  double gainReductionDb = 0.0;
+
   for (int channel = 0; channel < channels; ++channel)
   {
     ChannelState& state = mChannels[static_cast<std::size_t>(channel)];
@@ -242,6 +263,12 @@ void CompressorProcessor::Process(const ProcessContext& context, AudioBlock* con
     const Sample* input = inputs[0]->Channel(channel);
     std::copy(input, input + frames, output);
     state.Process(output, frames);
+    gainReductionDb = std::max(gainReductionDb, state.mLastGainReductionDb);
   }
+
+  if (mOutputs != nullptr)
+    mOutputs[5].store(std::isfinite(gainReductionDb) ? std::clamp(gainReductionDb, 0.0, 120.0)
+                                                     : 0.0,
+                      std::memory_order_relaxed);
 }
 } // namespace galah

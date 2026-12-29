@@ -199,7 +199,18 @@ std::vector<ParameterDesc> EnvelopeFollowerProcessor::GetParameterDescs() const
     "Scales the envelope output. 1.0 sends the measured level unchanged; larger values make "
     "it easier to drive filters or VCAs.";
 
-  return {mode, attack, release, gain};
+  ParameterDesc level;
+  level.id = "level";
+  level.name = "Level";
+  level.minValue = 0.0;
+  level.maxValue = std::numeric_limits<double>::infinity();
+  level.defaultValue = 0.0;
+  level.flags = ParameterFlags::Output;
+  level.description =
+    "Block-rate envelope level of the loudest channel after Gain, for control wires and "
+    "meters. The audio output stays sample-rate accurate.";
+
+  return {mode, attack, release, gain, level};
 }
 
 void EnvelopeFollowerProcessor::Prepare(const ProcessSetup& setup)
@@ -214,6 +225,9 @@ void EnvelopeFollowerProcessor::Reset()
 {
   for (double& envelope : mEnvelope)
     envelope = 0.0;
+
+  if (mOutputs != nullptr)
+    mOutputs[4].store(0.0, std::memory_order_relaxed);
 }
 
 void EnvelopeFollowerProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
@@ -240,6 +254,7 @@ void EnvelopeFollowerProcessor::Process(const ProcessContext& context, AudioBloc
     return;
 
   const int channels = std::min(ChannelCount(mLayout), outputs[0]->numChannels);
+  double level = 0.0;
 
   for (int channel = 0; channel < channels; ++channel)
   {
@@ -256,10 +271,16 @@ void EnvelopeFollowerProcessor::Process(const ProcessContext& context, AudioBloc
       envelope = target + coefficient * (envelope - target);
       const double value = rms ? std::sqrt(std::max(envelope, 0.0)) : envelope;
       output[frame] = static_cast<Sample>(value * gain);
+
+      if (frame + 1 == context.numFrames)
+        level = std::max(level, value * gain);
     }
 
     mEnvelope[channel] = envelope;
   }
+
+  if (mOutputs != nullptr)
+    mOutputs[4].store(std::isfinite(level) ? level : 0.0, std::memory_order_relaxed);
 }
 
 // ---- VcaProcessor ----

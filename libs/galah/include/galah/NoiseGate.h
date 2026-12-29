@@ -37,6 +37,7 @@ public:
 
   std::vector<ParameterDesc> GetParameterDescs() const override;
   void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
+  void SetOutputParameterValues(std::atomic<double>* values) override { mOutputs = values; }
 
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
@@ -50,5 +51,6 @@ private:
   std::vector<Sample> mSidechain;
   double mSampleRate = 0.0;
   const std::atomic<double>* mParameters = nullptr;
+  std::atomic<double>* mOutputs = nullptr;
 };
 } // namespace galah

@@ -56,8 +56,8 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `WaveshaperProcessor` | `waveshaper` | 1 in, 1 out (layout derived) | `mode` (stepped: Soft, Hard, Cubic, Fold, Diode, Tube, Rectify), `oversample` (stepped: 1x, 2x, 4x; `RequiresPrepare`) | curve as data; existing Soft/Fold/etc. indices and output unchanged; Diode is asymmetric exponential clipping, Tube algebraic saturation and Rectify full-wave rectification; reports 16 or 24 samples of latency at 2x/4x |
 | `BiasProcessor` | `bias` | 1 in, 1 out (layout derived) | `bias` - DC offset, unbounded | 10 ms smoothing; pair with `dc_block` after a nonlinearity |
 | `DcBlockerProcessor` | `dc_block` | 1 in, 1 out (layout derived) | `frequency` (Hz, default 10) | one-pole high-pass |
-| `NoiseGateProcessor` | `noise_gate` | 1 in, 1 out (layout derived) | `enabled` (boolean), `threshold` (dB, -90..0), `attack` (ms), `close_fade` (ms), `detect_smooth` (ms), `hold` (ms), `hysteresis` (dB) | downward-expander gate; linked detector across channels; zero latency |
-| `CompressorProcessor` | `compressor` | 1 in, 1 out (layout derived) | `amount` (%), `attack` (ms), `release` (ms), `ratio`, `mix` (%) | feed-forward RMS compressor with soft knee and coupled makeup; zero latency |
+| `NoiseGateProcessor` | `noise_gate` | 1 in, 1 out (layout derived) | `enabled` (boolean), `threshold` (dB, -90..0), `attack` (ms), `close_fade` (ms), `detect_smooth` (ms), `hold` (ms), `hysteresis` (dB), `gain` (0..1, `Output`) | downward-expander gate; linked detector across channels; `gain` publishes the block-rate gate gain for meters/control wires; zero latency |
+| `CompressorProcessor` | `compressor` | 1 in, 1 out (layout derived) | `amount` (%), `attack` (ms), `release` (ms), `ratio`, `mix` (%), `gain_reduction` (dB, `Output`) | feed-forward RMS compressor with soft knee and coupled makeup; `gain_reduction` publishes block-rate reduction after Mix (excluding makeup) on the loudest channel; zero latency |
 | `ReverbProcessor` | `reverb` | 1 in, 1 out (layout derived) | `mode` (stepped: Spring, Hall, Plate, Room, Chamber), `reverb` (%), `decay` (0..100%, default 50), `damping` (0..100%, default 50), `pre_delay` (0..200 ms, default 0), `low_cut` (0..1000 Hz, default 0) | 4 damped combs + 2 allpasses adding wet on top of dry; `decay`/`damping` at 50 keep each mode's original character (defaults preserve existing renders); `pre_delay` delays the wet path and `low_cut` removes lows from the reverb input; zero latency |
 | `SampleDelayProcessor` | `delay` | 1 in, 1 out (layout derived) | `delay` (samples, stepped, `RequiresPrepare`; max at construction) | reports its delay as latency and as a feedback break |
 | `MillisecondDelayProcessor` | `delay_ms` | 1 in, 1 out (layout derived) | `delay` (ms, `RequiresPrepare`; max at construction) | converted at the project sample rate |
@@ -73,7 +73,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `StereoMergeProcessor` | `stereo_merge` | 2 mono in (0 = `L`, 1 = `R`) -> stereo out | none | fixed layout; rebuilds stereo from independent channels (inverse of `stereo_split`) |
 | `PanProcessor` | `pan` | mono in -> stereo out | `pan` (-1..1, default 0) | fixed layout; equal-power law `angle = (pan + 1) * pi / 4`, left = cos(angle), right = sin(angle) (centre ~-3 dB, constant power); 10 ms smoothing |
 | `LfoProcessor` | `lfo` | 0 in -> 1 mono out | `waveform` (stepped: Sine, Triangle, Square, Saw Up, Saw Down, Sample & Hold), `rate` (0.01..1000 Hz), `phase` (0..360 deg) | fixed mono; audio-rate modulation source in -1..1; deterministic sample-and-hold; phase advances per sample |
-| `EnvelopeFollowerProcessor` | `envelope_follower` | 1 in -> 1 out (layout derived, same layout) | `mode` (stepped: Peak, RMS), `attack` (ms, 0..10000), `release` (ms, 0..10000), `gain` (%) | smooth positive modulation from input level; independent per-channel detector state; zero added latency |
+| `EnvelopeFollowerProcessor` | `envelope_follower` | 1 in -> 1 out (layout derived, same layout) | `mode` (stepped: Peak, RMS), `attack` (ms, 0..10000), `release` (ms, 0..10000), `gain` (%), `level` (linear, `Output`) | smooth positive modulation from input level; independent per-channel detector state; `level` publishes the block-rate envelope (after gain) of the loudest channel; zero added latency |
 | `VcaProcessor` | `vca` | 2 flexible in (signal, `Mod`) -> same-layout out | `depth` (linear/%, unbounded, default 1), `bias` (linear/%, unbounded, default 0) | `out = in * (bias + depth * mod)`; 10 ms smoothing of depth/bias; unconnected `Mod` reads 0 (default bias 0 silences; bias 1 passes through) |
 | `ModDelayProcessor` | `mod_delay` | 2 flexible in (signal, `Mod`) -> same-layout out | `time` (ms, 0..2000 max at construction), `depth` (ms, 0..200 max at construction), `feedback` (0..0.95, %), `mix` (0..1, %) | fractional linearly interpolated reads, per-channel rings allocated in `Prepare`, 10 ms smoothing; read time `time + depth * mod` clamped to [1 sample, capacity - 2]; reports zero latency; `FeedbackBreakSamples()` is 0 when `mix < 1`, else the floor of `max(1, time - depth)` at the prepared rate (1 before `Prepare`) |
 | `OscillatorProcessor` | `oscillator` | 1 optional `Mod` input -> 1 mono out | `waveform` (stepped: Sine, Triangle, Saw, Square, Pulse), `frequency` (Hz, 0.01..20000, default 440), `pulse_width` (0..1, default 0.5), `mod_depth` (octaves, -8..8, default 0) | fixed mono; base frequency smoothed over 10 ms; per-sample pitch mod `frequency * 2^(mod * mod_depth)` clamped below Nyquist; phase resets to 0 |
@@ -87,11 +87,23 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `ValueNode` | `value` | no audio ports | `value` - a number | internal plain value source; product exposure uses explicit `exposed_value`/`exposed_output` nodes |
 | `ExposedFileNode` | `exposed_file` | no audio ports | none | marker carrying inline `FileExposureConfig`; a `FileWire` connects it to a loader's `"file"` slot; UI-only, not a host parameter |
 | `ScaleOffsetNode` | `scale_offset` | no audio ports | `input`, `scale`, `offset`, `out` (`Output`) | out = offset + scale * input |
-| `MathNode` | `math` | no audio ports | `operation` (Add/Subtract/Multiply/Divide), `a`, `b`, `out` (`Output`) | arithmetic control node |
+| `MathNode` | `math` | no audio ports | `operation` (stepped: Add/Subtract/Multiply/Divide/Min/Max/Absolute/Power/Exponential/Logarithm/Square Root/Round/Sign/Modulo; existing indices 0..3 unchanged), `a`, `b`, `out` (`Output`) | arithmetic control node; unary operations use `a`; non-finite or domain-invalid results become 0 |
+| `CompareNode` | `compare` | no audio ports | `operation` (stepped ==, !=, <, <=, >, >=), `a`, `b`, `out` (Boolean `Output`) | compares two values; non-finite operands produce 0 |
+| `ThresholdNode` | `threshold` | no audio ports | `input`, `threshold` (default 0.5), `hysteresis` (default 0.1), `out` (Boolean `Output`) | Schmitt trigger: on at >= threshold, off below threshold - hysteresis; state resets off |
+| `LogicOperationNode` | `logic` | no audio ports | `operation` (stepped AND/OR/XOR/NOT), `a`, `b`, `out` (Boolean `Output`) | Boolean control gate; inputs >= 0.5 are true, non-finite is false; NOT uses `a` |
+| `LookupNode` | `lookup` | no audio ports | `select` (stepped 1..8), `value0`..`value7`, `out` (`Output`) | selects one of eight stored values; `select` rounds and clamps |
+| `RemapNode` | `remap` | no audio ports | `input`, `in_min`, `in_max`, `out_min`, `out_max`, `shape` (stepped Linear/Exponential/Logarithmic/Power), `curve` (0.01..10, default 1), `out` (`Output`) | clamps input to the input range, applies the curve, maps onto output range (reversed ranges work) |
 | `ClampNode` | `clamp` | no audio ports | `input`, `min`, `max`, `out` (`Output`) | limits a value between two bounds |
-| `TempoSyncNode` | `tempo_sync` | no audio ports | `division` (stepped 1/4..1/32), `out` (`Output`, ms) | turns a note division into ms from `ProcessContext::tempoBpm` |
-| `UnitConversionNode` | `unit_conversion` | no audio ports | `input`, `from`, `to`, `out` (`Output`) | percent/linear/dB/Hz/kHz/samples/ms conversions |
+| `TempoSyncNode` | `tempo_sync` | no audio ports | `division` (stepped: existing 1/4, 1/8, 1/8D, 1/8T, 1/16, 1/32 plus 1/1, 1/2, 1/2D, 1/2T, 1/4D, 1/4T, 1/16D, 1/16T, 1/32D, 1/32T, 1/64), `out` (`Output`, ms), `multiplier` (0..64, default 1), `bpm` (`Output`, BPM) | turns a note division (times multiplier) into ms from `ProcessContext::tempoBpm` and publishes the current tempo (`bpm` = 0 when no tempo) |
+| `UnitConversionNode` | `unit_conversion` | no audio ports | `input`, `from`, `to` (stepped: percent, linear, db, hz, khz, samples, ms, s, bpm, period ms, midi, semitones, cents, ratio; existing indices 0..6 unchanged), `out` (`Output`) | converts within amplitude (percent/linear/dB), frequency/tempo/pitch (Hz/kHz/BPM/period ms/MIDI), time (samples/ms/s at the project rate) and ratio (semitones/cents/ratio); cross-dimension pairs leave the value unchanged |
 | `SelectNode` | `select` | no audio ports | `select` (stepped A/B), `a`, `b`, `out` (`Output`) | chooses A or B |
+| `SlewNode` | `slew` | no audio ports | `input`, `rise_ms` (0..10000), `fall_ms` (0..10000), `out` (`Output`) | block-rate slew limiter; times are for a full 0-to-1 move and 0 follows immediately; state resets to 0 |
+| `LatchNode` | `latch` | no audio ports | `set`, `reset`, `toggle`, `out` (Boolean `Output`) | remembers state; Reset wins over Set, Toggle flips on rising edges; state resets off |
+| `EdgeNode` | `edge` | no audio ports | `input`, `mode` (stepped Rising/Falling/Change), `out` (Boolean `Output`) | one-block pulse on the selected Boolean edge; previous state resets off |
+| `SampleHoldNode` | `sample_hold` | no audio ports | `input`, `trigger`, `out` (`Output`) | captures Input on a rising Trigger edge and holds it; resets to 0 |
+| `ClockNode` | `clock` | no audio ports | `rate` (Hz, 0.01..1000), `pulse` (Boolean `Output`), `phase` (`Output`, 0..1) | block-rate control clock; advances phase by rate * block length, pulses when a cycle wraps |
+| `CounterNode` | `counter` | no audio ports | `trigger`, `reset`, `min`, `max` (default 0..7), `step` (default 1), `mode` (stepped Wrap/Clamp), `out` (`Output`) | steps on rising Trigger edges between Min and Max, wrapping on the step grid or clamping; Reset returns to Min |
+| `RandomNode` | `random` | no audio ports | `trigger`, `out` (`Output`) | holds a deterministic random value in -1..1 refreshed on rising Trigger edges; Reset restarts the same sequence |
 | `IsMonoNode` | `is_mono` | no audio ports | `out` (Boolean `Output`) | 1 when the containing graph's external input layout is mono, else 0; layout delivered by `Compile` via `SetGraphInputLayout` |
 | `IsStereoNode` | `is_stereo` | no audio ports | `out` (Boolean `Output`) | 1 when the containing graph's external input layout is stereo, else 0; mutually exclusive with `is_mono` |
 | `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor |
@@ -213,7 +225,7 @@ decisions describe Phases 2-5 until those phases land.
   through the normal rebuild lifecycle. Per-signal probing is not part of
   these nodes.
 - **Pitch shifter method/quality and detector.** `pitch_shift` exposes stepped
-  `method` (`Time Domain` = dual delay-line crossfade; `Phase Vocoder` = STFT
+  `method` (`Time Domain` = phase-aligned dual read-pointer crossfade; `Phase Vocoder` = STFT
   time-scale + resampling with phase propagation) and `quality`
   (`Fast`/`Balanced`/`High`, selecting window/frame size). Both are
   `RequiresPrepare` because changing them changes latency and/or work
@@ -229,6 +241,21 @@ decisions describe Phases 2-5 until those phases land.
   `Output` parameters while passing audio through without added latency.
   Implementation is original MIT-compatible DSP (including any FFT) with all
   buffers allocated in `Prepare()`.
+- **Block-rate control additions (implemented 2026-12-29).** Logic nodes remain
+  zero-audio-port processors evaluated once per block in the control pass;
+  their output parameters carry `ParameterFlags::Output` and their stepped or
+  Boolean inputs are snapped by the graph (non-finite values fall back safely;
+  node math clamps or returns 0 rather than propagating NaN/Inf). `compare`,
+  `threshold`, `logic`, `lookup`, `remap`, `slew`, `latch`, `edge`,
+  `sample_hold`, `clock`, `counter` and `random` fill the comparison,
+  multi-way selection, curve, stateful-control and control-source gaps;
+  `math` appends function operations and `unit_conversion`/`tempo_sync` append
+  new units/divisions/parameters without changing existing indices. Analysis
+  and dynamics nodes publish block-rate `Output` parameters (`pitch_detector`
+  frequency/level/confidence, `envelope_follower` level, `compressor`
+  gain_reduction, `noise_gate` gain, `meter` levels) for meters, tuner displays
+  and control wires; these are read on the next control pass after the audio
+  block that wrote them.
 
 ## Decisions in this draft
 

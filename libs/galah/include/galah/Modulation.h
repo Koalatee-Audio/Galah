@@ -73,6 +73,7 @@ public:
 
   std::vector<ParameterDesc> GetParameterDescs() const override;
   void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
+  void SetOutputParameterValues(std::atomic<double>* values) override { mOutputs = values; }
 
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
@@ -82,6 +83,7 @@ public:
 private:
   ChannelLayout mLayout = ChannelLayout::Mono;
   const std::atomic<double>* mParameters = nullptr;
+  std::atomic<double>* mOutputs = nullptr;
   double mSampleRate = 0.0;
   double mEnvelope[kMaxChannels] = {};
 };
