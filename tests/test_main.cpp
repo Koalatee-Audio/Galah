@@ -22,6 +22,7 @@ void RunNewProcessorChecks();
 void RunNodeEnabledChecks();
 void RunParameterChecks();
 void RunPitchChecks();
+void RunPitchShiftChecks();
 void RunProcessorChecks();
 void RunProductChecks();
 void RunRoutingChecks();
@@ -71,6 +72,7 @@ int main()
   RunNodeEnabledChecks();
   RunParameterChecks();
   RunPitchChecks();
+  RunPitchShiftChecks();
   RunProcessorChecks();
   RunProductChecks();
   RunRoutingChecks();

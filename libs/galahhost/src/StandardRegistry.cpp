@@ -18,6 +18,7 @@
 #include "galah/NoiseGate.h"
 #include "galah/Oscillator.h"
 #include "galah/PitchDetector.h"
+#include "galah/PitchShift.h"
 #include "galah/Reverb.h"
 #include "galah/Routing.h"
 #include "galah/SvfProcessor.h"
@@ -86,6 +87,8 @@ ProcessorRegistry MakeStandardRegistry()
                     { return std::make_unique<BitcrusherProcessor>(); });
   registry.Register("pitch_detector", [](const NodeDesc&)
                     { return std::make_unique<PitchDetectorProcessor>(); });
+  registry.Register("pitch_shift", [](const NodeDesc&)
+                    { return std::make_unique<PitchShiftProcessor>(); });
   registry.Register("switch", [](const NodeDesc& node)
                     { return std::make_unique<SwitchProcessor>(
                         SwitchOutputsFromNode(node), false, SwitchSelectFromNode(node)); });

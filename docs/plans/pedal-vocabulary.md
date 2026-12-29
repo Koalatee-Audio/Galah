@@ -42,8 +42,8 @@ Follow the existing design rules:
 
 **Current state (2026-12-29):** Phase 0 decisions and Phase 1 are complete;
 Phase 2 is in progress (`is_mono`/`is_stereo` layout queries,
-`oscillator`/`bitcrusher`/`pitch_detector` landed and the waveshaper/echo/
-reverb extensions); Phases 2-5 remain open. Runtime NAM/IR file selection
+`oscillator`/`bitcrusher`/`pitch_detector`/`pitch_shift` landed and the
+waveshaper/echo/reverb extensions); Phases 2-5 remain open. Runtime NAM/IR file selection
 (`nam_loader`/
 `ir_loader`, `exposed_file`, `file_selector`), host-driven input layout and
 fit/scale product windows landed separately on 2026-12-28. Phase 1 made
@@ -59,9 +59,10 @@ canvas (verified by an off-screen capture and, on 2026-12-29 in Roam, with
 real mouse drags in GalahLab from the LFO output to the SVF and VCA `Mod`
 sockets; both wires connected on input port 1 and the preview stayed `ok`).
 GalahStudio's preview canvas shows product UI elements rather than graph
-ports; it runs the same compiled graph. The standard registry now registers 48
-type IDs (Phase 2 added `is_mono`, `is_stereo`, `oscillator`, `bitcrusher` and
-`pitch_detector`); `LabTypes()` has 49 entries including `subgraph`. Phase 1 verification: release build and
+ports; it runs the same compiled graph. The standard registry now registers 49
+type IDs (Phase 2 added `is_mono`, `is_stereo`, `oscillator`, `bitcrusher`,
+`pitch_detector` and `pitch_shift`); `LabTypes()` has 50 entries including
+`subgraph`. Phase 1 verification: release build and
 `ctest --preset release`; ASan build of `galah_tests` and `ctest --preset
 asan` also passed. See `tests/test_nam.cpp`, `test_band_path.cpp`,
 `test_routing.cpp`, `test_modulation.cpp`, `test_svf.cpp` and
@@ -430,7 +431,7 @@ domain snapping and control-cycle rules.
 **Pitch shift/detector decisions (2026-12-29).**
 
 - `pitch_shift` has two stepped selectors in addition to `semitones` and `mix`, both marked `RequiresPrepare` because they change latency and/or algorithm allocation:
-  - `method`: `Time Domain` (default) is the dual delay-line crossfade shifter (polyphonic, low CPU, live/performance use). `Phase Vocoder` is STFT time-scale plus resampling with phase propagation (smoother sustained pitch for recording/mixing/rendering, higher CPU and latency).
+  - `method`: `Time Domain` (default) is the phase-aligned dual read-pointer crossfade shifter (polyphonic, low CPU, live/performance use; jump points are picked by correlation search so periodic tones stay phase-coherent instead of accumulating a pitch offset). `Phase Vocoder` is STFT time-scale plus resampling with phase propagation (smoother sustained pitch for recording/mixing/rendering, higher CPU and latency).
   - `quality`: `Fast`, `Balanced` (default) or `High`, choosing the window/frame size. Time Domain uses 256/512/1024-sample windows (~5.3/10.7/21.3 ms at 48 kHz). Phase Vocoder uses 1024/2048/4096-sample frames (~21.3/42.7/85.3 ms order; the exact latency including hop/resampler alignment is measured and reported, never hidden). The dry path is delayed to the same latency inside `pitch_shift` when `mix` blends wet and dry.
   - Changing `method` or `quality` rebuilds/re-prepares the graph through the normal `RequiresPrepare` path so `LatencySamples()`, host PDC and buffers update; `semitones` and `mix` remain live parameters. The default `Time Domain` + `Balanced` is ~10.7 ms at 48 kHz, leaving room for a typical ASIO round trip under 20 ms. Both selectors are ordinary processor parameters, so final products can expose either or both through `exposed_value` nodes and `selector` UI elements (for example a live preset defaulting to Time Domain/Balanced and a studio preset exposing Phase Vocoder/High).
   - All buffers/FFT scratch are allocated in `Prepare()` for the selected method/quality; `Process()` never allocates. Implement original MIT-compatible DSP (own FFT for the phase vocoder; no third-party code). Tests cover every method/quality combination for pitch accuracy, reported latency, `RequiresPrepare`, reset and no process allocation.
@@ -703,11 +704,20 @@ one is unchecked unless its open item is explicitly deferred.
   section; add stateful control helpers (slew, latch/toggle, edge/one-shot,
   sample-and-hold) and expose block-rate outputs from envelope/pitch analysis
   nodes; add descriptions and tests for every new logic node.
-- [ ] Add `pitch_shift` (Time Domain and Phase Vocoder methods with
+- [x] Add `pitch_shift` (Time Domain and Phase Vocoder methods with
   Fast/Balanced/High `RequiresPrepare` quality selectors), `pitch_detector`
   (YIN), `oscillator` and `bitcrusher` with parameter/description metadata,
   latency and output-parameter tests; verify method/quality rebuilds update
   latency/PDC and no allocations occur in `Process()` (and ASan if available).
+  - Implemented (2026-12-29): `pitch_shift` with Time Domain phase-aligned
+    dual read-pointer crossfade (correlation-selected jump lag, overlapping
+    crossfade, exact unity-pitch delayed copy) and Phase Vocoder STFT, all six
+    method/quality combinations tested for metadata, latency, dry alignment,
+    upward/downward pitch accuracy, live semitone changes and reset; buffers
+    and FFT tables allocated in `Prepare()`. `tests/test_pitch.cpp` also covers
+    `pitch_detector` (YIN), with `oscillator`/`bitcrusher` in
+    `tests/test_synthesis.cpp`. Registries, contract and state-version docs
+    updated; release `ctest` passed (ASan verified on this change set).
 - [x] Append `Diode`, `Tube` (if kept) and `Rectify` modes to `waveshaper`;
   preserve existing mode indices and golden curves; add tests.
   - Implemented (2026-12-29): appended `Diode` (asymmetric exponential),

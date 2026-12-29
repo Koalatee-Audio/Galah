@@ -19,6 +19,7 @@
 #include "galah/NoiseGate.h"
 #include "galah/Oscillator.h"
 #include "galah/PitchDetector.h"
+#include "galah/PitchShift.h"
 #include "galah/Reverb.h"
 #include "galah/Routing.h"
 #include "galah/SvfProcessor.h"
@@ -72,6 +73,8 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<BitcrusherProcessor>(); });
   registry.Register("pitch_detector", [](const NodeDesc&)
                     { return std::make_unique<PitchDetectorProcessor>(); });
+  registry.Register("pitch_shift", [](const NodeDesc&)
+                    { return std::make_unique<PitchShiftProcessor>(); });
   registry.Register("switch", [](const NodeDesc& node)
                     { return std::make_unique<SwitchProcessor>(
                         SwitchOutputsFromNode(node), false, SwitchSelectFromNode(node)); });
@@ -234,9 +237,12 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "A tone generator: sine, triangle, saw, square or pulse, with optional pitch modulation."},
     {"bitcrusher", "", "", "Distortion",
      "Lo-fi bit-depth reduction and sample hold for gritty digital distortion."},
-    {"pitch_detector", "", "", "Utility",
+    {"pitch_detector", "", "", "Pitch",
      "Measures the pitch of a signal and reports frequency, level and confidence while passing "
      "the audio through."},
+    {"pitch_shift", "", "", "Pitch",
+     "Shifts pitch in semitones with selectable Time Domain or Phase Vocoder methods and "
+     "Fast/Balanced/High quality."},
     {"switch", "", "", "Routing",
      "Gates one input into one of N outputs, like a selector switch: exactly one output "
      "is open."},
