@@ -99,8 +99,8 @@ follows graph node order.
 input carries a transient `ChannelLayout` in its `GraphEndpoint` that the
 caller supplies before `Compile`: `ProductRuntime::Prepare/Rebuild` takes the
 host's input layout (the DAW's connected channels, or the standalone product's
-input mode), and GalahLab's footer toggle supplies a test-only layout. It is
-never persisted in graph state, presets or lab documents. `Compile` propagates
+input mode), and the GalahLab/GalahStudio footer toggles supply a test-only
+layout. It is never persisted in graph state, presets or lab documents. `Compile` propagates
 layouts along wires: layout-flexible
 processors (`IsLayoutFlexible()`, nearly all processors) adopt the widest layout
 reaching their inputs, and a mono wire feeding a stereo flexible node is

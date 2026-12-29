@@ -3,7 +3,7 @@
 **Status:** proposed (review complete, Phases 0-6 open; nothing in this plan is
 implemented yet).
 **Created:** 2026-12-27.
-**Updated:** 2026-12-28.
+**Updated:** 2026-12-29.
 **Basis:** review of the current processor and logic vocabulary, `galahiplug`
 controls, Control Gallery and product host behavior against the guitar/bass
 pedal families.
@@ -38,12 +38,13 @@ Follow the existing design rules:
 
 ## Handoff - how to pick this up
 
-**Current state (2026-12-28):** the vocabulary review is complete and this
+**Current state (2026-12-29):** the vocabulary review is complete and this
 plan is proposed; no processor, UI or format work from it has started. Runtime
-NAM/IR file selection (`nam_loader`/`ir_loader`, `exposed_file`, `file_selector`)
-and host-driven input layout landed separately on 2026-12-28; they do not
-implement any Phase 0-6 item below. The plan and its links from `README.md`,
-`AGENTS.md`, `docs/plans/galah-platform.md` and
+NAM/IR file selection (`nam_loader`/`ir_loader`, `exposed_file`, `file_selector`),
+host-driven input layout and fit/scale product windows landed separately on
+2026-12-28; GalahStudio project JSON is now v3 (`file_selector` was its last
+schema addition). None of these implement a Phase 0-6 item below. The plan and
+its links from `README.md`, `AGENTS.md`, `docs/plans/galah-platform.md` and
 `docs/design/processor-contract.md` are the only related changes.
 
 1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md` (if present),

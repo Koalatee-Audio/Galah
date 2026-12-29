@@ -52,6 +52,7 @@ documents and descriptors are not supported.
 | `tests` | Headless unit tests for the libraries, graph formats, studio projects and host runtime |
 | `docs/plans` | Platform plan, pedal vocabulary plan and backlog |
 | `docs/design` | State formats (`state-versions.md`) and processor contract (`processor-contract.md`) |
+| `docs/working-notes` | Subject guides for working on Galah: build/tests, tools, capture, formats, host, iPlug2 and assets |
 | `installer` + `scripts` | Inno Setup script, capture/validation helpers and installer build script |
 
 ## Build and test
@@ -94,7 +95,7 @@ Only Windows has been built and run so far. Tests can also be run with the
   `project.galahstudio.json` (metadata including semantic `product.version`,
   UI spec/theme and element bindings including `file_selector`),
   `main.galahlab.json`, `labs/` for referenced lab files and `resources/` for
-  fonts/images.
+  fonts/images. Project v3 is current; older project drafts are rejected.
 - **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2,
   embedding graph chunk/JSON v9 (v7/v8 upgrade through the graph codecs);
   selected file paths travel in the graph node state.
@@ -114,7 +115,9 @@ platform plan lives in
 [`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), the processor,
 logic and UI vocabulary plan for guitar/bass pedals in
 [`docs/plans/pedal-vocabulary.md`](docs/plans/pedal-vocabulary.md), and
-deferred ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md).
+deferred ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md). Practical
+build, tooling and iPlug2 notes are collected in
+[`docs/working-notes/README.md`](docs/working-notes/README.md).
 
 ## Installer (Windows)
 

@@ -53,6 +53,8 @@ rules, stop and ask instead of guessing.
   is the base a product derives from; a product supplies its embedded studio
   archive, its skin and its `config.h`, not the plumbing.
 - **`docs/plans/`** - long-lived plans.
+- **`docs/working-notes/`** - working notes, gotchas and workflow details
+  split by subject.
 - **`src/`** - tools: whole applications built on the platform (`GalahLab`
   pure graph editor and `GalahStudio` product UI editor).
 - **`tests/`** - first-party tests for the libraries.
@@ -163,178 +165,11 @@ are implemented. See `docs/design/state-versions.md` for the formats and
 
 ## Working notes
 
-- Build one target at a time (`cmake --build --preset release --target
-  GalahLab-app`). The first build of an iPlug2 target compiles the framework
-  and can take many minutes: start it in the background instead of blocking.
-  Targets: `GalahLab-app`, `GalahStudio-app`, `BinChicken-app`,
-  `BinChicken-vst3`, `BinChicken-clap`, `ControlGallery-app`, `galah_tests`;
-  executables land in `build/out/`. Presets: `windows-x64`, `release`, `debug`,
-  `asan`, `wasm`.
-- Never run two MSBuild/`cmake --build` invocations against the same build
-  tree at once: `BinChicken-vst3` and `BinChicken-clap` (and other formats)
-  share the same intermediate `.lib`/`.exp` and one fails with `LNK1104`.
-  Run targets sequentially, or one full `cmake --build --preset release`.
-- Never deploy local builds into the user's plugin library: `IPLUG_DEPLOY_PLUGINS`
-  stays OFF so plugins remain in `build/out/`, and the host is pointed at that
-  folder for development. Only a deliberate release installs into the common
-  VST3/CLAP folders.
-- The unit tests use the first-party harness in `tests/test_harness.h`
-  (`CHECK`, `CHECK_EQ`, `CHECK_NEAR`): a new test file goes into
-  `tests/CMakeLists.txt` and its `Run*Checks` into `tests/test_main.cpp`.
-- `galah_tests` links only `Galah::galah`. To test product-side code, compile
-  the specific sources into the test target (see the `if(TARGET galahhost)`
-  block in `tests/CMakeLists.txt`): `GraphDocument`, `UiSpec`,
-  `ProductRuntime`, `ProductPresets`, `ProductState` and `StandardRegistry`
-  are headless and need no iPlug2.
-- `galahiplug` is an INTERFACE library: iPlug2 sources compile inside each
-  consuming plugin target, so a change there is verified by building the app.
-- UI changes are verified by launching the app off-screen and capturing its
-  window with `scripts/capture-window.ps1` (Windows). This is safe in Den mode
-  because it only starts the app in the background. GalahLab startup hook:
-  `GALAH_LAB_DOCUMENT` (open a pure `.galahlab.json` graph). GalahStudio
-  startup hooks: `GALAH_STUDIO_ARCHIVE` (open a `.galahstudio.zip`),
-  `GALAH_STUDIO_LAB` (import a main `.galahlab.json` plus its `resources/`
-  folder), `GALAH_STUDIO_NEW_PROJECT` (open the new-project modal;
-  `GALAH_STUDIO_NEW_PROJECT_LAB` preloads a lab path), `GALAH_STUDIO_LAYOUT`
-  (start in box-drag mode), `GALAH_STUDIO_LIVE` (start in the interactive live
-  preview), `GALAH_STUDIO_ADD_ELEMENT` (open the add-element modal) and
-  `GALAH_STUDIO_THEME` (open the theme editor).
-  Synthetic mouse/keyboard input is only allowed in Roam mode; put scratch
-  driver scripts under `.agent/temp/<branch>/`.
-- GalahLab is the pure graph editor (`.galahlab.json`); exposed parameters are
-  explicit `exposed_value`/`exposed_output` nodes configured inline on the
-  canvas. GalahStudio is one unified designer view:
-  the left block has product metadata, the UI element list with add/edit/
-  duplicate/delete/order actions, and canvas size/tempo/theme/layout controls;
-  the main area is the preview canvas (layout box editing is the default and
-  LIVE toggles the interactive preview). Add/edit open a modal built on
-  `ModalPopupControl` with a `ListControl` of element types on the left and the
-  selected element's properties on the right, with CREATE/CANCEL or
-  UPDATE/CANCEL actions; delete uses the confirmation modal. Clicking a modal
-  backdrop dismisses the modal. Undo/redo uses 100-entry snapshot histories
-  (`Ctrl+Z` / `Ctrl+Shift+Z` and header buttons).
-- Current split formats (see `docs/design/state-versions.md`):
-  `.galahlab.json` v11 (pure graph, positions, inline exposed-node config,
-  `exposed_file` file wires and `subgraph` relative paths; graph chunk/JSON
-  v9); `.galahstudio.zip` archive v1, project JSON v3
-  (`project.galahstudio.json` with metadata including `product.version`, UI
-  spec/theme, `main.galahlab.json`, `labs/` dependency lab files and
-  `resources/`); product state and `.galahpreset` v2 (outer layout embeds graph
-  v9 and loads v7/v8 through the graph upgrade).
-  `galah_add_product()` supplies iPlug's `PLUG_VERSION_HEX` and
-  `PLUG_VERSION_STR` compile definitions from `product.version`; product
-  `config.h` files keep their version macros behind `#ifndef` fallbacks.
-  Legacy `ProductDescriptor`, old single product documents,
-  `ProductRuntime::Load`, the JSON `ProductPlugin` constructor and legacy
-  `galah_add_product()` JSON branch are removed; old formats are rejected.
-  Logic blocks (value, math, scale_offset, clamp, tempo_sync, unit_conversion,
-  select) are graph nodes connected by plain `GraphDesc::controlWires`;
-  exposure is configured inline on explicit `exposed_value`/`exposed_output`
-  nodes. Footswitch and LED elements bind to an exposed parameter through
-  their ordinary `parameter` field; there is no implicit host footswitch or
-  bypass parameter. Node channel layouts are derived by `Compile` from external
-  input layouts, not from a per-node parameter. The host supplies the input
-  layout at runtime (`ProductRuntime::Prepare/Rebuild`; GalahLab's footer
-  toggle is a test-only stand-in) and it is never persisted in graph state,
-  presets or lab documents (`GraphEndpoint::layout` is transient).
-  `UiSpec.h`/`UiSpec.cpp` are compiled headlessly into `galah_tests`, so they
-  must never reference iPlug2 types (colors are stored as plain `UiColor`).
-- `galah::ParameterFlags::Output` marks parameters written by a processor for
-  the UI (the `meter` node's `levelL`/`levelR`); they stay in the flattened
-  namespace and the store but are never registered as host parameters
-  (`ProductParameters.h`, `ProductPlugin::HostIndex`, `ProductRuntime`).
-- iPlug2 gotcha: in a CLAP build the unqualified name `Plugin` resolves to
-  `clap::helpers::Plugin`'s injected class name, not the `iplug::Plugin` alias,
-  so a product must write `iplug::Plugin` in its constructor initializer and
-  in qualified base calls (`iplug::Plugin::OnRestoreState()`).
-- Assets: the `.galahstudio.zip` archive carries them under `resources/`
-  (GalahStudio imports the `resources/` folder next to an imported lab file).
-  `galah_add_product()` (`libs/galahhost/cmake/Galahhost.cmake`) embeds the
-  whole archive as `kProductArchiveData`/`kProductArchiveSize`; the wrapper
-  loads archive fonts under their file stem and images by file name. Nothing
-  needs to be listed in `main.rc` or deployed next to the binary. iPlug2's
-  NanoVG `LoadBitmap` only decodes `.png`, `.jpg` and `.jpeg`
-  (`BitmapExtSupported`), so keep image assets to those. The fixed product
-  chrome draws Remix icons and the fontaudio input glyph, so product archives
-  include `resources/fonts/remixicon.ttf` and `resources/fonts/fontaudio.ttf`.
-  The example lab copy in `src/GalahLab/copy-example.cmake` is optional by
-  design: removing
-  `examples/GalahLab` must never break the build.
-- iPlug2 gotcha: `IVStyle`'s default label/value text is black
-  (`DEFAULT_TEXT_FGCOLOR`). A theme-driven control must build its `IVStyle`
-  from the Theme (see `DialKnobControl::ThemedStyle`); otherwise its text is
-  invisible in dark mode.
-- iPlug2 gotcha: call `IGraphics::AttachControl()` before `SetDisabled()` on a
-  control. `SetDisabled()` calls `SetDirty()`/`SetValue()`, which needs the
-  control to be attached first; disabling before attaching crashes (this
-  affected the document UI factory's inactive-parameter handling).
-- iPlug2 gotcha: `BundleResourcePath` is only implemented for VST3 on Windows.
-  A standalone app gets an empty path and must fall back to `PluginPath`.
-- iPlug2 gotcha: `IControl` values are **normalized** (0..1), even for a
-  parameter with a wider range. Convert with `IParam::ToNormalized` /
-  `FromNormalized` before a control writes a parameter value, or every position
-  past the first two clips to 1.
-- iPlug2 gotcha: `IControl::OnMouseUp()` receives `mod.L == false` on Windows
-  because the button is already released when the up event arrives. Do not gate
-  a button's click on `mod.L` in `OnMouseUp()`; record the press in
-  `OnMouseDown()` and check `mRECT.Contains(x, y)` on release, like
-  `ActionButtonControl` and `IconButtonControl`. (`PresetDropdownControl` had
-  this bug and was unclickable until fixed.)
-- iPlug2 gotcha: in an off-screen capture with synthesized input, raise the
-  window first (topmost) and keep the cursor off child controls when sending
-  wheel events - controls swallow the wheel. `PrintWindow` includes the 8 px
-  border and 31 px caption, so the capture image is offset from the client
-  area by those; compute click points from `ClientToScreen`, not
-  `GetWindowRect`. The black band around a printed capture is that unpainted
-  frame, not app chrome: the client area is the
-  `(8, 31, width - 16, height - 39)` sub-rect (420x620 for Bin Chicken).
-- iPlug2 gotcha: every image/font a product UI references must be packaged
-  under `resources/` in its `.galahstudio.zip`. A missing image fails silently
-  in the product (invalid bitmap, nothing drawn) while GalahStudio still shows
-  it from disk - when the product looks different from Studio, check the
-  archive's `resources/` first.
-- Product presets and host state: when a preset is applied from the editor,
-  call `DirtyParametersFromUI()` after writing parameter values so a VST3 host
-  updates its parameter view in a group edit; host-initiated restores keep
-  using `OnParamReset`/`OnRestoreState` without it. Never leave test presets
-  in `%APPDATA%\Koalatee Audio` after UI checks.
-- Layout clipping: only `UiElementType::Image` may be dragged/resized/nudged
-  outside the canvas in `UiLayoutControl`; `UiBinding::clipBounds` clips image
-  drawing to the canvas (the lab preview uses its fitted frame, `galahhost`
-  the editor bounds), and `UiLayoutControl::Draw` clips element boxes too.
-- iPlug2 gotcha: Windows headers define `small` (and `near`/`far`) as macros,
-  so never use those identifiers as struct field or variable names in headers
-  compiled with iPlug2 on Windows.
-- Installer: `installer/Galah.iss` (Inno Setup, per-user) packages both
-  `GalahLab.exe` and `GalahStudio.exe` as selectable components plus the
-  notices/licenses. `scripts/build-installer.ps1` builds the app targets and
-  writes `build/installer/Galah-Setup-<version>.exe` using ISCC from Inno Setup
-  7/6; the version defaults to the root `CMakeLists.txt` project version.
-- Commit messages are one imperative sentence about the change ("Add ...",
-  "Record ...", "Fix ..."), with no type prefixes.
-- The split formats above are the current tree and are documented in
-  `docs/design/state-versions.md`; `docs/plans/galah-platform.md` tracks the
-  remaining phases, `docs/plans/pedal-vocabulary.md` covers the processor,
-  logic and UI vocabulary for guitar/bass pedals, and `docs/plans/backlog.md`
-  holds deferred work.
-- Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
-  holds the shared geometry (header with the centred preset dropdown in every
-  format; standalone-only footer with the status readout, the input Mono/Stereo
-  toggle and the settings button), GalahLab and GalahStudio use the same footer
-  for their status readout, test-only input Mono/Stereo toggle and settings
-  cog, and GalahStudio draws product placeholders with the same functions.
-  Both tools reserve iPlug's 20 px corner-resizer square to the right of the
-  footer controls because the resizer wins hit testing over ordinary controls.
-  Products fit/scale their designed `UiSpec` canvas centered in the host or
-  standalone window (the GalahStudio preview mapping): `ProductPlugin` rebuilds
-  the layout on resize, scales the theme/element/chrome coordinates from
-  `UiSpec.width`/`height`, and products set `PLUG_HOST_RESIZE 1`; the Windows
-  standalone wrapper also adds a resizable frame. Its
-  measurements come from `galahiplug::Theme::chrome` (derived from the type
-  scale and padding by `Theme::ResetChrome()`); don't hard-code chrome sizes.
-  User presets are `.galahpreset` JSON files under `<user config>/<manufacturer>/
-  <product>/presets`; every state format and its migration path is listed in
-  `docs/design/state-versions.md`.
+Lessons, gotchas, tool details and workflow notes live in
+[`docs/working-notes/`](docs/working-notes/README.md), one file per subject:
+build/tests, editor tools, UI capture, formats/state, product host,
+galahiplug/iPlug2, assets/installer and workflow. Add new findings there
+instead of growing this file.
 
 ## Verification
 
@@ -375,5 +210,7 @@ ctest --preset release
 
 - The change builds and the tests pass (or the unverified part is reported).
 - The diff is focused and follows the dependency direction above.
+- Documentation and README/plan files are updated when the change affects
+  behaviour, formats, tooling, UI or project vocabulary.
 - No scratch files or build artifacts are left outside the ignored folders.
 - Changes remain uncommitted unless the user asked for a commit.

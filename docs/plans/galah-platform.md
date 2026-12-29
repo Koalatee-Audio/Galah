@@ -8,7 +8,7 @@ is the first product - P0-P8 done, final listening acceptance is still a
 manual check; G12 is not started; G13's only open item is a manual interactive
 canvas-editing check).
 **Created:** 2026-12-16.
-**Updated:** 2026-12-28.
+**Updated:** 2026-12-29.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
 before G1. Each later phase depends on the previous one; the product phases
 also depend on the Dropbear Loader checkout.
@@ -614,3 +614,4 @@ None right now.
 | 2026-12-28 | Runtime NAM/IR file selection | Done | `nam_loader`/`ir_loader` (mono or per-channel stereo), `exposed_file` + `fileWires`, `FileSelectorControl`/`file_selector`, path persistence in node state and host rebuild; graph chunk/JSON v8 then v9 (input layout dropped), lab v11; ctest, VST3 validator and manual hosted VST3 file selection passed. Temporary LoaderTest example used for verification and removed before merge |
 | 2026-12-28 | Host-driven input layout | Done | External input layouts are no longer persisted; `ProductRuntime::Prepare/Rebuild` take the host layout (DAW channel count or standalone input setting); GalahLab and GalahStudio footers carry status, test-only Mono/Stereo toggle and settings cog, with the resize-corner space reserved; merged into Develop |
 | 2026-12-28 | Product fit/scale windows | Done | Products fit/scale the designed `UiSpec` canvas centered on resize like GalahStudio's preview; `ProductPlugin` rebuilds scaled layout/theme/chrome, examples set `PLUG_HOST_RESIZE 1`, Windows standalone gets a resizable frame; merged into Develop |
+| 2026-12-29 | GalahStudio project v3 | Done | `StudioProject::kProjectVersion` bumped to 3 (adds `file_selector`), v1/v2 project JSON rejected without migration; `BinChicken.galahstudio.zip` updated; docs/tests updated and merged/pushed to Develop |

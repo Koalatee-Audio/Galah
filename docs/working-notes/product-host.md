@@ -1,0 +1,46 @@
+# Product host (`galahhost`)
+
+- Product chrome is fixed by `galahhost` over the document UI: `ProductChrome.h`
+  holds the shared geometry (header with the centred preset dropdown in every
+  format; standalone-only footer with the status readout, the input
+  Mono/Stereo toggle and the settings button). GalahLab and GalahStudio use the
+  same footer for their own status readout, test-only input Mono/Stereo toggle
+  and settings cog; GalahStudio draws product placeholders with the same
+  functions. Its measurements come from `galahiplug::Theme::chrome` (derived
+  from the type scale and padding by `Theme::ResetChrome()`); don't hard-code
+  chrome sizes.
+- Both tools reserve iPlug's 20 px corner-resizer square to the right of the
+  footer controls because `IGraphics::GetMouseControl` checks the corner
+  resizer before ordinary controls; otherwise the resize handle steals clicks
+  from the settings cog.
+- Products fit/scale their designed `UiSpec` canvas centered in the host or
+  standalone window (the GalahStudio preview mapping):
+  `ProductPlugin` rebuilds the layout on resize, scales the theme, element and
+  chrome coordinates from `UiSpec.width`/`height`, and products set
+  `PLUG_HOST_RESIZE 1`. On Windows the standalone wrapper adds
+  `WS_THICKFRAME | WS_MAXIMIZEBOX`. Hosted VST3/CLAP then report
+  `canResize() == true`.
+- Product UI fit/scale gotcha: controls keep `const Theme&` references, so
+  `ProductPlugin` owns the scaled theme (`mScaledTheme`) for the editor
+  session. On resize `mLayoutFunc` removes every control, recomputes
+  `mProductFrame`/`mProductScale`, then rebuilds `AttachEditor` and
+  `AttachChrome`; do window-style or titlebar
+  `SetWindowPos(SWP_FRAMECHANGED)` changes only on first editor attach, not
+  during the resize layout, or the resulting `WM_SIZE` recursively re-enters
+  layout.
+- Mode choice for products: a standalone product's input mode is persisted in
+  its app settings; VST3/CLAP host input layouts come from the connected host
+  channels. The graph document stores no input layout.
+- Product presets and host state: when a preset is applied from the editor,
+  call `DirtyParametersFromUI()` after writing parameter values so a VST3 host
+  updates its parameter view in a group edit; host-initiated restores keep
+  using `OnParamReset`/`OnRestoreState` without it. Never leave test presets
+  in `%APPDATA%\Koalatee Audio` after UI checks.
+- User presets are `.galahpreset` JSON files under
+  `<user config>/<manufacturer>/<product>/presets`; every state format and its
+  migration path is listed in `docs/design/state-versions.md`.
+- `ProductPlugin::ChooseExposedFile()` updates the runtime and calls
+  `ApplyPendingRebuild()` immediately (OnIdle also retries); file selection is
+  UI state and must not create a host parameter.
+- Preset dropdown geometry and browser panel scale with the product theme;
+  standalone footer controls must stay clear of the corner-resizer hit square.

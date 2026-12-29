@@ -1,0 +1,53 @@
+# Formats and state
+
+Current split formats (the full registry and migration rules live in
+`docs/design/state-versions.md`):
+
+- `.galahlab.json` v11: pure graph, node positions, inline exposed-node/file
+  config, `exposed_file` file wires and `subgraph` relative paths; graph
+  chunk/JSON v9.
+- `.galahstudio.zip` archive v1, project JSON v3: `project.galahstudio.json`
+  with metadata including `product.version`, UI spec/theme,
+  `main.galahlab.json`, `labs/` dependency lab files and `resources/`.
+  Project v3 is the current split-format project (`file_selector` is its last
+  schema addition); older project v1/v2 drafts are rejected without migration.
+- Product state and `.galahpreset` v2: the outer layout embeds graph chunk/JSON
+  v9 and loads v7/v8 through the graph upgrade.
+
+Other ownership rules:
+
+- `galah_add_product()` supplies iPlug's `PLUG_VERSION_HEX` and
+  `PLUG_VERSION_STR` compile definitions from `product.version`; product
+  `config.h` files keep their version macros behind `#ifndef` fallbacks.
+- Legacy `ProductDescriptor`, old single product documents,
+  `ProductRuntime::Load`, the JSON `ProductPlugin` constructor and the legacy
+  `galah_add_product()` JSON branch are removed; old formats are rejected.
+- Logic blocks (`value`, `math`, `scale_offset`, `clamp`, `tempo_sync`,
+  `unit_conversion`, `select`) are graph nodes connected by plain
+  `GraphDesc::controlWires`; exposure is configured inline on explicit
+  `exposed_value`/`exposed_output` nodes. Footswitch and LED elements bind to
+  an exposed parameter through their ordinary `parameter` field; there is no
+  implicit host footswitch or bypass parameter.
+- Node channel layouts are derived by `Compile` from external input layouts,
+  not from a per-node parameter. The host supplies the input layout at runtime
+  (`ProductRuntime::Prepare/Rebuild`; the GalahLab/GalahStudio footer toggles
+  are a test-only stand-in) and it is never persisted in graph state, presets
+  or lab documents (`GraphEndpoint::layout` is transient). Graph JSON/chunk v9
+  discard the layout field from older payloads.
+- Runtime-selectable NAM/IR files use explicit `exposed_file` nodes connected
+  by `GraphDesc::fileWires` to a loader's `"file"` slot (`nam_loader` /
+  `ir_loader`); the selected absolute path travels in the loader node's opaque
+  state (`state["file"]`), not as a host parameter. `file_selector` UI elements
+  bind to the exposed file id, and `ProductRuntime::SetExposedFile()` updates
+  the state and requests a main-thread rebuild.
+- `galah::ParameterFlags::Output` marks parameters written by a processor for
+  the UI (the `meter` node's `levelL`/`levelR`); they stay in the flattened
+  namespace and the store but are never registered as host parameters
+  (`ProductParameters.h`, `ProductPlugin::HostIndex`, `ProductRuntime`).
+- `UiSpec.h`/`UiSpec.cpp` are compiled headlessly into `galah_tests`, so they
+  must never reference iPlug2 types (colors are stored as plain `UiColor`).
+- `.galahstudio.zip` must be store-only: `StudioProject::SaveArchive()` writes
+  it, or a script can write entries with Python `zipfile.ZIP_STORED`. .NET
+  `ZipArchive` with `CompressionLevel.NoCompression` still writes deflate
+  entries, which `StudioProject` rejects ("unsupported compression") and the
+  host then shows as an empty product UI.
