@@ -411,10 +411,12 @@ parameter input socket of another:
 - The consuming application owns its state document and embeds this chunk
   (Dropbear keeps its DBLR chunk around it).
 
-Still proposed: a per-node version and opaque inner state (for example an IR
-file path), and embedding a composite's own chunk - today a composite nests its
-children's parameter values through the parent node's parameter list, while the
-inner topology is rebuilt by the product.
+Opaque per-node state is implemented (`NodeDesc::state`, for example an IR or
+NAM file path) and travels in the graph chunk/JSON. Remaining: a per-node
+state schema version so processors can migrate their own opaque payloads, and
+embedding a composite's own chunk - today a composite nests its children's
+parameter values through the parent node's parameter list, while the inner
+topology is rebuilt from the referenced lab/subgraph.
 
 ## Graph description and runtime
 
@@ -517,10 +519,11 @@ Implemented by `RuntimeGraph::Prepare`:
 | 9 | State encoding | **Versioned binary chunk**, JSON only as a debug dump |
 | 10 | Parameter-to-UI mapping | **`galahiplug`**; `galah` never includes a UI header |
 
-## Framework note (resolved 2026-12-16)
+## Framework note (resolved 2026-12-16; scope confirmed 2026-12-29)
 
-`galah` does not depend on iPlug2; only `galahiplug` and the product wrapper bind
-to a UI framework. The project stays on iPlug2 for now:
+`galah` does not depend on iPlug2; `galahiplug`, `galahhost`, the desktop tools
+(GalahLab, GalahStudio, Control Gallery) and the product apps bind to iPlug2.
+The project stays on iPlug2:
 
 - iPlug2 here is permissive (zlib-style) and MIT-compatible; its
   `iplug::sample` is `double` in this build (`SAMPLE_TYPE_DOUBLE` default).
@@ -531,5 +534,13 @@ to a UI framework. The project stays on iPlug2 for now:
 
 ## Next
 
-G7: the standalone GraphLab - a live node-graph editor over `RuntimeGraph`,
-with reusable controls growing into `galahiplug` as they settle.
+Current work is tracked by the active plans rather than this historical note:
+
+- `docs/plans/ui-kit-followup.md` - next: gallery prototypes for the footswitch
+  and Boolean toggle designs, then the control cleanup, numeric entry, meter
+  ranges and the in-place project v4 schema revision.
+- `docs/plans/galah-platform.md` - G11 final listening acceptance remains a
+  manual check; G12 is not started; G13's interactive canvas-editing check is
+  manual (GalahLab/GalahStudio/GalahHost split and formats are implemented).
+- `docs/plans/pedal-vocabulary.md` - Phases 0-5 are complete; deferred
+  buffer/specialty and larger DSP effects live in `docs/plans/backlog.md`.
