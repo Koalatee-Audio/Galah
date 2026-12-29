@@ -1,8 +1,8 @@
 # Processor contract
 
 **Status:** 2026-12-29. Reflects the implemented core (through feedback cycles,
-G6), the current processor vocabulary and the Phase 0 decisions of the pedal
-vocabulary plan.
+G6), the current processor vocabulary and the Phase 0 decisions and Phase 1
+implementation of the pedal vocabulary plan.
 **Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
 **Vocabulary plan:** [`docs/plans/pedal-vocabulary.md`](../plans/pedal-vocabulary.md).
 
@@ -28,6 +28,10 @@ handoff are implemented and documented below.
 - `galah/Chain.h` - linear chain description helper.
 - `galah/Mixer.h` - summing mixer with per-input gains, the stereo-to-mono
   downmix node (averaging, per decision 8) and the mono-to-stereo upmix.
+- `galah/Routing.h` - stereo split/merge and equal-power pan processors.
+- `galah/Modulation.h` - audio-rate LFO, envelope follower, VCA and modulated
+  fractional delay; `SvfProcessor` has an optional `Mod` input and `AllPass`
+  mode.
 - `galah/Smoothing.h` - linear parameter ramp used to de-click changes.
 - `galah/RuntimeGraph.h` - `Compile` diagnostics and `RuntimeGraph`, which is
   itself a `Processor`: dependency-order evaluation (strongly connected
@@ -48,7 +52,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 |---|---|---|---|---|
 | `LinearGainProcessor` | `gain` | 1 in, 1 out (layout derived: mono or stereo) | `gain` - linear amplitude, shown as % | 10 ms smoothing |
 | `DecibelGainProcessor` | `gain_db` | same | `gain` - dB | 10 ms smoothing |
-| `SvfProcessor` | `svf` | 1 in, 1 out (layout derived) | `mode` (stepped: LP, HP, BP, notch, peak, bell, LP shelf, HP shelf), `frequency` (Hz), `q`, `gain` (dB) | one filter stage; a band-pass is an HP -> LP composite |
+| `SvfProcessor` | `svf` | 2 in (audio, optional `Mod`) -> 1 out (layout derived) | `mode` (stepped: LP, HP, BP, notch, peak, bell, LP shelf, HP shelf, All-Pass), `frequency` (Hz), `q`, `gain` (dB), `mod_depth` (octaves, -8..8; default 0) | one filter stage; a band-pass is an HP -> LP composite; `Mod` shifts frequency as `frequency * 2^(mod * mod_depth)`, clamped to [0.001 Hz, 0.499 * sampleRate] and recomputed per sample; an unconnected `Mod` (or `mod_depth = 0`) follows the original unmodulated path bit for bit |
 | `WaveshaperProcessor` | `waveshaper` | 1 in, 1 out (layout derived) | `mode` (stepped: Soft, Hard, Cubic, Fold), `oversample` (stepped: 1x, 2x, 4x; `RequiresPrepare`) | curve as data; reports 16 or 24 samples of latency at 2x/4x |
 | `BiasProcessor` | `bias` | 1 in, 1 out (layout derived) | `bias` - DC offset, unbounded | 10 ms smoothing; pair with `dc_block` after a nonlinearity |
 | `DcBlockerProcessor` | `dc_block` | 1 in, 1 out (layout derived) | `frequency` (Hz, default 10) | one-pole high-pass |
@@ -65,11 +69,17 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `BandSplitterProcessor` | `band_splitter` | 1 in, 3 out (Low, Mid, High; layout derived) | `split_mode` (stepped: 1/2/3 bands), `alignment` (stepped: BW2, LR2, LR4), `low_hz`, `high_hz` (all `RequiresPrepare`) | composite node: internally a compiled `RuntimeGraph` of `svf`/`gain` nodes from `MakeBandSplitterGraph`; zero latency |
 | `DownmixProcessor` | `downmix` | stereo in, mono out | none | averages the channels |
 | `UpmixProcessor` | `upmix` | mono in, stereo out | none | duplicates into both channels |
-| `NamModelProcessor` | `nam_model` | mono 1 in, 1 out | `lite` (stepped: Off/On; `RequiresPrepare`) | opaque node state for the model file; latency from the model |
+| `StereoSplitProcessor` | `stereo_split` | stereo in -> 2 mono out (0 = `L`, 1 = `R`) | none | fixed layout; splits channels into independent mono wires |
+| `StereoMergeProcessor` | `stereo_merge` | 2 mono in (0 = `L`, 1 = `R`) -> stereo out | none | fixed layout; rebuilds stereo from independent channels (inverse of `stereo_split`) |
+| `PanProcessor` | `pan` | mono in -> stereo out | `pan` (-1..1, default 0) | fixed layout; equal-power law `angle = (pan + 1) * pi / 4`, left = cos(angle), right = sin(angle) (centre ~-3 dB, constant power); 10 ms smoothing |
+| `LfoProcessor` | `lfo` | 0 in -> 1 mono out | `waveform` (stepped: Sine, Triangle, Square, Saw Up, Saw Down, Sample & Hold), `rate` (0.01..1000 Hz), `phase` (0..360 deg) | fixed mono; audio-rate modulation source in -1..1; deterministic sample-and-hold; phase advances per sample |
+| `EnvelopeFollowerProcessor` | `envelope_follower` | 1 in -> 1 out (layout derived, same layout) | `mode` (stepped: Peak, RMS), `attack` (ms, 0..10000), `release` (ms, 0..10000), `gain` (%) | smooth positive modulation from input level; independent per-channel detector state; zero added latency |
+| `VcaProcessor` | `vca` | 2 flexible in (signal, `Mod`) -> same-layout out | `depth` (linear/%, unbounded, default 1), `bias` (linear/%, unbounded, default 0) | `out = in * (bias + depth * mod)`; 10 ms smoothing of depth/bias; unconnected `Mod` reads 0 (default bias 0 silences; bias 1 passes through) |
+| `ModDelayProcessor` | `mod_delay` | 2 flexible in (signal, `Mod`) -> same-layout out | `time` (ms, 0..2000 max at construction), `depth` (ms, 0..200 max at construction), `feedback` (0..0.95, %), `mix` (0..1, %) | fractional linearly interpolated reads, per-channel rings allocated in `Prepare`, 10 ms smoothing; read time `time + depth * mod` clamped to [1 sample, capacity - 2]; reports zero latency; `FeedbackBreakSamples()` is 0 when `mix < 1`, else the floor of `max(1, time - depth)` at the prepared rate (1 before `Prepare`) |
+| `NamModelProcessor` | `nam_model` | 1 in, 1 out (layout derived; one model instance per channel) | `lite` (stepped: Off/On; `RequiresPrepare`) | opaque node state for the model file (`state["model"]`); same DSP and per-channel independence as `nam_loader`; latency from the model |
 | `NamLoaderProcessor` | `nam_loader` | 1 in, 1 out (layout derived; mono or stereo with one model instance per channel) | `lite` (stepped: Off/On; `RequiresPrepare`) | same DSP as `nam_model`; file slot `"file"` driven by `exposed_file` (state `file`, optional `default`); reloads on rebuild |
-| `IrProcessor` | `ir` | mono 1 in, 1 out | none | opaque node state for the IR file; convolution latency |
-| `IrLoaderProcessor` | `ir_loader` | 1 in, 1 out (layout derived; stereo runs the mono IR per channel) | none | same DSP as `ir`; file slot `"file"` driven by `exposed_file` (state `file`, optional `default`); reloads on rebuild |
-| `StereoIrProcessor` | `ir_stereo` | mono in, 2 mono out (L, R) | none | stereo IRs only; registered in the lab and standard registries alongside `ir`/`nam_model` when NAM is available |
+| `IrProcessor` | `ir` | 1 in, 1 out (layout derived; output widens to stereo for a stereo IR file or stereo input) | none | opaque node state for the IR file (`state["ir"]`); rules: mono+mono -> mono, stereo+mono -> stereo (mono IR on both channels), mono+stereo IR -> stereo (mono input sent to both IR channels), stereo+stereo IR -> stereo (input L/R map to IR channels 0/1); `OutputLayoutForInput` reports the widened layout; convolution latency |
+| `IrLoaderProcessor` | `ir_loader` | 1 in, 1 out (layout derived; same four mono/stereo IR rules as `ir`, including output widening) | none | same DSP as `ir`; file slot `"file"` driven by `exposed_file` (state `file`, optional `default`); reloads on rebuild |
 | `ValueNode` | `value` | no audio ports | `value` - a number | internal plain value source; product exposure uses explicit `exposed_value`/`exposed_output` nodes |
 | `ExposedFileNode` | `exposed_file` | no audio ports | none | marker carrying inline `FileExposureConfig`; a `FileWire` connects it to a loader's `"file"` slot; UI-only, not a host parameter |
 | `ScaleOffsetNode` | `scale_offset` | no audio ports | `input`, `scale`, `offset`, `out` (`Output`) | out = offset + scale * input |
@@ -103,13 +113,15 @@ host's input layout (the DAW's connected channels, or the standalone product's
 input mode), and the GalahLab/GalahStudio footer toggles supply a test-only
 layout. It is never persisted in graph state, presets or lab documents. `Compile` propagates
 layouts along wires: layout-flexible
-processors (`IsLayoutFlexible()`, nearly all processors) adopt the widest layout
-reaching their inputs, and a mono wire feeding a stereo flexible node is
-duplicated at input setup. Fixed-layout processors (`downmix`, `upmix`,
-`nam_model`, `ir`, `ir_stereo`) must match their declared layouts exactly;
-mismatches are compile errors. Processors keep independent DSP state per
-channel. `switch_structural` is the only type whose
-`StructuralActiveOutputs()` marks output ports active.
+processors (`IsLayoutFlexible()`, nearly all audio processors) adopt the widest
+layout reaching their inputs, and a mono wire feeding a stereo flexible node is
+duplicated at input setup. A flexible node's output layout is queried per port
+through `OutputLayoutForInput(outputPort, inputLayout)`: ordinary flexible
+nodes return the resolved input layout, while `ir`/`ir_loader` widen to stereo
+for a stereo IR file or stereo input without widening their input. Fixed-layout
+processors (`downmix`, `upmix`, `stereo_split`, `stereo_merge`, `pan`, `lfo`)
+must match their declared layouts exactly; mismatches are compile errors.
+Processors keep independent DSP state per channel.
 
 **Structural switches.** `switch_structural` is the only type whose
 `StructuralActiveOutputs()` marks output ports active. `Compile` derives an
@@ -135,10 +147,11 @@ in `Prepare`), give it a one-line description (the editor's info panel shows it
 with the parameter list, and every core type should have one), and cover it
 with a test in `tests/`.
 
-## Pedal vocabulary contract extensions (Phase 0, decided 2026-12-29)
+## Pedal vocabulary contract extensions (Phase 0 decisions; Phase 1 implemented 2026-12-29)
 
-These decisions gate the pedal-vocabulary implementation phases. The rows in
-the processor table above describe the current code until each phase lands.
+These decisions gate the pedal-vocabulary implementation phases. Phase 1 is
+implemented and reflected in the processor table above; the remaining
+decisions describe Phases 2-5 until those phases land.
 
 - **Audio-rate modulation uses ordinary audio wires.** Sample-rate modulation
   travels on normal audio wires into explicit `Mod` input ports (port names
@@ -148,22 +161,24 @@ the processor table above describe the current code until each phase lands.
   `oscillator`) output normal audio blocks. A flexible consumer derives its
   layout from all inputs, duplicates a mono modulation signal when needed, and
   reads the modulation input per sample; an unconnected `Mod` input reads as
-  silence. `vca` and `mod_delay` have a `Mod` input, and `svf` gains an
-  optional `Mod` input plus `mod_depth`; existing patches with `svf` port 1
-  unconnected keep their current behavior. Adding optional ports and new type
+  silence. `vca` and `mod_delay` have a `Mod` input, and `svf` has an optional
+  `Mod` input plus `mod_depth`; existing patches with `svf` port 1 unconnected
+  keep their previous behavior bit for bit. Adding optional ports and new type
   ids is append-only vocabulary and does not bump the graph/document formats
   (see `docs/design/state-versions.md`).
-- **Output-layout resolution hook.** The current `IsLayoutFlexible()` contract
-  resolves one layout shared by a flexible node's inputs and outputs. `Compile`
-  gains a per-output layout query, `OutputLayoutForInput(outputPort,
-  inputLayout)`, called after the node's incoming layout is resolved. Fixed
-  processors keep their declared output layouts; ordinary flexible processors
-  return the input layout; `ir` and `ir_loader` return stereo when either the
-  input layout is stereo or the loaded IR file is stereo (output widening),
-  and mono otherwise. Input layout remains entirely host-supplied at the
-  graph's external inputs and propagates through wires; it is never a graph or
-  node parameter or persisted field. Runtime and editor layout resolution must
-  use this per-output result for port display and validation.
+- **Output-layout resolution hook.** `Processor::OutputLayoutForInput(
+  outputPort, inputLayout)` is the per-output layout query `Compile` calls
+  after the node's incoming layout is resolved; its default returns the input
+  layout for flexible processors and the declared `OutputLayout(port)` for
+  fixed processors. Fixed processors keep their declared output layouts;
+  ordinary flexible processors return the input layout; `ir` and `ir_loader`
+  return stereo when either the input layout is stereo or the loaded IR file
+  is stereo (output widening), and mono otherwise. Input layout remains
+  entirely host-supplied at the graph's external inputs and propagates through
+  wires; it is never a graph or node parameter or persisted field. Runtime and
+  editor layout resolution use this per-output result for port validation and
+  buffer sizing (the canvas itself displays ports by count and name; the live
+  preview reads the compiled runtime's resolved layouts).
 - **NAM and IR stereo rules.** `nam_model` and `nam_loader` share native
   layout-flexible behavior: one model instance per input channel (mono: one;
   stereo: two independent instances of the same model file), output follows
@@ -389,6 +404,11 @@ Implemented in G6:
 - Parameters are bound before scheduling so the break can depend on values.
   The structure is decided at compile time; changing a delay later does not
   reorder the graph.
+- `ModDelayProcessor` reports a break only when `mix == 1` (a purely wet
+  delay with no immediate dry path): the floor of the shortest read time
+  `max(1, time - depth)` at the prepared sample rate, or 1 before `Prepare()`
+  when the sample rate is not yet known. With `mix < 1` there is a direct dry
+  path, so it reports 0 and cannot break a cycle.
 
 ## Latency compensation
 

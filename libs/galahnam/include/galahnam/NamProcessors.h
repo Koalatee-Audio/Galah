@@ -10,7 +10,11 @@
 namespace galah
 {
 /**
- * A Neural Amp Modeler model as a graph node: mono in, mono out.
+ * A Neural Amp Modeler model as a graph node.
+ *
+ * Follows the incoming wire layout: mono input runs one model instance, stereo
+ * input runs two independent instances of the same model file (one per
+ * channel), and the output layout matches the input.
  *
  * LoadModel() is an off-audio-thread operation and must not run concurrently
  * with Process(). It may be called before or after Prepare(): without a setup
@@ -30,6 +34,8 @@ public:
   int NumOutputPorts() const override;
   ChannelLayout InputLayout(int port) const override;
   ChannelLayout OutputLayout(int port) const override;
+  bool IsLayoutFlexible() const override { return true; }
+  void SetChannelLayout(ChannelLayout layout) override;
 
   /** One parameter: `lite` (0 = full, 1 = lite; RequiresPrepare). */
   std::vector<ParameterDesc> GetParameterDescs() const override;
@@ -55,6 +61,7 @@ private:
   class Impl;
   std::unique_ptr<Impl> mImpl;
   const std::atomic<double>* mParameters = nullptr;
+  ChannelLayout mLayout = ChannelLayout::Mono;
 };
 
 /**
@@ -100,12 +107,19 @@ public:
 private:
   class Impl;
   std::unique_ptr<Impl> mImpl;
+  const std::atomic<double>* mParameters = nullptr;
   ChannelLayout mLayout = ChannelLayout::Mono;
 };
 
 /**
- * An impulse-response convolution as a graph node: mono in, mono out.
- * Same lifecycle rules as NamModelProcessor.
+ * An impulse-response convolution as a graph node.
+ *
+ * Follows the incoming wire layout and widens to stereo when the loaded IR
+ * file is stereo: mono input + mono IR stays mono; stereo input + mono IR
+ * runs the same mono IR independently on both channels; mono input + stereo
+ * IR drives both IR channels with the mono signal; stereo input + stereo IR
+ * convolves L/R with IR channels 0/1. Same lifecycle rules as
+ * NamModelProcessor.
  */
 class IrProcessor final : public Processor
 {public:
@@ -119,6 +133,9 @@ class IrProcessor final : public Processor
   int NumOutputPorts() const override;
   ChannelLayout InputLayout(int port) const override;
   ChannelLayout OutputLayout(int port) const override;
+  ChannelLayout OutputLayoutForInput(int port, ChannelLayout inputLayout) const override;
+  bool IsLayoutFlexible() const override { return true; }
+  void SetChannelLayout(ChannelLayout layout) override;
 
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
@@ -134,6 +151,7 @@ class IrProcessor final : public Processor
 private:
   class Impl;
   std::unique_ptr<Impl> mImpl;
+  ChannelLayout mLayout = ChannelLayout::Mono;
 };
 
 /**
@@ -153,8 +171,7 @@ public:
   int NumOutputPorts() const override;
   ChannelLayout InputLayout(int port) const override;
   ChannelLayout OutputLayout(int port) const override;
-  /** Follows the incoming wire: mono uses one convolution, stereo runs the
-   *  same mono IR per channel. */
+  ChannelLayout OutputLayoutForInput(int port, ChannelLayout inputLayout) const override;
   bool IsLayoutFlexible() const override { return true; }
   void SetChannelLayout(ChannelLayout layout) override;
   bool HasFileSlot(std::string_view slot) const override;
@@ -173,41 +190,6 @@ private:
   class Impl;
   std::unique_ptr<Impl> mImpl;
   ChannelLayout mLayout = ChannelLayout::Mono;
-};
-
-/**
- * A mono-to-stereo impulse response as a graph node: one mono input, two mono
- * outputs (left, right). Only IRs with two output channels are accepted; a
- * mono IR belongs on IrProcessor. Same lifecycle rules as NamModelProcessor.
- */
-class StereoIrProcessor final : public Processor
-{
-public:
-  StereoIrProcessor();
-  ~StereoIrProcessor() override;
-  StereoIrProcessor(const StereoIrProcessor&) = delete;
-  StereoIrProcessor& operator=(const StereoIrProcessor&) = delete;
-
-  std::string_view TypeId() const override;
-  int NumInputPorts() const override;
-  int NumOutputPorts() const override;
-  ChannelLayout InputLayout(int port) const override;
-  ChannelLayout OutputLayout(int port) const override;
-
-  void Prepare(const ProcessSetup& setup) override;
-  void Reset() override;
-  int LatencySamples() const override;
-  void Process(const ProcessContext& context, AudioBlock* const* inputs,
-               AudioBlock* const* outputs) override;
-
-  /** Off the audio thread; requires a prior Prepare() for the setup. */
-  bool LoadIR(const std::string& path, std::string& error);
-  void ClearIR();
-  bool HasIR() const;
-
-private:
-  class Impl;
-  std::unique_ptr<Impl> mImpl;
 };
 } // namespace galah
 #endif // GALAH_HAVE_NAM

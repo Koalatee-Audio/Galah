@@ -128,7 +128,7 @@ void RunParameterChecks()
     CHECK(!smoother.IsSmoothing());
   }
 
-  // An SVF node declares its four parameters in order.
+  // An SVF node declares its five parameters in order; mod depth defaults to 0.
   {
     galah::GraphDesc desc;
     desc.nodes = {Node("svf", {{"mode", 2.0}, {"frequency", 500.0}, {"q", 0.5}, {"gain", 6.0}})};
@@ -141,12 +141,14 @@ void RunParameterChecks()
     if (!result.graph)
       return;
 
-    CHECK_EQ(result.graph->NumParameters(), 4);
+    CHECK_EQ(result.graph->NumParameters(), 5);
     CHECK_EQ(result.graph->GetParameters()[0].path, std::string("n0/mode"));
     CHECK_EQ(result.graph->GetParameters()[1].path, std::string("n0/frequency"));
     CHECK_EQ(result.graph->GetParameters()[2].path, std::string("n0/q"));
     CHECK_EQ(result.graph->GetParameters()[3].path, std::string("n0/gain"));
+    CHECK_EQ(result.graph->GetParameters()[4].path, std::string("n0/mod_depth"));
     CHECK_EQ(result.graph->GetParameter(1), 500.0);
+    CHECK_EQ(result.graph->GetParameter(4), 0.0);
 
     // Metadata flags distinguish stepped values from continuous ones.
     CHECK(galah::HasFlag(result.graph->GetParameters()[0].desc.flags,

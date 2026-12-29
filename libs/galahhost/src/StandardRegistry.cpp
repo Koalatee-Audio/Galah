@@ -13,8 +13,10 @@
 #include "galah/Logic.h"
 #include "galah/Meter.h"
 #include "galah/Mixer.h"
+#include "galah/Modulation.h"
 #include "galah/NoiseGate.h"
 #include "galah/Reverb.h"
+#include "galah/Routing.h"
 #include "galah/SvfProcessor.h"
 #include "galah/Switch.h"
 #include "galah/Waveshaper.h"
@@ -61,6 +63,20 @@ ProcessorRegistry MakeStandardRegistry()
                     { return std::make_unique<DownmixProcessor>(); });
   registry.Register("upmix", [](const NodeDesc&)
                     { return std::make_unique<UpmixProcessor>(); });
+  registry.Register("stereo_split", [](const NodeDesc&)
+                    { return std::make_unique<StereoSplitProcessor>(); });
+  registry.Register("stereo_merge", [](const NodeDesc&)
+                    { return std::make_unique<StereoMergeProcessor>(); });
+  registry.Register("pan", [](const NodeDesc&)
+                    { return std::make_unique<PanProcessor>(); });
+  registry.Register("lfo", [](const NodeDesc&)
+                    { return std::make_unique<LfoProcessor>(); });
+  registry.Register("envelope_follower", [](const NodeDesc&)
+                    { return std::make_unique<EnvelopeFollowerProcessor>(); });
+  registry.Register("vca", [](const NodeDesc&)
+                    { return std::make_unique<VcaProcessor>(); });
+  registry.Register("mod_delay", [](const NodeDesc&)
+                    { return std::make_unique<ModDelayProcessor>(); });
   registry.Register("switch", [](const NodeDesc& node)
                     { return std::make_unique<SwitchProcessor>(
                         SwitchOutputsFromNode(node), false, SwitchSelectFromNode(node)); });
@@ -115,20 +131,6 @@ ProcessorRegistry MakeStandardRegistry()
   registry.Register("ir", [](const NodeDesc& node)
   {
     auto processor = std::make_unique<IrProcessor>();
-    const auto it = node.state.find("ir");
-
-    if (it != node.state.end())
-    {
-      std::string error;
-      processor->LoadIR(it->second, error);
-    }
-
-    return processor;
-  });
-
-  registry.Register("ir_stereo", [](const NodeDesc& node)
-  {
-    auto processor = std::make_unique<StereoIrProcessor>();
     const auto it = node.state.find("ir");
 
     if (it != node.state.end())

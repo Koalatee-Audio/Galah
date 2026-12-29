@@ -370,6 +370,9 @@ public:
     std::vector<AudioBlock> outputBlocks;
     std::vector<AudioBlock*> inputPointers;
     std::vector<AudioBlock*> outputPointers;
+    // Resolved port layouts after layout propagation (includes output widening).
+    std::vector<ChannelLayout> inputLayouts;
+    std::vector<ChannelLayout> outputLayouts;
     int parameterOffset = 0;
     int pathLatency = 0; // Longest path from a graph input to this output.
     int component = -1;
@@ -586,29 +589,60 @@ public:
     }
 
     // Resolve channel layouts. Layout-flexible nodes adopt the widest layout
-    // reaching them through wires; fixed-layout nodes keep their declared
+    // reaching their inputs; fixed-layout nodes keep their declared per-port
     // layouts and must match their sources exactly (no auto-conversion into a
-    // fixed node). External inputs are the layout sources.
-    std::vector<ChannelLayout> nodeLayouts(static_cast<std::size_t>(nodeCount),
-                                            ChannelLayout::Mono);
+    // fixed node). External inputs are the layout sources. Output layouts are
+    // queried through OutputLayoutForInput(), so a flexible node can widen its
+    // output independently of its input (an IR with a stereo file on mono in).
+    std::vector<std::vector<ChannelLayout>> nodeInputLayouts(static_cast<std::size_t>(nodeCount));
+    std::vector<std::vector<ChannelLayout>> nodeOutputLayouts(static_cast<std::size_t>(nodeCount));
 
     for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
     {
-      Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
+      const Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
 
-      if (node != nullptr && !node->IsLayoutFlexible() && node->NumInputPorts() > 0)
-        nodeLayouts[static_cast<std::size_t>(nodeId)] = node->InputLayout(0);
+      if (node == nullptr)
+        continue;
+
+      const std::size_t index = static_cast<std::size_t>(nodeId);
+      nodeInputLayouts[index].resize(static_cast<std::size_t>(std::max(node->NumInputPorts(), 0)));
+      nodeOutputLayouts[index].resize(static_cast<std::size_t>(std::max(node->NumOutputPorts(), 0)));
+
+      if (node->IsLayoutFlexible())
+      {
+        std::fill(nodeInputLayouts[index].begin(), nodeInputLayouts[index].end(),
+                  ChannelLayout::Mono);
+      }
+      else
+      {
+        for (int port = 0; port < node->NumInputPorts(); ++port)
+          nodeInputLayouts[index][static_cast<std::size_t>(port)] = node->InputLayout(port);
+
+        for (int port = 0; port < node->NumOutputPorts(); ++port)
+          nodeOutputLayouts[index][static_cast<std::size_t>(port)] = node->OutputLayout(port);
+      }
     }
 
-    const auto outputLayoutOf = [&processors, &nodeLayouts](int nodeId, int port)
+    const auto flexibleLayoutOf = [&nodeInputLayouts](int nodeId) -> ChannelLayout
+    {
+      const std::vector<ChannelLayout>& layouts =
+        nodeInputLayouts[static_cast<std::size_t>(nodeId)];
+      return layouts.empty() ? ChannelLayout::Mono : layouts[0];
+    };
+
+    const auto resolvedOutputLayout = [&processors, &nodeInputLayouts, &nodeOutputLayouts,
+                                       &flexibleLayoutOf](int nodeId,
+                                                          int port) -> ChannelLayout
     {
       const Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
 
       if (node == nullptr)
         return ChannelLayout::Mono;
 
-      return node->IsLayoutFlexible() ? nodeLayouts[static_cast<std::size_t>(nodeId)]
-                                       : node->OutputLayout(port);
+      if (node->IsLayoutFlexible())
+        return node->OutputLayoutForInput(port, flexibleLayoutOf(nodeId));
+
+      return nodeOutputLayouts[static_cast<std::size_t>(nodeId)][static_cast<std::size_t>(port)];
     };
 
     bool layoutChanged = true;
@@ -629,9 +663,10 @@ public:
 
         if (node->IsLayoutFlexible() &&
             ChannelCount(endpoint.layout) >
-              ChannelCount(nodeLayouts[static_cast<std::size_t>(endpoint.node)]))
+              ChannelCount(flexibleLayoutOf(endpoint.node)))
         {
-          nodeLayouts[static_cast<std::size_t>(endpoint.node)] = endpoint.layout;
+          nodeInputLayouts[static_cast<std::size_t>(endpoint.node)] = std::vector<ChannelLayout>(
+            static_cast<std::size_t>(node->NumInputPorts()), endpoint.layout);
           layoutChanged = true;
         }
       }
@@ -653,12 +688,13 @@ public:
         if (!to->IsLayoutFlexible())
           continue;
 
-        const ChannelLayout fromLayout = outputLayoutOf(wire.fromNode, wire.fromPort);
+        const ChannelLayout fromLayout = resolvedOutputLayout(wire.fromNode, wire.fromPort);
 
         if (ChannelCount(fromLayout) >
-            ChannelCount(nodeLayouts[static_cast<std::size_t>(wire.toNode)]))
+            ChannelCount(flexibleLayoutOf(wire.toNode)))
         {
-          nodeLayouts[static_cast<std::size_t>(wire.toNode)] = fromLayout;
+          nodeInputLayouts[static_cast<std::size_t>(wire.toNode)] = std::vector<ChannelLayout>(
+            static_cast<std::size_t>(to->NumInputPorts()), fromLayout);
           layoutChanged = true;
         }
       }
@@ -668,8 +704,18 @@ public:
     {
       Processor* node = processors[static_cast<std::size_t>(nodeId)].get();
 
-      if (node != nullptr && node->IsLayoutFlexible())
-        node->SetChannelLayout(nodeLayouts[static_cast<std::size_t>(nodeId)]);
+      if (node == nullptr)
+        continue;
+
+      if (node->IsLayoutFlexible())
+      {
+        const ChannelLayout layout = flexibleLayoutOf(nodeId);
+        node->SetChannelLayout(layout);
+
+        for (int port = 0; port < node->NumOutputPorts(); ++port)
+          nodeOutputLayouts[static_cast<std::size_t>(nodeId)][static_cast<std::size_t>(port)] =
+            node->OutputLayoutForInput(port, layout);
+      }
     }
 
     // A node is structurally active when its own enabled flag is on and it is
@@ -813,14 +859,10 @@ public:
       if (!effectiveEnabled[static_cast<std::size_t>(nodeId)])
       {
         Processor& node = *processors[static_cast<std::size_t>(nodeId)];
-        std::vector<ChannelLayout> inputs;
-        std::vector<ChannelLayout> outputs;
-
-        for (int port = 0; port < node.NumInputPorts(); ++port)
-          inputs.push_back(node.InputLayout(port));
-
-        for (int port = 0; port < node.NumOutputPorts(); ++port)
-          outputs.push_back(node.OutputLayout(port));
+        std::vector<ChannelLayout> inputs =
+          nodeInputLayouts[static_cast<std::size_t>(nodeId)];
+        std::vector<ChannelLayout> outputs =
+          nodeOutputLayouts[static_cast<std::size_t>(nodeId)];
 
         processors[static_cast<std::size_t>(nodeId)] = std::make_unique<SilenceProcessor>(
           std::move(inputs), std::move(outputs), node.GetParameterDescs());
@@ -869,8 +911,12 @@ public:
 
       if (from && to && fromValid && toValid)
       {
-        const ChannelLayout fromLayout = from->OutputLayout(wire.fromPort);
-        const ChannelLayout toLayout = to->InputLayout(wire.toPort);
+        const ChannelLayout fromLayout =
+          nodeOutputLayouts[static_cast<std::size_t>(wire.fromNode)]
+                           [static_cast<std::size_t>(wire.fromPort)];
+        const ChannelLayout toLayout =
+          nodeInputLayouts[static_cast<std::size_t>(wire.toNode)]
+                          [static_cast<std::size_t>(wire.toPort)];
         // A flexible destination running stereo accepts a mono source
         // (duplicated at input setup); everything else must match exactly.
         const bool upmixAllowed =
@@ -901,15 +947,21 @@ public:
                                      std::to_string(endpoint.node) + " (" +
                                      std::to_string(node->NumInputPorts()) + " input ports)"));
       }
-      else if (node && !node->IsLayoutFlexible() &&
-               endpoint.layout != node->InputLayout(endpoint.port))
+      else if (node && !node->IsLayoutFlexible())
       {
-        errors.push_back(MakeError(
-          GraphErrorCode::LayoutMismatch, endpoint.node, endpoint.port, -1,
-          "graph input " + std::to_string(index) + ": layout " +
-            ChannelLayoutName(endpoint.layout) + " does not match node " +
-            std::to_string(endpoint.node) + " input port " + std::to_string(endpoint.port) + " (" +
-            ChannelLayoutName(node->InputLayout(endpoint.port)) + ")"));
+        const ChannelLayout expected =
+          nodeInputLayouts[static_cast<std::size_t>(endpoint.node)]
+                          [static_cast<std::size_t>(endpoint.port)];
+
+        if (endpoint.layout != expected)
+        {
+          errors.push_back(MakeError(
+            GraphErrorCode::LayoutMismatch, endpoint.node, endpoint.port, -1,
+            "graph input " + std::to_string(index) + ": layout " +
+              ChannelLayoutName(endpoint.layout) + " does not match node " +
+              std::to_string(endpoint.node) + " input port " + std::to_string(endpoint.port) +
+              " (" + ChannelLayoutName(expected) + ")"));
+        }
       }
     }
 
@@ -1079,6 +1131,8 @@ public:
     {
       Node& node = impl->nodes[position[static_cast<std::size_t>(nodeId)]];
       node.processor = std::move(processors[static_cast<std::size_t>(nodeId)]);
+      node.inputLayouts = std::move(nodeInputLayouts[static_cast<std::size_t>(nodeId)]);
+      node.outputLayouts = std::move(nodeOutputLayouts[static_cast<std::size_t>(nodeId)]);
       node.parameterOffset = parameterOffsets[static_cast<std::size_t>(nodeId)];
       node.component = schedule.componentOf[static_cast<std::size_t>(nodeId)];
     }
@@ -1353,7 +1407,7 @@ public:
 
       source.feedbackCarry = static_cast<int>(impl->feedbackCarryChannels.size());
       impl->feedbackCarryChannels.push_back(
-        ChannelCount(consumer.processor->InputLayout(wire.toPort)));
+        ChannelCount(consumer.inputLayouts[static_cast<std::size_t>(wire.toPort)]));
 
       Node& producer =
         impl->nodes[static_cast<std::size_t>(position[static_cast<std::size_t>(wire.fromNode)])];
@@ -1394,7 +1448,8 @@ public:
       external.port = endpoint.port;
 
       impl->outputLayouts[static_cast<std::size_t>(index)] =
-        impl->nodes[static_cast<std::size_t>(external.node)].processor->OutputLayout(endpoint.port);
+        impl->nodes[static_cast<std::size_t>(external.node)]
+          .outputLayouts[static_cast<std::size_t>(endpoint.port)];
     }
 
     // Liveness: the last topological position that reads each output port.
@@ -1478,7 +1533,8 @@ public:
       {
         int& channels =
           impl->bufferChannelCounts[static_cast<std::size_t>(node.outputBuffers[static_cast<std::size_t>(port)])];
-        channels = std::max(channels, ChannelCount(node.processor->OutputLayout(port)));
+        channels = std::max(
+          channels, ChannelCount(node.outputLayouts[static_cast<std::size_t>(port)]));
       }
     }
 
@@ -1557,7 +1613,7 @@ public:
 
         if (delay > 0)
         {
-          const int channels = ChannelCount(node.processor->InputLayout(port));
+          const int channels = ChannelCount(node.inputLayouts[static_cast<std::size_t>(port)]);
           source.delayLine = static_cast<int>(delayLines.size());
           delayLines.emplace_back();
           delayLines.back().Prepare(channels, delay, setup.maxBlockSize);
@@ -1617,7 +1673,7 @@ public:
     for (const Node& node : nodes)
     {
       for (int port = 0; port < static_cast<int>(node.inputs.size()); ++port)
-        maxChannels = std::max(maxChannels, ChannelCount(node.processor->InputLayout(port)));
+        maxChannels = std::max(maxChannels, ChannelCount(node.inputLayouts[static_cast<std::size_t>(port)]));
     }
 
     silence.assign(static_cast<std::size_t>(maxChannels) * static_cast<std::size_t>(setup.maxBlockSize),
@@ -1655,7 +1711,7 @@ public:
       for (int port = 0; port < inPorts; ++port)
       {
         node.inputBlocks[static_cast<std::size_t>(port)].numChannels =
-          ChannelCount(node.processor->InputLayout(port));
+          ChannelCount(node.inputLayouts[static_cast<std::size_t>(port)]);
         node.inputPointers[static_cast<std::size_t>(port)] =
           &node.inputBlocks[static_cast<std::size_t>(port)];
       }
@@ -1666,7 +1722,7 @@ public:
         block.channels = bufferChannels[static_cast<std::size_t>(
                                        node.outputBuffers[static_cast<std::size_t>(port)])]
                            .data();
-        block.numChannels = ChannelCount(node.processor->OutputLayout(port));
+        block.numChannels = ChannelCount(node.outputLayouts[static_cast<std::size_t>(port)]);
         node.outputPointers[static_cast<std::size_t>(port)] = &block;
       }
 
@@ -1679,7 +1735,7 @@ public:
       for (int port = 0; port < inPorts; ++port)
       {
         const std::size_t channels =
-          static_cast<std::size_t>(ChannelCount(node.processor->InputLayout(port)));
+          static_cast<std::size_t>(ChannelCount(node.inputLayouts[static_cast<std::size_t>(port)]));
         node.inputBaseChannels[static_cast<std::size_t>(port)].resize(channels);
         node.inputSampleChannels[static_cast<std::size_t>(port)].resize(channels);
       }
@@ -1688,7 +1744,7 @@ public:
 
       for (int port = 0; port < outPorts; ++port)
         node.outputSampleChannels[static_cast<std::size_t>(port)].resize(
-          static_cast<std::size_t>(ChannelCount(node.processor->OutputLayout(port))));
+          static_cast<std::size_t>(ChannelCount(node.outputLayouts[static_cast<std::size_t>(port)])));
     }
 
     // Feedback carries: one sample per channel, kept across blocks so the

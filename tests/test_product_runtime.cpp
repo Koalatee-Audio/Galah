@@ -437,12 +437,19 @@ void RunProductRuntimeChecks()
     CHECK(standard.Contains("band_splitter"));
     CHECK(standard.Contains("svf"));
     CHECK(standard.Contains("mixer3"));
+    CHECK(standard.Contains("stereo_split"));
+    CHECK(standard.Contains("stereo_merge"));
+    CHECK(standard.Contains("pan"));
+    CHECK(standard.Contains("lfo"));
+    CHECK(standard.Contains("envelope_follower"));
+    CHECK(standard.Contains("vca"));
+    CHECK(standard.Contains("mod_delay"));
     CHECK(standard.Contains("exposed_value"));
     CHECK(standard.Contains("exposed_output"));
 #ifdef GALAH_HAVE_NAM
     CHECK(standard.Contains("nam_model"));
     CHECK(standard.Contains("ir"));
-    CHECK(standard.Contains("ir_stereo"));
+    CHECK(!standard.Contains("ir_stereo"));
 #endif
   }
 

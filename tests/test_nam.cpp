@@ -311,93 +311,225 @@ void RunNamChecks()
     std::filesystem::remove(wavPath);
   }
 
-  // A mono-to-stereo IR runs as its own two-output node and stays
-  // bit-identical to the NAM core; each node rejects the other's IR shape.
+  // NamModelProcessor is layout-flexible like the loader: one model instance
+  // per channel, independently stateful, matching separate mono runs bit for
+  // bit. Loading after Prepare() for a stereo layout activates both channels.
   {
-    const std::filesystem::path wavPath =
-      std::filesystem::temp_directory_path() / "galah_nam_test_stereo_ir.wav";
+    const std::vector<double> leftInput = TestSignal(128);
+    std::vector<double> rightInput = TestSignal(128);
 
-    CHECK(WriteTestWav(wavPath, 1));
-    {
-      galah::StereoIrProcessor processor;
-      processor.Prepare(setup);
+    for (double& sample : rightInput)
+      sample = -1.5 * sample + 0.1;
+
+    const auto runMonoModel = [&](const std::vector<double>& input) {
+      galah::NamModelProcessor mono;
+      mono.Prepare(setup);
       std::string error;
-      CHECK(!processor.LoadIR(wavPath.string(), error));
-      CHECK(!error.empty());
-      CHECK(!processor.HasIR());
-    }
+      CHECK(mono.LoadModel(ModelPath("wavenet.nam"), error));
+      std::vector<double> output;
+      ProcessMono(mono, input, output);
+      return output;
+    };
 
-    CHECK(WriteTestWav(wavPath, 2));
-    {
-      galah::IrProcessor processor;
-      processor.Prepare(setup);
-      std::string error;
-      CHECK(!processor.LoadIR(wavPath.string(), error));
-    }
+    const std::vector<double> monoLeft = runMonoModel(leftInput);
+    const std::vector<double> monoRight = runMonoModel(rightInput);
 
-    galah::StereoIrProcessor processor;
-    processor.Prepare(setup);
-    CHECK_EQ(processor.NumInputPorts(), 1);
-    CHECK_EQ(processor.NumOutputPorts(), 2);
+    galah::NamModelProcessor stereo;
+    CHECK(stereo.IsLayoutFlexible());
+    stereo.SetChannelLayout(galah::ChannelLayout::Stereo);
+    CHECK(stereo.InputLayout(0) == galah::ChannelLayout::Stereo);
+    CHECK(stereo.OutputLayout(0) == galah::ChannelLayout::Stereo);
+    stereo.Prepare(setup);
 
     std::string error;
-    CHECK(processor.LoadIR(wavPath.string(), error));
+    CHECK(stereo.LoadModel(ModelPath("wavenet.nam"), error));
+    CHECK(stereo.HasModel());
 
-    if (!error.empty())
-      std::fprintf(stderr, "  stereo IR error: %s\n", error.c_str());
+    std::vector<double> stereoLeft;
+    std::vector<double> stereoRight;
+    ProcessStereo(stereo, leftInput, rightInput, stereoLeft, stereoRight);
+    CHECK(AllFinite(stereoLeft));
+    CHECK(AllFinite(stereoRight));
 
-    CHECK(processor.HasIR());
+    for (std::size_t index = 0; index < monoLeft.size(); ++index)
+      CHECK_EQ(stereoLeft[index], monoLeft[index]);
 
-    const std::vector<double> input = TestSignal(128);
-    std::vector<double> inputCopy = input;
-    std::vector<double> left(input.size(), 0.0);
-    std::vector<double> right(input.size(), 0.0);
+    for (std::size_t index = 0; index < monoRight.size(); ++index)
+      CHECK_EQ(stereoRight[index], monoRight[index]);
+  }
 
-    double* inputChannels[1] = {inputCopy.data()};
-    double* leftChannels[1] = {left.data()};
-    double* rightChannels[1] = {right.data()};
-    galah::AudioBlock inputBlock{inputChannels, 1, static_cast<int>(input.size())};
-    galah::AudioBlock leftBlock{leftChannels, 1, static_cast<int>(input.size())};
-    galah::AudioBlock rightBlock{rightChannels, 1, static_cast<int>(input.size())};
-    galah::AudioBlock* inputs[1] = {&inputBlock};
-    galah::AudioBlock* outputs[2] = {&leftBlock, &rightBlock};
-    processor.Process(galah::ProcessContext{static_cast<int>(input.size())}, inputs, outputs);
+  // IR rules: mono IR + mono input stays mono; stereo input runs the mono IR
+  // independently per channel; mono input + stereo IR widens to stereo (both
+  // IR channels driven by the mono input); stereo input + stereo IR maps L/R
+  // to IR channels 0/1. All four stay bit-identical to the NAM core.
+  {
+    const std::filesystem::path monoWav =
+      std::filesystem::temp_directory_path() / "galah_nam_test_mono_ir.wav";
+    const std::filesystem::path stereoWav =
+      std::filesystem::temp_directory_path() / "galah_nam_test_stereo_ir.wav";
+    CHECK(WriteTestWav(monoWav, 1));
+    CHECK(WriteTestWav(stereoWav, 2));
 
-    CHECK(AllFinite(left));
-    CHECK(AllFinite(right));
+    const auto runReference = [](const std::filesystem::path& path,
+                                 const std::vector<double>& input) {
+      std::vector<std::vector<double>> result;
+      std::unique_ptr<nam::DSP> reference =
+        nam::get_dsp(std::filesystem::u8path(path.string()), nam::DspLoadOptions{false});
 
-    bool differs = false;
+      if (!reference)
+        return result;
 
-    for (std::size_t index = 0; index < left.size(); ++index)
-    {
-      if (left[index] != right[index])
-        differs = true;
-    }
-
-    CHECK(differs);
-
-    std::unique_ptr<nam::DSP> reference =
-      nam::get_dsp(std::filesystem::u8path(wavPath.string()), nam::DspLoadOptions{false});
-    CHECK(reference != nullptr);
-
-    if (reference)
-    {
       reference->Reset(48000.0, 512);
-      std::vector<double> rawLeft(input.size(), 0.0);
-      std::vector<double> rawRight(input.size(), 0.0);
-      std::vector<double> inputCopy2 = input;
-      NAM_SAMPLE* inPtrs[1] = {inputCopy2.data()};
-      NAM_SAMPLE* outPtrs[2] = {rawLeft.data(), rawRight.data()};
-      reference->process(inPtrs, outPtrs, static_cast<int>(input.size()));
+      const int outputs = reference->NumOutputChannels();
+      result.assign(static_cast<std::size_t>(outputs), std::vector<double>(input.size(), 0.0));
+      std::vector<double> inputCopy = input;
+      NAM_SAMPLE* inPtrs[1] = {inputCopy.data()};
+      std::vector<NAM_SAMPLE*> outPtrs(static_cast<std::size_t>(outputs));
 
-      for (std::size_t index = 0; index < left.size(); ++index)
+      for (int channel = 0; channel < outputs; ++channel)
+        outPtrs[static_cast<std::size_t>(channel)] =
+          result[static_cast<std::size_t>(channel)].data();
+
+      reference->process(inPtrs, outPtrs.data(), static_cast<int>(input.size()));
+      return result;
+    };
+
+    const std::vector<double> monoInput = TestSignal(128);
+    std::vector<double> stereoLeftInput = TestSignal(128);
+    std::vector<double> stereoRightInput = TestSignal(128);
+
+    for (double& sample : stereoRightInput)
+      sample = -1.5 * sample + 0.1;
+
+    // Mono input + mono IR -> mono output.
+    {
+      const std::vector<std::vector<double>> reference = runReference(monoWav, monoInput);
+      CHECK_EQ(reference.size(), std::size_t{1});
+
+      galah::IrProcessor processor;
+      CHECK(processor.OutputLayoutForInput(0, galah::ChannelLayout::Mono) ==
+            galah::ChannelLayout::Mono);
+      processor.Prepare(setup);
+      std::string error;
+      CHECK(processor.LoadIR(monoWav.string(), error));
+      std::vector<double> output;
+      ProcessMono(processor, monoInput, output);
+      CHECK(AllFinite(output));
+      CHECK(AnyNonZero(output));
+
+      if (!reference.empty())
       {
-        CHECK_EQ(left[index], rawLeft[index]);
-        CHECK_EQ(right[index], rawRight[index]);
+        for (std::size_t index = 0; index < output.size(); ++index)
+          CHECK_EQ(output[index], reference[0][index]);
       }
     }
 
-    std::filesystem::remove(wavPath);
+    // Stereo input + mono IR -> stereo output, independent per channel; also
+    // check loading after Prepare() for an already-stereo layout.
+    {
+      const std::vector<std::vector<double>> leftRef = runReference(monoWav, stereoLeftInput);
+      const std::vector<std::vector<double>> rightRef = runReference(monoWav, stereoRightInput);
+      CHECK_EQ(leftRef.size(), std::size_t{1});
+      CHECK_EQ(rightRef.size(), std::size_t{1});
+
+      galah::IrProcessor processor;
+      CHECK(processor.OutputLayoutForInput(0, galah::ChannelLayout::Stereo) ==
+            galah::ChannelLayout::Stereo);
+      processor.SetChannelLayout(galah::ChannelLayout::Stereo);
+      processor.Prepare(setup);
+      std::string error;
+      CHECK(processor.LoadIR(monoWav.string(), error));
+
+      std::vector<double> outputLeft;
+      std::vector<double> outputRight;
+      ProcessStereo(processor, stereoLeftInput, stereoRightInput, outputLeft, outputRight);
+      CHECK(AllFinite(outputLeft));
+      CHECK(AllFinite(outputRight));
+
+      if (!leftRef.empty() && !rightRef.empty())
+      {
+        for (std::size_t index = 0; index < outputLeft.size(); ++index)
+        {
+          CHECK_EQ(outputLeft[index], leftRef[0][index]);
+          CHECK_EQ(outputRight[index], rightRef[0][index]);
+        }
+      }
+    }
+
+    // Mono input + stereo IR -> stereo output widened from the mono input,
+    // matching the NAM core's one-input/two-output stereo IR.
+    {
+      const std::vector<std::vector<double>> reference = runReference(stereoWav, monoInput);
+      CHECK_EQ(reference.size(), std::size_t{2});
+
+      galah::IrProcessor processor;
+      processor.Prepare(setup);
+      std::string error;
+      CHECK(processor.LoadIR(stereoWav.string(), error));
+      CHECK(processor.HasIR());
+
+      // Output widening is known once the stereo IR file is loaded.
+      CHECK(processor.OutputLayoutForInput(0, galah::ChannelLayout::Mono) ==
+            galah::ChannelLayout::Stereo);
+      CHECK(processor.OutputLayoutForInput(0, galah::ChannelLayout::Stereo) ==
+            galah::ChannelLayout::Stereo);
+
+      std::vector<double> inputCopy = monoInput;
+      std::vector<double> left(monoInput.size(), 0.0);
+      std::vector<double> right(monoInput.size(), 0.0);
+      double* inputChannels[1] = {inputCopy.data()};
+      double* outputChannels[2] = {left.data(), right.data()};
+      galah::AudioBlock inputBlock{inputChannels, 1, static_cast<int>(monoInput.size())};
+      galah::AudioBlock outputBlock{outputChannels, 2, static_cast<int>(monoInput.size())};
+      galah::AudioBlock* inputs[1] = {&inputBlock};
+      galah::AudioBlock* outputs[1] = {&outputBlock};
+      processor.Process(galah::ProcessContext{static_cast<int>(monoInput.size())}, inputs,
+                        outputs);
+      CHECK(AllFinite(left));
+      CHECK(AllFinite(right));
+
+      if (reference.size() == 2)
+      {
+        for (std::size_t index = 0; index < left.size(); ++index)
+        {
+          CHECK_EQ(left[index], reference[0][index]);
+          CHECK_EQ(right[index], reference[1][index]);
+        }
+      }
+    }
+
+    // Stereo input + stereo IR -> stereo output with L/R mapped to IR
+    // channels 0/1 (also exercises loading a stereo IR after Prepare()).
+    {
+      const std::vector<std::vector<double>> leftRef = runReference(stereoWav, stereoLeftInput);
+      const std::vector<std::vector<double>> rightRef = runReference(stereoWav, stereoRightInput);
+      CHECK_EQ(leftRef.size(), std::size_t{2});
+      CHECK_EQ(rightRef.size(), std::size_t{2});
+
+      galah::IrProcessor processor;
+      processor.SetChannelLayout(galah::ChannelLayout::Stereo);
+      processor.Prepare(setup);
+      std::string error;
+      CHECK(processor.LoadIR(stereoWav.string(), error));
+
+      std::vector<double> outputLeft;
+      std::vector<double> outputRight;
+      ProcessStereo(processor, stereoLeftInput, stereoRightInput, outputLeft, outputRight);
+      CHECK(AllFinite(outputLeft));
+      CHECK(AllFinite(outputRight));
+
+      if (leftRef.size() == 2 && rightRef.size() == 2)
+      {
+        for (std::size_t index = 0; index < outputLeft.size(); ++index)
+        {
+          CHECK_EQ(outputLeft[index], leftRef[0][index]);
+          CHECK_EQ(outputRight[index], rightRef[1][index]);
+        }
+      }
+    }
+
+    std::filesystem::remove(monoWav);
+    std::filesystem::remove(stereoWav);
   }
 
   // Slimmable models expose NAM's lite/full control; the size change is audible.

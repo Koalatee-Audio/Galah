@@ -22,12 +22,19 @@ documented step instead of a silent reinterpretation.
   processor type ids, new parameter ids and optional append-only ports (for
   example the optional `Mod` input added to `svf` in the pedal-vocabulary
   work) keep the current graph chunk v9 / graph JSON v9 / GalahLab document
-  v11. The schema does not change; an older build rejects a wire to an
-  unknown port with `InvalidPort` and an unknown type at compile time.
-  Removing a type id (`ir_stereo`/`StereoIrProcessor`) likewise leaves decoded
-  documents loadable and rejects them at compile time as an unknown type.
-  Changing an existing serialized field's meaning or chunk layout still bumps
-  the affected version with an explicit migration or rejection.
+  v11. Phase 1 added `stereo_split`, `stereo_merge`, `pan`, `lfo`,
+  `envelope_follower`, `vca` and `mod_delay` together with `svf`'s optional
+  `Mod` input and `mod_depth` parameter the same way. The Phase 1 stereo
+  behavior of `nam_model`/`nam_loader`/`ir`/`ir_loader` also changes no stored
+  fields: those nodes continue to decode unchanged and follow the host-supplied
+  input layout at compile time (`ir`/`ir_loader` widen their output for a
+  stereo IR file through `OutputLayoutForInput`). The schema does not change;
+  an older build rejects a wire to an unknown port with `InvalidPort` and an
+  unknown type at compile time. Removing a type id (`ir_stereo`/
+  `StereoIrProcessor`) likewise leaves decoded documents loadable and rejects
+  them at compile time as an unknown type. Changing an existing serialized
+  field's meaning or chunk layout still bumps the affected version with an
+  explicit migration or rejection.
 
 ## Formats
 

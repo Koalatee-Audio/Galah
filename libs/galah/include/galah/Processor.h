@@ -58,13 +58,26 @@ public:
    * True when this processor runs mono or stereo and takes its layout from
    * the graph (Compile resolves it from the incoming wires and calls
    * SetChannelLayout() before port validation and Prepare()). False means the
-   * port layouts are fixed by the type (downmix, upmix, NAM, IR).
+   * port layouts are fixed by the type (downmix, upmix, stereo_split, ...).
    */
   virtual bool IsLayoutFlexible() const { return false; }
 
   /** Sets the resolved layout of a layout-flexible processor (ignored by
    *  fixed-layout processors). Called by Compile() before Prepare(). */
   virtual void SetChannelLayout(ChannelLayout /*layout*/) {}
+
+  /**
+   * Resolved layout of an output port once this processor's incoming layout
+   * is known. Compile() uses this for wire validation, downstream layout
+   * propagation, buffers and the graph's external outputs. Fixed-layout
+   * processors keep their declared OutputLayout(); ordinary flexible
+   * processors return inputLayout; processors whose output can widen (an IR
+   * node fed by mono input with a stereo IR file) override it.
+   */
+  virtual ChannelLayout OutputLayoutForInput(int port, ChannelLayout inputLayout) const
+  {
+    return IsLayoutFlexible() ? inputLayout : OutputLayout(port);
+  }
 
   /**
    * Optional block-rate control pass, run on the audio thread before the

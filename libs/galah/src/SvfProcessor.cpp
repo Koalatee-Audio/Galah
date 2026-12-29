@@ -14,11 +14,14 @@ std::vector<ParameterDesc> SvfProcessor::GetParameterDescs() const
   mode.id = "mode";
   mode.name = "Mode";
   mode.minValue = 0.0;
-  mode.maxValue = static_cast<double>(Svf::Mode::HighPassShelf);
+  mode.maxValue = static_cast<double>(Svf::Mode::AllPass);
   mode.defaultValue = static_cast<double>(Svf::Mode::LowPass);
   mode.flags = ParameterFlags::Stepped;
-  mode.valueLabels = {"LP", "HP", "BP", "Notch", "Peak", "Bell", "LP Shelf", "HP Shelf"};
-  mode.description = "Which filter shape is applied.";
+  mode.valueLabels = {"LP", "HP", "BP", "Notch", "Peak", "Bell", "LP Shelf", "HP Shelf",
+                      "All-Pass"};
+  mode.description =
+    "Which filter shape is applied. All-Pass keeps the level flat and shifts phase: "
+    "use it for phaser stages.";
 
   ParameterDesc frequency;
   frequency.id = "frequency";
@@ -46,7 +49,18 @@ std::vector<ParameterDesc> SvfProcessor::GetParameterDescs() const
   gain.unit = "dB";
   gain.description = "Boost or cut in dB for the peak and shelf modes; ignored by the others.";
 
-  return {mode, frequency, q, gain};
+  ParameterDesc modDepth;
+  modDepth.id = "mod_depth";
+  modDepth.name = "Mod Depth";
+  modDepth.minValue = -8.0;
+  modDepth.maxValue = 8.0;
+  modDepth.defaultValue = 0.0;
+  modDepth.unit = "oct";
+  modDepth.description =
+    "How far the Mod input moves the frequency, in octaves: frequency * 2^(mod * mod_depth). "
+    "0 leaves the filter unmodulated.";
+
+  return {mode, frequency, q, gain, modDepth};
 }
 
 void SvfProcessor::Prepare(const ProcessSetup& setup)
@@ -75,8 +89,10 @@ void SvfProcessor::Process(const ProcessContext& context, AudioBlock* const* inp
   const double frequency = mParameters[1].load(std::memory_order_relaxed);
   const double q = mParameters[2].load(std::memory_order_relaxed);
   const double gain = mParameters[3].load(std::memory_order_relaxed);
+  const double modDepth = mParameters[4].load(std::memory_order_relaxed);
 
   const int channels = ChannelCount(mLayout);
+  const AudioBlock* modBlock = inputs[1];
 
   for (int channel = 0; channel < channels; ++channel)
   {
@@ -86,8 +102,25 @@ void SvfProcessor::Process(const ProcessContext& context, AudioBlock* const* inp
     filter.SetQ(q);
     filter.SetGain(gain);
     filter.SetSampleRate(mSampleRate);
-    filter.ProcessBlock(inputs[0]->Channel(channel), outputs[0]->Channel(channel),
-                         context.numFrames);
+
+    const Sample* modulation = nullptr;
+
+    if (modBlock != nullptr && modBlock->numChannels > 0)
+    {
+      const int modChannel = std::min(channel, modBlock->numChannels - 1);
+      modulation = modBlock->Channel(modChannel);
+    }
+
+    if (modDepth == 0.0 || modulation == nullptr)
+    {
+      filter.ProcessBlock(inputs[0]->Channel(channel), outputs[0]->Channel(channel),
+                           context.numFrames);
+    }
+    else
+    {
+      filter.ProcessBlockModulated(inputs[0]->Channel(channel), modulation, modDepth,
+                                   outputs[0]->Channel(channel), context.numFrames);
+    }
   }
 }
 } // namespace galah

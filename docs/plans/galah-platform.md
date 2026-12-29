@@ -166,9 +166,11 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     iPlug-derived header shims kept there so `galah` never references NAM or
     iPlug names. Product-derived parameter defaults and clamps were removed
     from the library; callers supply their own policy. `galahui` was renamed to
-    `galahiplug` (iPlug integration, not only UI controls). Slimmable models,
-    IR parity against the NAM core and the mono-to-stereo IR node
-    (`StereoIrProcessor`, 1 in -> 2 out) are covered by tests.
+    `galahiplug` (iPlug integration, not only UI controls). Slimmable models
+    and IR parity against the NAM core are covered by tests. The old
+    mono-to-stereo `StereoIrProcessor` (`ir_stereo`, 1 in -> 2 out) was
+    replaced in Phase 1 of the pedal-vocabulary plan by `ir`/`ir_loader`
+    stereo widening (`OutputLayoutForInput`).
   - **Still open:** `IEffect` adaptation, which is product-side glue -
     `IEffect` is Dropbear code and `galah` stays headless.
   - **2026-12-17:** Closed here. The remaining `IEffect` adaptation stays with

@@ -1,7 +1,7 @@
 # Pedal vocabulary plan: processors, logic, UI and host behavior
 
-**Status:** proposed (Phase 0 decisions complete, Phases 1-5 open; no code
-implemented yet). Buffer/specialty effects were moved to `docs/plans/backlog.md`.
+**Status:** Phase 0 decisions and Phase 1 implemented; Phases 2-5 open.
+Buffer/specialty effects were moved to `docs/plans/backlog.md`.
 **Created:** 2026-12-27.
 **Updated:** 2026-12-29.
 **Basis:** review of the current processor and logic vocabulary, `galahiplug`
@@ -40,21 +40,30 @@ Follow the existing design rules:
 
 ## Handoff - how to pick this up
 
-**Current state (2026-12-29):** the vocabulary review is complete and this
-plan is proposed. Runtime NAM/IR file selection (`nam_loader`/`ir_loader`,
-`exposed_file`, `file_selector`), host-driven input layout and fit/scale
-product windows landed separately on 2026-12-28; GalahStudio project JSON is
-now v3 (`file_selector` was its last schema addition). The `nam_loader` /
-`ir_loader` nodes already provide layout-flexible mono/stereo NAM and IR
-loading with one model instance per channel, which is groundwork for Phase 1,
-but the fixed `nam_model` / `ir` nodes are still mono, `ir_stereo` remains and
-no Phase 1-5 code item below is complete or ticked yet; all Phase 0 decision
-items are complete and recorded. BinChicken is the only
-checked-in `.galahstudio.zip` archive (project v3) and uses none of the NAM/IR
-nodes; the v4 bump updates it rather than adding a v3 migration. The plan and
-its links from `README.md`, `AGENTS.md`, `docs/plans/galah-platform.md` and
-`docs/design/processor-contract.md` are the only related changes. The
-buffer/specialty phase was moved to `docs/plans/backlog.md` (2026-12-29).
+**Current state (2026-12-29):** Phase 0 decisions and Phase 1 are complete;
+Phases 2-5 remain open. Runtime NAM/IR file selection (`nam_loader`/
+`ir_loader`, `exposed_file`, `file_selector`), host-driven input layout and
+fit/scale product windows landed separately on 2026-12-28. Phase 1 made
+`nam_model` share the layout-flexible per-channel `NamModelBank` with
+`nam_loader`, gave `ir`/`ir_loader` all four mono/stereo input/IR rules plus
+`OutputLayoutForInput` widening (stereo IR split into per-channel mono linear
+DSPs), and removed `ir_stereo`/`StereoIrProcessor` (old graphs decode and fail
+compilation as an unknown type; no format bump, recorded in
+`docs/design/state-versions.md`). It added `stereo_split`, `stereo_merge`,
+`pan`, `lfo`, `envelope_follower`, `vca` and `mod_delay`, extended `svf` with
+`AllPass`/optional `Mod`/`mod_depth`, and styled `Mod` ports in the shared
+graph canvas (verified by an off-screen GalahLab capture; an actual mouse drag
+onto a Mod socket was not exercised in Den mode and remains a manual check).
+The standard registry now registers 43 type IDs; `LabTypes()` has 44 entries
+including `subgraph`. Phase 1 verification: release build and
+`ctest --preset release`; ASan build of `galah_tests` and `ctest --preset
+asan` also passed. See `tests/test_nam.cpp`, `test_band_path.cpp`,
+`test_routing.cpp`, `test_modulation.cpp`, `test_svf.cpp` and
+`test_product_runtime.cpp`. GalahStudio project JSON is still v3 until Phase
+3; BinChicken is the only checked-in `.galahstudio.zip` archive (project v3)
+and uses none of the NAM/IR nodes; the v4 bump updates it rather than adding a
+v3 migration. The buffer/specialty phase was moved to
+`docs/plans/backlog.md` (2026-12-29).
 
 1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md` (if present),
    `docs/design/processor-contract.md`, `docs/design/state-versions.md` and
@@ -108,8 +117,10 @@ Where the code lives:
 
 ### Processor types
 
-The core (`libs/galah` plus the `galahnam` nodes when NAM is built) currently
-registers 37 type IDs:
+At the start of the plan (before Phase 1), the core (`libs/galah` plus the
+`galahnam` nodes when NAM is built) registered 37 type IDs (the standard
+registry; `LabTypes()` also lists `subgraph`). Phase 1 changes are recorded in
+the handoff above and in `docs/design/processor-contract.md`:
 
 | Area | Type IDs | Current capability |
 |---|---|---|
@@ -231,7 +242,7 @@ together.
 | Tuner | input routing, `switch_structural` mute | `pitch_detector`; `TunerControl`/`tuner` element; display-only outputs. |
 | Boost, buffer, volume, line driver | `gain`, `gain_db`, `upmix`/`downmix`, `meter` | None as primitives; expression/host automation already works through exposed values. |
 | Overdrive/distortion/fuzz/wavefolder | `gain`, `bias`, `waveshaper`, `dc_block`, `svf`, mixers | Extra waveshaper curves (`Diode`, `Tube`, `Rectify`/full-wave for octave-up fuzz) and `bitcrusher` for glitch/grit. Fuzz/starve can be composed with envelope follower + VCA/bias later. |
-| Amp/cab/IR | `nam_model`, `ir`, `ir_stereo` | Rework `nam_model` and `ir` to follow the host-supplied mono/stereo input layout natively (NAM runs one model instance per channel; IR runs per channel and widens to stereo for a stereo IR file), keep `nam_loader`/`ir_loader` on the same rules, and remove `ir_stereo`. |
+| Amp/cab/IR | `nam_model`, `ir`, `nam_loader`, `ir_loader` | None for Phase 1: completed in Phase 1 (NAM/IR follow host-supplied layout natively; `ir`/`ir_loader` widen to stereo for stereo IR files; `ir_stereo` removed). |
 | Compressor/limiter/gate/sustainer | `compressor`, `noise_gate` | Optional limiter preset via compressor ratio; optional gain-reduction/level output for UI meters; external sidechain input is optional (rare on guitar pedals). |
 | EQ/tone stack/notch | `svf` bands + `mixer`/`band_splitter` | No new filter primitive is required; add reusable composite recipes (3-band tone stack, graphic/parametric EQ) rather than one combined node. |
 | Wah/auto-wah/envelope filter | `svf` band-pass | `envelope_follower`, audio-rate modulation into `svf`, `vca`; expression wah works through automation. |
@@ -605,42 +616,64 @@ one is unchecked unless its open item is explicitly deferred.
 
 ### Phase 1 - Model/IR stereo, routing and modulation primitives
 
-- [ ] Rework `nam_model` to be layout-flexible from the host-supplied input
+- [x] Rework `nam_model` to be layout-flexible from the host-supplied input
   layout and run one model instance per channel (mono: one instance; stereo:
   two independent instances of the same model file), natively matching
   `nam_loader` (share/unify the implementation so the loader stays in sync),
   keep `lite`/latency behavior, and add mono/stereo tests including
   independent per-channel state.
-  - Partial groundwork (2026-12-28): `NamLoaderProcessor` (`nam_loader`) already
-    implements layout-flexible mono/per-channel-stereo loading and is covered
-    by `tests/test_nam.cpp`; `nam_model` itself is still fixed mono, so this
-    item remains open.
-- [ ] Remove `ir_stereo`/`StereoIrProcessor`; make `ir` and `ir_loader` follow
+  - Implemented (2026-12-29): shared `NamModelBank`; `tests/test_nam.cpp`
+    covers independent per-channel stereo output, loading before/after
+    `Prepare()`, `lite`, latency and non-mono rejection.
+- [x] Remove `ir_stereo`/`StereoIrProcessor`; make `ir` and `ir_loader` follow
   the host-supplied input layout and IR file rules above (all four mono/stereo
   combinations, with mono input into a stereo IR sent through both L/R
   channels), implement the output-widening layout hook for mono input +
   stereo IR, update the BandPath and registry tests/docs, and record the
   vocabulary removal/version decision in `docs/design/state-versions.md`.
-  - Partial groundwork (2026-12-28): `IrLoaderProcessor` (`ir_loader`) already
-    runs layout-flexible mono/per-channel stereo convolution for runtime file
-    selection; it does not yet implement stereo-input + stereo-IR handling or
-    remove `ir_stereo`, so this item remains open.
-- [ ] Add `stereo_split`, `stereo_merge` and `pan` to `galah` with honest fixed
+  - Implemented (2026-12-29): `ir_stereo` removed from core/registries/tests;
+    `tests/test_nam.cpp` covers all four mono/stereo combos against NAM
+    references, `tests/test_band_path.cpp` covers graph-level widening;
+    `tests/test_product_runtime.cpp` rejects `ir_stereo`; no format bump,
+    recorded in `docs/design/state-versions.md`.
+- [x] Add `stereo_split`, `stereo_merge` and `pan` to `galah` with honest fixed
   ports/layout validation, parameter descriptions, tests (independent L/R,
   mono/stereo errors, pan law) and registry entries.
-- [ ] Add `lfo`, `envelope_follower`, `vca` and `mod_delay` with
+  - Implemented (2026-12-29): `tests/test_routing.cpp` covers ports, L/R
+    independence, equal-power pan law, 10 ms smoothing, graph wiring and
+    fixed-layout errors.
+- [x] Add `lfo`, `envelope_follower`, `vca` and `mod_delay` with
   real-time-safe `Prepare`/`Process`, parameter descriptions/labels, tests
   (waveforms, rates, smoothing, interpolation, feedback/mix, layout) and
   allocated-buffer limits.
-- [ ] Extend `svf` with the `AllPass` mode and optional `Mod` input +
+  - Implemented (2026-12-29): `tests/test_modulation.cpp` covers waveforms,
+    phase, S&H determinism, attack/release/Peak/RMS, VCA formula/smoothing/
+    unconnected Mod, fractional delay, feedback/mix, modulation, ramp,
+    capacity/constructor limits, feedback break and graph wiring.
+- [x] Extend `svf` with the `AllPass` mode and optional `Mod` input +
   `mod_depth`; ensure existing patches remain bit-identical when unmodulated;
   add modulation/alias tests and update the Svf coefficient update path for
   audio-rate modulation.
-- [ ] Expose modulation input ports in the GalahLab/GalahStudio canvas with
+  - Implemented (2026-12-29): `tests/test_svf.cpp` covers All-Pass magnitude/
+    phase, octave mapping, frequency clamping, zero-mod bit identity for all
+    modes, per-sample mod independent of block size, base-frequency restore and
+    graph-level stereo/mono-Mod wiring; existing SVF parameter count test
+    updated.
+- [x] Expose modulation input ports in the GalahLab/GalahStudio canvas with
   clear port names/distinct styling as needed; test Compile validation and
   unconnected mod inputs.
-- [ ] Register all new types and descriptions in the lab, studio and standard
+  - Implemented (2026-12-29): `GraphCanvasControl` draws `Mod` inputs as accent
+    rounded squares with the port name; verified with an off-screen GalahLab
+    capture. `tests/test_routing.cpp`/`test_modulation.cpp`/`test_svf.cpp`
+    cover Compile validation and unconnected Mod reading silence. A live mouse
+    drag onto a Mod socket was not exercised in Den mode and remains a manual
+    check.
+- [x] Register all new types and descriptions in the lab, studio and standard
   registries; update `docs/design/processor-contract.md` and any format docs.
+  - Implemented (2026-12-29): all three registries updated (standard 43 type
+    IDs; `LabTypes()` 44 including `subgraph`), contract and state-version
+    docs updated, `tests/test_product_runtime.cpp` checks the standard
+    registry entries.
 
 ### Phase 2 - Logic, pitch, synthesis, character and time-effect upgrades
 

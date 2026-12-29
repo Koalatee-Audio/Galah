@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 
@@ -29,6 +30,7 @@ public:
     Bell,
     LowPassShelf,
     HighPassShelf,
+    AllPass,
   };
 
   Svf() = default;
@@ -82,6 +84,55 @@ public:
 
   /** In-place overload. */
   void ProcessBlock(Sample* buffer, int numFrames) { ProcessBlock(buffer, buffer, numFrames); }
+
+  /**
+   * Filters numFrames mono samples with an audio-rate modulation signal:
+   * frequency = baseFrequency * 2^(mod * modDepthOctaves), with modulation
+   * null or non-finite read as zero. The effective frequency is clamped to
+   * [0.001 Hz, 0.499 * sampleRate] so a modulation peak cannot cross Nyquist.
+   * Coefficients are recomputed per sample when the modulated frequency
+   * changes; a zero modulation leaves the result identical to ProcessBlock.
+   */
+  void ProcessBlockModulated(const Sample* input, const Sample* modulation,
+                             double modDepthOctaves, Sample* output, int numFrames)
+  {
+    assert(mNew.sampleRate > 0.0 && "Svf needs the project's sample rate");
+    assert(mNew.freq > 0.0 && mNew.freq < mNew.sampleRate * 0.5 &&
+           "Svf frequency must be positive and inside Nyquist");
+    assert(mNew.q > 0.0 && "Svf Q must be positive");
+
+    const double baseFreq = mNew.freq;
+    const double minFreq = 0.001;
+    const double maxFreq = mNew.sampleRate * 0.499;
+
+    for (int frame = 0; frame < numFrames; ++frame)
+    {
+      double modValue = modulation != nullptr ? modulation[frame] : 0.0;
+
+      if (!std::isfinite(modValue))
+        modValue = 0.0;
+
+      const double exponent = std::clamp(modValue * modDepthOctaves, -30.0, 30.0);
+      mNew.freq = std::clamp(baseFreq * std::exp2(exponent), minFreq, maxFreq);
+
+      if (mState != mNew)
+        UpdateCoefficients();
+
+      const double v0 = input[frame];
+
+      mV3 = v0 - mIc2Eq;
+      mV1 = mA1 * mIc1Eq + mA2 * mV3;
+      mV2 = mIc2Eq + mA2 * mIc1Eq + mA3 * mV3;
+      mIc1Eq = 2.0 * mV1 - mIc1Eq;
+      mIc2Eq = 2.0 * mV2 - mIc2Eq;
+
+      output[frame] = mM0 * v0 + mM1 * mV1 + mM2 * mV2;
+    }
+
+    // Keep the base frequency as the public setting; mState still holds the
+    // last modulated frequency, so a following unmodulated block refreshes it.
+    mNew.freq = baseFreq;
+  }
 
 private:
   struct Settings
@@ -207,6 +258,18 @@ private:
         mM0 = a * a;
         mM1 = k * (1.0 - a) * a;
         mM2 = (1.0 - a * a);
+        break;
+      }
+      case Mode::AllPass:
+      {
+        const double g = w;
+        const double k = 1.0 / mState.q;
+        mA1 = 1.0 / (1.0 + g * (g + k));
+        mA2 = g * mA1;
+        mA3 = g * mA2;
+        mM0 = 1.0;
+        mM1 = -2.0 * k;
+        mM2 = 0.0;
         break;
       }
     }

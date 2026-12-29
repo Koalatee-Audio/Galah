@@ -88,11 +88,9 @@ StereoResult RunPath(galah::RuntimeGraph& graph, const std::vector<double>& inpu
   galah::AudioBlock* inputPointers[1] = {&inputBlock};
 
   StereoResult result{std::vector<double>(input.size(), 0.0), std::vector<double>(input.size(), 0.0)};
-  double* leftChannels[1] = {result.left.data()};
-  double* rightChannels[1] = {result.right.data()};
-  galah::AudioBlock leftBlock{leftChannels, 1, frames};
-  galah::AudioBlock rightBlock{rightChannels, 1, frames};
-  galah::AudioBlock* outputPointers[2] = {&leftBlock, &rightBlock};
+  double* outputChannels[2] = {result.left.data(), result.right.data()};
+  galah::AudioBlock outputBlock{outputChannels, 2, frames};
+  galah::AudioBlock* outputPointers[1] = {&outputBlock};
 
   graph.Process(galah::ProcessContext{frames}, inputPointers, outputPointers);
   return result;
@@ -185,12 +183,12 @@ void RunBandPathChecks()
     return processor;
   });
 
-  registry.Register("ir_stereo", [irFilePath, errors](const galah::NodeDesc&) {
-    auto processor = std::make_unique<galah::StereoIrProcessor>();
+  registry.Register("ir", [irFilePath, errors](const galah::NodeDesc&) {
+    auto processor = std::make_unique<galah::IrProcessor>();
     std::string error;
 
     if (!processor->LoadIR(irFilePath, error))
-      errors->push_back("ir_stereo: " + error);
+      errors->push_back("ir: " + error);
 
     return processor;
   });
@@ -198,7 +196,8 @@ void RunBandPathChecks()
   registry.Register("mixer3", [](const galah::NodeDesc&)
                     { return std::make_unique<galah::MixerProcessor>(3); });
 
-  // split -> [model -> post -> gain] x3 -> mix -> stereo IR out.
+  // split -> [model -> post -> gain] x3 -> mix -> stereo IR out. The mono
+  // mixer output is widened to stereo by the stereo IR file.
   galah::GraphDesc desc;
   desc.nodes = {
     {.typeId = "band_splitter"},      // 0
@@ -212,7 +211,7 @@ void RunBandPathChecks()
     {.typeId = "band_post_filter_2"}, // 8
     {.typeId = "gain"},              // 9
     {.typeId = "mixer3"},             // 10
-    {.typeId = "ir_stereo"},          // 11
+    {.typeId = "ir"},                 // 11
   };
   desc.wires = {
     {0, 0, 1, 0}, {1, 0, 2, 0}, {2, 0, 3, 0}, {3, 0, 10, 0},
@@ -221,7 +220,7 @@ void RunBandPathChecks()
     {10, 0, 11, 0},
   };
   desc.inputs = {{0, 0}};
-  desc.outputs = {{11, 0}, {11, 1}};
+  desc.outputs = {{11, 0}};
 
   const galah::CompileResult compiled = galah::Compile(desc, registry);
   CHECK(compiled.Succeeded());
@@ -244,7 +243,8 @@ void RunBandPathChecks()
   graph.Prepare({48000.0, 128});
 
   CHECK_EQ(graph.NumInputPorts(), 1);
-  CHECK_EQ(graph.NumOutputPorts(), 2);
+  CHECK_EQ(graph.NumOutputPorts(), 1);
+  CHECK(graph.OutputLayout(0) == galah::ChannelLayout::Stereo);
   CHECK(graph.LatencySamples() >= 0);
 
   const std::vector<double> input = TestSignal(128);

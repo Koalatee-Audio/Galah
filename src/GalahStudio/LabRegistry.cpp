@@ -14,8 +14,10 @@
 #include "galah/Logic.h"
 #include "galah/Meter.h"
 #include "galah/Mixer.h"
+#include "galah/Modulation.h"
 #include "galah/NoiseGate.h"
 #include "galah/Reverb.h"
+#include "galah/Routing.h"
 #include "galah/SvfProcessor.h"
 #include "galah/Switch.h"
 #include "galah/Waveshaper.h"
@@ -50,6 +52,17 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<MixerProcessor>(4); });
   registry.Register("downmix", [](const NodeDesc&) { return std::make_unique<DownmixProcessor>(); });
   registry.Register("upmix", [](const NodeDesc&) { return std::make_unique<UpmixProcessor>(); });
+  registry.Register("stereo_split", [](const NodeDesc&)
+                    { return std::make_unique<StereoSplitProcessor>(); });
+  registry.Register("stereo_merge", [](const NodeDesc&)
+                    { return std::make_unique<StereoMergeProcessor>(); });
+  registry.Register("pan", [](const NodeDesc&) { return std::make_unique<PanProcessor>(); });
+  registry.Register("lfo", [](const NodeDesc&) { return std::make_unique<LfoProcessor>(); });
+  registry.Register("envelope_follower", [](const NodeDesc&)
+                    { return std::make_unique<EnvelopeFollowerProcessor>(); });
+  registry.Register("vca", [](const NodeDesc&) { return std::make_unique<VcaProcessor>(); });
+  registry.Register("mod_delay", [](const NodeDesc&)
+                    { return std::make_unique<ModDelayProcessor>(); });
   registry.Register("switch", [](const NodeDesc& node)
                     { return std::make_unique<SwitchProcessor>(
                         SwitchOutputsFromNode(node), false, SwitchSelectFromNode(node)); });
@@ -120,20 +133,6 @@ ProcessorRegistry MakeLabRegistry()
     return processor;
   });
 
-  registry.Register("ir_stereo", [](const NodeDesc& node)
-  {
-    auto processor = std::make_unique<StereoIrProcessor>();
-    const auto it = node.state.find("ir");
-
-    if (it != node.state.end())
-    {
-      std::string error;
-      processor->LoadIR(it->second, error);
-    }
-
-    return processor;
-  });
-
   registry.Register("nam_loader", [](const NodeDesc& node)
   {
     auto processor = std::make_unique<NamLoaderProcessor>();
@@ -190,7 +189,8 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"dc_block", "", "", "Utility",
      "Removes DC offset (a constant shift) left by asymmetric distortion."},
     {"svf", "", "", "Filters",
-     "One filter stage: low-pass, high-pass, band-pass, notch, peak/bell or shelves."},
+     "One filter stage: low-pass, high-pass, band-pass, notch, peak/bell, shelves or all-pass, "
+     "with optional audio-rate frequency modulation."},
     {"band_splitter", "", "", "Filters",
      "Splits one input into low, mid and high bands with BW2, LR2 or LR4 crossovers; each band has its own output."},
     {"waveshaper", "", "", "Distortion",
@@ -200,6 +200,22 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"mixer4", "", "", "Routing", "Sums four inputs, each with its own level."},
     {"downmix", "", "", "Routing", "Turns stereo into mono by averaging the channels."},
     {"upmix", "", "", "Routing", "Turns mono into stereo by copying the channel to both sides."},
+    {"stereo_split", "", "", "Routing",
+     "Splits a stereo signal into separate left and right mono wires."},
+    {"stereo_merge", "", "", "Routing",
+     "Joins separate left and right mono wires back into a stereo signal."},
+    {"pan", "", "", "Routing",
+     "Places a mono signal between the left and right speakers with an equal-power pan law."},
+    {"lfo", "", "", "Modulation",
+     "A repeating control signal (sine, triangle, square, saw or sample & hold) for tremolo, "
+     "wobble and sweeps."},
+    {"envelope_follower", "", "", "Modulation",
+     "Turns the signal's loudness into a smooth control signal for auto-wah, filters and "
+     "dynamic effects."},
+    {"vca", "", "", "Modulation",
+     "Controls the signal's volume with a sample-rate control signal from the Mod input."},
+    {"mod_delay", "", "", "Modulation",
+     "A finely modulated delay for chorus, flanger, vibrato and tape-style wobble."},
     {"switch", "", "", "Routing",
      "Gates one input into one of N outputs, like a selector switch: exactly one output "
      "is open."},
@@ -252,8 +268,6 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "to its file socket.", true},
     {"ir", "ir", "wav", "Models",
      "An impulse response, usually a speaker cabinet, convolved with the signal."},
-    {"ir_stereo", "ir", "wav", "Models",
-     "A stereo impulse response: turns one input into left and right output."},
   };
 
   return types;

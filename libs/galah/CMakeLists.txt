@@ -19,9 +19,11 @@ add_library(galah_core STATIC
   src/Logic.cpp
   src/Meter.cpp
   src/Mixer.cpp
+  src/Modulation.cpp
   src/NoiseGate.cpp
   src/Product.cpp
   src/Reverb.cpp
+  src/Routing.cpp
   src/RuntimeGraph.cpp
   src/SvfProcessor.cpp
   src/Subgraph.cpp

@@ -2262,12 +2262,28 @@ void GraphCanvasControl::Draw(IGraphics& g)
       const auto center = PortCenter(node.id, port, false);
       const float cx = center.first + offsetX;
       const float cy = center.second + offsetY;
-      g.DrawLine(mTheme.dimText, cx, bounds.T, cx, cy, nullptr, 2.f);
-      g.FillCircle(mTheme.dimText, cx, cy, kPortRadius);
+      const bool modulation =
+        port < static_cast<int>(ports.inputNames.size()) && ports.inputNames[port] == "Mod";
+      const IColor portColor = modulation ? mTheme.accent : mTheme.dimText;
+      g.DrawLine(portColor, cx, bounds.T, cx, cy, nullptr, 2.f);
+
+      // Modulation inputs are a rounded square in the accent colour so they
+      // read as a different kind of socket from audio inputs.
+      if (modulation)
+      {
+        g.FillRoundRect(portColor,
+                        IRECT(cx - kPortRadius, cy - kPortRadius, cx + kPortRadius,
+                              cy + kPortRadius),
+                        2.f);
+      }
+      else
+      {
+        g.FillCircle(portColor, cx, cy, kPortRadius);
+      }
 
       if (port < static_cast<int>(ports.inputNames.size()) && !ports.inputNames[port].empty())
       {
-        g.DrawText(IText(mTheme.textSmall * 0.8f, EAlign::Center, mTheme.dimText)
+        g.DrawText(IText(mTheme.textSmall * 0.8f, EAlign::Center, portColor)
                      .WithFont(mTheme.fontBody),
                    ports.inputNames[port].c_str(),
                    IRECT(cx - 30.f, cy - kPortRadius - 16.f, cx + 30.f,

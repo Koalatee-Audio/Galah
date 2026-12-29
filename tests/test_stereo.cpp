@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -52,10 +53,15 @@ std::vector<double> RunMono(const Processors& make, const std::vector<double>& p
   double* outChannels[1] = {out.data()};
   galah::AudioBlock inBlock{inChannels, 1, static_cast<int>(input.size())};
   galah::AudioBlock outBlock{outChannels, 1, static_cast<int>(input.size())};
-  galah::AudioBlock* inPointers[1] = {&inBlock};
-  galah::AudioBlock* outPointers[1] = {&outBlock};
-  processor->Process(galah::ProcessContext{static_cast<int>(input.size())}, inPointers,
-                      outPointers);
+  // Extra input ports (such as a modulation input) are left unconnected.
+  std::vector<galah::AudioBlock*> inPointers(
+    static_cast<std::size_t>(std::max(processor->NumInputPorts(), 1)), nullptr);
+  inPointers[0] = &inBlock;
+  std::vector<galah::AudioBlock*> outPointers(
+    static_cast<std::size_t>(std::max(processor->NumOutputPorts(), 1)), nullptr);
+  outPointers[0] = &outBlock;
+  processor->Process(galah::ProcessContext{static_cast<int>(input.size())}, inPointers.data(),
+                      outPointers.data());
   return out;
 }
 
@@ -83,9 +89,14 @@ StereoResult RunStereo(const Processors& make, const std::vector<double>& params
   double* outChannels[2] = {result.left.data(), result.right.data()};
   galah::AudioBlock inBlock{inChannels, 2, frames};
   galah::AudioBlock outBlock{outChannels, 2, frames};
-  galah::AudioBlock* inPointers[1] = {&inBlock};
-  galah::AudioBlock* outPointers[1] = {&outBlock};
-  processor->Process(galah::ProcessContext{frames}, inPointers, outPointers);
+  // Extra input ports (such as a modulation input) are left unconnected.
+  std::vector<galah::AudioBlock*> inPointers(
+    static_cast<std::size_t>(std::max(processor->NumInputPorts(), 1)), nullptr);
+  inPointers[0] = &inBlock;
+  std::vector<galah::AudioBlock*> outPointers(
+    static_cast<std::size_t>(std::max(processor->NumOutputPorts(), 1)), nullptr);
+  outPointers[0] = &outBlock;
+  processor->Process(galah::ProcessContext{frames}, inPointers.data(), outPointers.data());
   return result;
 }
 

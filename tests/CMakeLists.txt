@@ -15,6 +15,7 @@ set(GALAH_TEST_SOURCES
   test_logic.cpp
   test_meter.cpp
   test_mixer.cpp
+  test_modulation.cpp
   test_processors.cpp
   test_node_enabled.cpp
   test_parameters.cpp
@@ -23,9 +24,11 @@ set(GALAH_TEST_SOURCES
   test_product_presets.cpp
   test_product_runtime.cpp
   test_product_state.cpp
+  test_routing.cpp
   test_stereo.cpp
   test_structural_switch.cpp
   test_switch.cpp
+  test_svf.cpp
   test_waveshaper.cpp)
 
 if(TARGET galah_nam_runtime)

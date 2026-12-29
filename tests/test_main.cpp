@@ -17,11 +17,13 @@ void RunGraphStateChecks();
 void RunLogicChecks();
 void RunMeterChecks();
 void RunMixerChecks();
+void RunModulationChecks();
 void RunNewProcessorChecks();
 void RunNodeEnabledChecks();
 void RunParameterChecks();
 void RunProcessorChecks();
 void RunProductChecks();
+void RunRoutingChecks();
 
 #ifdef GALAH_TESTS_HAVE_GALAHHOST
 void RunProductPresetsChecks();
@@ -35,6 +37,7 @@ void RunUiSpecChecks();
 void RunStereoChecks();
 void RunStructuralSwitchChecks();
 void RunSwitchChecks();
+void RunSvfChecks();
 void RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
@@ -61,11 +64,13 @@ int main()
   RunLogicChecks();
   RunMeterChecks();
   RunMixerChecks();
+  RunModulationChecks();
   RunNewProcessorChecks();
   RunNodeEnabledChecks();
   RunParameterChecks();
   RunProcessorChecks();
   RunProductChecks();
+  RunRoutingChecks();
 
 #ifdef GALAH_TESTS_HAVE_GALAHHOST
   RunProductPresetsChecks();
@@ -79,6 +84,7 @@ int main()
   RunStereoChecks();
   RunStructuralSwitchChecks();
   RunSwitchChecks();
+  RunSvfChecks();
   RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM

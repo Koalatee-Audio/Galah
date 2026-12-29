@@ -32,6 +32,7 @@
 #include "dsp.h"
 #include "get_dsp.h"
 #include "slimmable.h"
+#include "wav.h"
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
@@ -47,29 +48,18 @@ double GetNamSampleRate(const std::unique_ptr<nam::DSP>& model, double projectSa
   return reported <= 0.0 ? projectSampleRate : reported;
 }
 
-/** Resampling wrapper around a NAM model or a WAV impulse response. */
+/** Resampling wrapper around one mono NAM model or one mono IR kernel. */
 class ResamplingNam final : public nam::DSP
 {
 public:
   ResamplingNam(std::unique_ptr<nam::DSP> encapsulated, double expectedSampleRate)
-  : nam::DSP(encapsulated->NumInputChannels(), encapsulated->NumOutputChannels(), expectedSampleRate)
+  : nam::DSP(1, 1, expectedSampleRate)
   , mEncapsulated(std::move(encapsulated))
-  , mStereoOutput(mEncapsulated->NumOutputChannels() > 1)
   , mSupportsArbitrarySampleRate(mEncapsulated->SupportsArbitrarySampleRate())
-  , mMonoResampler(GetNamSampleRate(mEncapsulated, expectedSampleRate))
-  , mStereoResampler(GetNamSampleRate(mEncapsulated, expectedSampleRate))
+  , mResampler(GetNamSampleRate(mEncapsulated, expectedSampleRate))
   {
-    mMonoBlockProcessFunc = [this](NAM_SAMPLE** input, NAM_SAMPLE** output, int numFrames)
+    mBlockProcessFunc = [this](NAM_SAMPLE** input, NAM_SAMPLE** output, int numFrames)
     { mEncapsulated->process(input, output, numFrames); };
-
-    // A stereo WAV IR is a mono-to-stereo DSP: one input feeds two filters.
-    // The resampling container needs matching input/output counts, so feed
-    // its spare input a duplicate and give the DSP only the real mono pointer.
-    mStereoBlockProcessFunc = [this](NAM_SAMPLE** input, NAM_SAMPLE** output, int numFrames)
-    {
-      NAM_SAMPLE* monoInput[1] = {input[0]};
-      mEncapsulated->process(monoInput, output, numFrames);
-    };
   }
 
   void prewarm() override { mEncapsulated->prewarm(); }
@@ -84,33 +74,14 @@ public:
     }
 
     if (!NeedToResample())
-    {
-      if (mStereoOutput)
-      {
-        NAM_SAMPLE* monoInput[1] = {input[0]};
-        mEncapsulated->process(monoInput, output, numFrames);
-      }
-      else
-      {
-        mEncapsulated->process(input, output, numFrames);
-      }
-    }
-    else if (mStereoOutput)
-    {
-      mStereoResampler.ProcessBlock(input, output, numFrames, mStereoBlockProcessFunc);
-    }
+      mEncapsulated->process(input, output, numFrames);
     else
-    {
-      mMonoResampler.ProcessBlock(input, output, numFrames, mMonoBlockProcessFunc);
-    }
+      mResampler.ProcessBlock(input, output, numFrames, mBlockProcessFunc);
   }
 
   int GetLatency() const
   {
-    if (!NeedToResample())
-      return 0;
-
-    return mStereoOutput ? mStereoResampler.GetLatency() : mMonoResampler.GetLatency();
+    return NeedToResample() ? mResampler.GetLatency() : 0;
   }
 
   void Reset(const double sampleRate, const int maxBlockSize) override
@@ -127,11 +98,7 @@ public:
 
     if (NeedToResample())
     {
-      if (mStereoOutput)
-        mStereoResampler.Reset(sampleRate, maxBlockSize);
-      else
-        mMonoResampler.Reset(sampleRate, maxBlockSize);
-
+      mResampler.Reset(sampleRate, maxBlockSize);
       maxEncapsulatedBlockSize = static_cast<int>(
         std::ceil(static_cast<double>(maxBlockSize) * modelSampleRate / sampleRate));
     }
@@ -165,18 +132,15 @@ private:
   }
 
   std::unique_ptr<nam::DSP> mEncapsulated;
-  bool mStereoOutput = false;
   const bool mSupportsArbitrarySampleRate;
-  dsp::ResamplingContainer<NAM_SAMPLE, 1, 12> mMonoResampler;
-  dsp::ResamplingContainer<NAM_SAMPLE, 2, 12> mStereoResampler;
+  dsp::ResamplingContainer<NAM_SAMPLE, 1, 12> mResampler;
   int mMaxExternalBlockSize = 0;
-  std::function<void(NAM_SAMPLE**, NAM_SAMPLE**, int)> mMonoBlockProcessFunc;
-  std::function<void(NAM_SAMPLE**, NAM_SAMPLE**, int)> mStereoBlockProcessFunc;
+  std::function<void(NAM_SAMPLE**, NAM_SAMPLE**, int)> mBlockProcessFunc;
 };
 
 /**
- * Shared NAM DSP handling for the model and IR nodes: explicit project setup,
- * chunked processing into a preallocated scratch buffer and output sanitation.
+ * One mono NAM-backed DSP slot: explicit project setup, chunked processing
+ * into a preallocated scratch buffer and output sanitation.
  */
 class NamDspHolder
 {
@@ -186,7 +150,6 @@ public:
   {
     MonoModel,
     MonoIr,
-    StereoIr,
   };
 
   bool Load(const std::string& path, DspKind kind, std::string& error)
@@ -200,33 +163,39 @@ public:
     try
     {
       auto dsp = nam::get_dsp(std::filesystem::u8path(path), nam::DspLoadOptions{false});
-
-      if (dsp == nullptr)
-        throw std::runtime_error("DSP could not be created");
-
-      const int expectedOutputs = kind == DspKind::StereoIr ? 2 : 1;
-
-      if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() != expectedOutputs)
-      {
-        throw std::runtime_error(kind == DspKind::MonoModel ? "Only mono models are supported"
-                                 : kind == DspKind::MonoIr   ? "Only mono IRs are supported"
-                                                             : "Only mono-to-stereo IRs are supported");
-      }
-
-      mPendingDsp = std::move(dsp);
-
-      // With a setup already provided the DSP is usable right away; otherwise
-      // Configure() activates it on the next Prepare().
-      if (mSampleRate > 0.0 && mMaxBlockSize > 0)
-        ActivatePending();
-
-      return true;
+      return AdoptDsp(std::move(dsp), kind, error);
     }
     catch (const std::exception& exception)
     {
       error = exception.what();
       return false;
     }
+  }
+
+  /** Takes ownership of an already-created DSP after validating its shape. */
+  bool AdoptDsp(std::unique_ptr<nam::DSP> dsp, DspKind kind, std::string& error)
+  {
+    if (dsp == nullptr)
+    {
+      error = "DSP could not be created";
+      return false;
+    }
+
+    if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() != 1)
+    {
+      error = kind == DspKind::MonoModel ? "Only mono models are supported"
+                                         : "Only mono IR channels are supported";
+      return false;
+    }
+
+    mPendingDsp = std::move(dsp);
+
+    // With a setup already provided the DSP is usable right away; otherwise
+    // Configure() activates it on the next Prepare().
+    if (mSampleRate > 0.0 && mMaxBlockSize > 0)
+      ActivatePending();
+
+    return true;
   }
 
   void Clear()
@@ -241,8 +210,7 @@ public:
   {
     mSampleRate = setup.sampleRate;
     mMaxBlockSize = setup.maxBlockSize;
-    // Two channel halves: the second is only used by stereo IRs.
-    mScratch.assign(static_cast<std::size_t>(2 * std::max(mMaxBlockSize, 0)), 0.0);
+    mScratch.assign(static_cast<std::size_t>(std::max(mMaxBlockSize, 0)), 0.0);
 
     ActivatePending();
 
@@ -268,11 +236,9 @@ public:
       mDsp->SetSlimmableSize(size);
   }
 
-  /**
-   * Runs the loaded DSP on one mono input, writing one or two output channels.
-   * With no DSP loaded the input is copied to every requested output.
-   */
-  void Process(const Sample* input, Sample* outputLeft, Sample* outputRight, int numFrames)
+  /** Runs the loaded DSP on one mono input. With no DSP loaded the input is
+   *  copied to the output. */
+  void Process(const Sample* input, Sample* output, int numFrames)
   {
     if (mMaxBlockSize <= 0)
       return;
@@ -285,37 +251,25 @@ public:
 
       if (!mDsp)
       {
-        std::copy(input + offset, input + offset + chunk, outputLeft + offset);
-
-        if (outputRight != nullptr)
-          std::copy(input + offset, input + offset + chunk, outputRight + offset);
-
+        std::copy(input + offset, input + offset + chunk, output + offset);
         offset += chunk;
         continue;
       }
 
-      NAM_SAMPLE* inPtrs[2] = {const_cast<Sample*>(input) + offset, const_cast<Sample*>(input) + offset};
-      NAM_SAMPLE* outPtrs[2] = {mScratch.data(), mScratch.data() + mMaxBlockSize};
+      NAM_SAMPLE* inPtrs[1] = {const_cast<Sample*>(input) + offset};
+      NAM_SAMPLE* outPtrs[1] = {mScratch.data()};
       mDsp->process(inPtrs, outPtrs, chunk);
 
-      Sample* left = mScratch.data();
-      Sample* right = mScratch.data() + mMaxBlockSize;
+      Sample* processed = mScratch.data();
 
       // A non-finite sample would poison every downstream recursive state.
       for (int index = 0; index < chunk; ++index)
       {
-        if (!std::isfinite(left[index]))
-          left[index] = 0.0;
-
-        if (outputRight != nullptr && !std::isfinite(right[index]))
-          right[index] = 0.0;
+        if (!std::isfinite(processed[index]))
+          processed[index] = 0.0;
       }
 
-      std::copy(left, left + chunk, outputLeft + offset);
-
-      if (outputRight != nullptr)
-        std::copy(right, right + chunk, outputRight + offset);
-
+      std::copy(processed, processed + chunk, output + offset);
       offset += chunk;
     }
   }
@@ -344,13 +298,296 @@ private:
   std::vector<Sample> mScratch;
 };
 
-/** Runs one mono NAM-backed node: the holder writes the output channel. */
-template <typename Holder>
-void ProcessNode(Holder& holder, const ProcessContext& context, AudioBlock* const* inputs,
-                 AudioBlock* const* outputs)
+/** The `lite` parameter shared by `nam_model` and `nam_loader`. */
+std::vector<ParameterDesc> NamModelParameterDescs()
 {
-  holder.Process(inputs[0]->Channel(0), outputs[0]->Channel(0), nullptr, context.numFrames);
+  ParameterDesc lite;
+  lite.id = "lite";
+  lite.name = "Lite";
+  lite.description =
+    "Uses the model's smaller LITE variant when it has one: less CPU, slightly lower accuracy.";
+  lite.minValue = 0.0;
+  lite.maxValue = 1.0;
+  lite.defaultValue = 0.0;
+  lite.flags = ParameterFlags::Stepped | ParameterFlags::Boolean | ParameterFlags::RequiresPrepare;
+  lite.valueLabels = {"Off", "On"};
+  return {lite};
 }
+
+/**
+ * Shared NAM model handling for `nam_model` and `nam_loader`: one instance for
+ * mono, two independent instances (one per channel) for stereo.
+ */
+class NamModelBank
+{
+public:
+  bool LoadModel(const std::string& path, std::string& error)
+  {
+    std::string loadError;
+
+    if (!first.Load(path, NamDspHolder::DspKind::MonoModel, loadError))
+    {
+      error = loadError;
+      mPath.clear();
+      return false;
+    }
+
+    // Stereo loads the second instance lazily in Prepare() (or immediately if
+    // a setup is already known) so a mono node never pays for two copies of
+    // the model.
+    second.Clear();
+    mPath = path;
+
+    if (mPrepared && ChannelCount(mLayout) > 1)
+    {
+      std::string secondError;
+      second.Load(mPath, NamDspHolder::DspKind::MonoModel, secondError);
+    }
+
+    return true;
+  }
+
+  void ClearModel()
+  {
+    mPath.clear();
+    first.Clear();
+    second.Clear();
+  }
+
+  bool HasModel() const { return first.HasDsp(); }
+
+  void Prepare(const ProcessSetup& setup, ChannelLayout layout)
+  {
+    mPrepared = true;
+    mLayout = layout;
+
+    if (ChannelCount(layout) > 1 && !mPath.empty() && !second.HasDsp())
+    {
+      std::string error;
+      second.Load(mPath, NamDspHolder::DspKind::MonoModel, error);
+    }
+
+    first.Configure(setup);
+    second.Configure(setup);
+  }
+
+  void Reset()
+  {
+    first.Reset();
+    second.Reset();
+  }
+
+  int Latency() const { return first.Latency(); }
+
+  bool IsSlimmable() const { return first.IsSlimmable(); }
+
+  void SetSlimmableSize(double size)
+  {
+    first.SetSlimmableSize(size);
+    second.SetSlimmableSize(size);
+  }
+
+  void Process(ChannelLayout layout, const ProcessContext& context, AudioBlock* const* inputs,
+               AudioBlock* const* outputs)
+  {
+    if (inputs[0] == nullptr || outputs[0] == nullptr)
+      return;
+
+    const int channels = std::min(ChannelCount(layout),
+                                  std::min(inputs[0]->numChannels, outputs[0]->numChannels));
+
+    for (int channel = 0; channel < channels; ++channel)
+    {
+      NamDspHolder& holder = channel == 0 ? first : second;
+      holder.Process(inputs[0]->Channel(channel), outputs[0]->Channel(channel),
+                     context.numFrames);
+    }
+  }
+
+private:
+  NamDspHolder first;
+  NamDspHolder second;
+  std::string mPath;
+  ChannelLayout mLayout = ChannelLayout::Mono;
+  bool mPrepared = false;
+};
+
+/** Builds one mono Linear IR DSP configuration from a channel kernel. */
+nam::dspData MakeMonoIrData(const std::vector<float>& weights, std::size_t offset,
+                            std::size_t frames, double sampleRate)
+{
+  nam::dspData data;
+  data.version = nam::LATEST_FULLY_SUPPORTED_NAM_FILE_VERSION;
+  data.architecture = "Linear";
+  data.config = {{"receptive_field", frames}, {"bias", false}, {"in_channels", 1},
+                 {"out_channels", 1}};
+  data.metadata = nullptr;
+  data.expected_sample_rate = sampleRate;
+  data.weights.assign(weights.begin() + static_cast<std::ptrdiff_t>(offset),
+                      weights.begin() + static_cast<std::ptrdiff_t>(offset + frames));
+  return data;
+}
+
+/**
+ * Shared IR handling for `ir` and `ir_loader`. A mono IR file runs one DSP
+ * slot per input channel; a stereo IR file is split into two mono Linear DSPs
+ * (left and right cross-mixed: mono input drives both, stereo input maps L/R
+ * to IR channels 0/1).
+ */
+class IrBank
+{
+public:
+  bool LoadIR(const std::string& path, std::string& error)
+  {
+    if (path.empty())
+    {
+      error = "No file selected";
+      return false;
+    }
+
+    try
+    {
+      double sampleRate = 0.0;
+      int channels = 0;
+      const std::vector<float> weights =
+        nam::detail::load_wav_ir(std::filesystem::u8path(path), sampleRate, channels);
+
+      if (channels < 1 || channels > 2)
+        throw std::runtime_error("Only mono and stereo IRs are supported");
+
+      if (weights.empty() || weights.size() % static_cast<std::size_t>(channels) != 0)
+        throw std::runtime_error("IR file has no samples");
+
+      const std::size_t frames = weights.size() / static_cast<std::size_t>(channels);
+
+      nam::dspData leftData = MakeMonoIrData(weights, 0, frames, sampleRate);
+      std::unique_ptr<nam::DSP> left = nam::get_dsp(leftData, nam::DspLoadOptions{false});
+
+      if (left == nullptr)
+        throw std::runtime_error("DSP could not be created");
+
+      std::unique_ptr<nam::DSP> right;
+
+      if (channels == 2)
+      {
+        nam::dspData rightData = MakeMonoIrData(weights, frames, frames, sampleRate);
+        right = nam::get_dsp(rightData, nam::DspLoadOptions{false});
+
+        if (right == nullptr)
+          throw std::runtime_error("DSP could not be created");
+      }
+
+      std::string adoptError;
+
+      if (!first.AdoptDsp(std::move(left), NamDspHolder::DspKind::MonoIr, adoptError))
+        throw std::runtime_error(adoptError);
+
+      if (right)
+      {
+        if (!second.AdoptDsp(std::move(right), NamDspHolder::DspKind::MonoIr, adoptError))
+        {
+          ClearIR();
+          throw std::runtime_error(adoptError);
+        }
+      }
+      else
+      {
+        second.Clear();
+      }
+
+      mPath = path;
+      mStereoFile = channels == 2;
+
+      // A mono IR loaded after Prepare() for a stereo input still needs its
+      // second independent slot right away. A stereo IR already has its two
+      // channel kernels (the right kernel is the second slot).
+      if (mPrepared && !mStereoFile && ChannelCount(mLayout) > 1 && !second.HasDsp())
+      {
+        std::string secondError;
+        second.Load(mPath, NamDspHolder::DspKind::MonoIr, secondError);
+      }
+
+      return true;
+    }
+    catch (const std::exception& exception)
+    {
+      error = exception.what();
+      return false;
+    }
+  }
+
+  void ClearIR()
+  {
+    mPath.clear();
+    mStereoFile = false;
+    first.Clear();
+    second.Clear();
+  }
+
+  bool HasIR() const { return first.HasDsp(); }
+
+  bool IsStereoFile() const { return mStereoFile; }
+
+  void Prepare(const ProcessSetup& setup, ChannelLayout layout)
+  {
+    mPrepared = true;
+    mLayout = layout;
+
+    // A mono IR file loaded for stereo input needs a second independent DSP.
+    if (ChannelCount(layout) > 1 && !mStereoFile && !mPath.empty() && !second.HasDsp())
+    {
+      std::string error;
+      second.Load(mPath, NamDspHolder::DspKind::MonoIr, error);
+    }
+
+    first.Configure(setup);
+    second.Configure(setup);
+  }
+
+  void Reset()
+  {
+    first.Reset();
+    second.Reset();
+  }
+
+  int Latency() const { return first.Latency(); }
+
+  void Process(ChannelLayout /*layout*/, const ProcessContext& context, AudioBlock* const* inputs,
+               AudioBlock* const* outputs)
+  {
+    if (inputs[0] == nullptr || outputs[0] == nullptr)
+      return;
+
+    const int inChannels = inputs[0]->numChannels;
+    const int outChannels = outputs[0]->numChannels;
+
+    if (outChannels < 2 || inChannels < 2)
+    {
+      // Mono output: one mono convolution. Stereo widened output from mono
+      // input (mono input + stereo IR): send the mono signal through both
+      // channel kernels.
+      first.Process(inputs[0]->Channel(0), outputs[0]->Channel(0), context.numFrames);
+
+      if (outChannels >= 2)
+        second.Process(inputs[0]->Channel(0), outputs[0]->Channel(1), context.numFrames);
+
+      return;
+    }
+
+    // Stereo input: left channel through IR channel 0, right through channel 1
+    // (or the same mono IR independently on both channels).
+    first.Process(inputs[0]->Channel(0), outputs[0]->Channel(0), context.numFrames);
+    second.Process(inputs[0]->Channel(1), outputs[0]->Channel(1), context.numFrames);
+  }
+
+private:
+  NamDspHolder first;
+  NamDspHolder second;
+  std::string mPath;
+  ChannelLayout mLayout = ChannelLayout::Mono;
+  bool mPrepared = false;
+  bool mStereoFile = false;
+};
 } // namespace
 
 // ---- NamModelProcessor ----
@@ -358,7 +595,7 @@ void ProcessNode(Holder& holder, const ProcessContext& context, AudioBlock* cons
 class NamModelProcessor::Impl
 {
 public:
-  NamDspHolder dsp;
+  NamModelBank bank;
 };
 
 NamModelProcessor::NamModelProcessor() : mImpl(std::make_unique<Impl>()) {}
@@ -382,113 +619,80 @@ int NamModelProcessor::NumOutputPorts() const
 
 ChannelLayout NamModelProcessor::InputLayout(int /*port*/) const
 {
-  return ChannelLayout::Mono;
+  return mLayout;
 }
 
 ChannelLayout NamModelProcessor::OutputLayout(int /*port*/) const
 {
-  return ChannelLayout::Mono;
+  return mLayout;
+}
+
+void NamModelProcessor::SetChannelLayout(ChannelLayout layout)
+{
+  mLayout = layout;
 }
 
 std::vector<ParameterDesc> NamModelProcessor::GetParameterDescs() const
 {
-  ParameterDesc lite;
-  lite.id = "lite";
-  lite.name = "Lite";
-  lite.description =
-    "Uses the model's smaller LITE variant when it has one: less CPU, slightly lower accuracy.";
-  lite.minValue = 0.0;
-  lite.maxValue = 1.0;
-  lite.defaultValue = 0.0;
-  lite.flags = ParameterFlags::Stepped | ParameterFlags::Boolean | ParameterFlags::RequiresPrepare;
-  lite.valueLabels = {"Off", "On"};
-  return {lite};
+  return NamModelParameterDescs();
 }
 
 void NamModelProcessor::Prepare(const ProcessSetup& setup)
 {
-  mImpl->dsp.Configure(setup);
+  mImpl->bank.Prepare(setup, mLayout);
 
   const bool lite =
     mParameters != nullptr && mParameters[0].load(std::memory_order_relaxed) >= 0.5;
-  mImpl->dsp.SetSlimmableSize(lite ? 0.0 : 1.0);
+  mImpl->bank.SetSlimmableSize(lite ? 0.0 : 1.0);
 }
 
 void NamModelProcessor::Reset()
 {
-  mImpl->dsp.Reset();
+  mImpl->bank.Reset();
 }
 
 int NamModelProcessor::LatencySamples() const
 {
-  return mImpl->dsp.Latency();
+  return mImpl->bank.Latency();
 }
 
 void NamModelProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
                                 AudioBlock* const* outputs)
 {
-  ProcessNode(mImpl->dsp, context, inputs, outputs);
+  mImpl->bank.Process(mLayout, context, inputs, outputs);
 }
 
 bool NamModelProcessor::LoadModel(const std::string& path, std::string& error)
 {
-  return mImpl->dsp.Load(path, NamDspHolder::DspKind::MonoModel, error);
+  return mImpl->bank.LoadModel(path, error);
 }
 
 void NamModelProcessor::ClearModel()
 {
-  mImpl->dsp.Clear();
+  mImpl->bank.ClearModel();
 }
 
 bool NamModelProcessor::HasModel() const
 {
-  return mImpl->dsp.HasDsp();
+  return mImpl->bank.HasModel();
 }
 
 bool NamModelProcessor::IsSlimmable() const
 {
-  return mImpl->dsp.IsSlimmable();
+  return mImpl->bank.IsSlimmable();
 }
 
 void NamModelProcessor::SetSlimmableSize(double size)
 {
-  mImpl->dsp.SetSlimmableSize(size);
+  mImpl->bank.SetSlimmableSize(size);
 }
 
 // ---- NamLoaderProcessor ----
 
-namespace
-{
-template <typename Node>
-void ProcessLoaderChannels(Node& first, Node& second, ChannelLayout layout,
-                           const ProcessContext& context, AudioBlock* const* inputs,
-                           AudioBlock* const* outputs)
-{
-  if (inputs[0] == nullptr || outputs[0] == nullptr)
-    return;
-
-  const int channels = std::min(ChannelCount(layout),
-                                std::min(inputs[0]->numChannels, outputs[0]->numChannels));
-
-  for (int channel = 0; channel < channels; ++channel)
-  {
-    Sample* inputChannel[1] = {inputs[0]->Channel(channel)};
-    Sample* outputChannel[1] = {outputs[0]->Channel(channel)};
-    AudioBlock inputBlock{inputChannel, 1, context.numFrames};
-    AudioBlock outputBlock{outputChannel, 1, context.numFrames};
-    AudioBlock* nodeInputs[1] = {&inputBlock};
-    AudioBlock* nodeOutputs[1] = {&outputBlock};
-    (channel == 0 ? first : second).Process(context, nodeInputs, nodeOutputs);
-  }
-}
-} // namespace
-
 class NamLoaderProcessor::Impl
 {
 public:
-  NamModelProcessor first;
-  NamModelProcessor second;
-  std::string path;
+  NamModelBank bank;
 };
 
 NamLoaderProcessor::NamLoaderProcessor() : mImpl(std::make_unique<Impl>()) {}
@@ -532,79 +736,62 @@ bool NamLoaderProcessor::HasFileSlot(std::string_view slot) const
 
 std::vector<ParameterDesc> NamLoaderProcessor::GetParameterDescs() const
 {
-  return mImpl->first.GetParameterDescs();
+  return NamModelParameterDescs();
 }
 
 void NamLoaderProcessor::SetParameterValues(const std::atomic<double>* values)
 {
-  mImpl->first.SetParameterValues(values);
-  mImpl->second.SetParameterValues(values);
+  mParameters = values;
 }
 
 void NamLoaderProcessor::Prepare(const ProcessSetup& setup)
 {
-  // Stereo runs one model instance per channel; load the second instance
-  // lazily here so a mono node never pays for two copies of the model.
-  if (ChannelCount(mLayout) > 1 && !mImpl->path.empty() && !mImpl->second.HasModel())
-  {
-    std::string error;
-    mImpl->second.LoadModel(mImpl->path, error);
-  }
+  mImpl->bank.Prepare(setup, mLayout);
 
-  mImpl->first.Prepare(setup);
-  mImpl->second.Prepare(setup);
+  const bool lite =
+    mParameters != nullptr && mParameters[0].load(std::memory_order_relaxed) >= 0.5;
+  mImpl->bank.SetSlimmableSize(lite ? 0.0 : 1.0);
 }
 
 void NamLoaderProcessor::Reset()
 {
-  mImpl->first.Reset();
-  mImpl->second.Reset();
+  mImpl->bank.Reset();
 }
 
 int NamLoaderProcessor::LatencySamples() const
 {
-  return mImpl->first.LatencySamples();
+  return mImpl->bank.Latency();
 }
 
 void NamLoaderProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
                                  AudioBlock* const* outputs)
 {
-  ProcessLoaderChannels(mImpl->first, mImpl->second, mLayout, context, inputs, outputs);
+  mImpl->bank.Process(mLayout, context, inputs, outputs);
 }
 
 bool NamLoaderProcessor::LoadModel(const std::string& path, std::string& error)
 {
-  mImpl->path = path;
-  mImpl->second.ClearModel();
-  const bool loaded = mImpl->first.LoadModel(path, error);
-
-  if (!loaded)
-    mImpl->path.clear();
-
-  return loaded;
+  return mImpl->bank.LoadModel(path, error);
 }
 
 void NamLoaderProcessor::ClearModel()
 {
-  mImpl->path.clear();
-  mImpl->first.ClearModel();
-  mImpl->second.ClearModel();
+  mImpl->bank.ClearModel();
 }
 
 bool NamLoaderProcessor::HasModel() const
 {
-  return mImpl->first.HasModel();
+  return mImpl->bank.HasModel();
 }
 
 bool NamLoaderProcessor::IsSlimmable() const
 {
-  return mImpl->first.IsSlimmable();
+  return mImpl->bank.IsSlimmable();
 }
 
 void NamLoaderProcessor::SetSlimmableSize(double size)
 {
-  mImpl->first.SetSlimmableSize(size);
-  mImpl->second.SetSlimmableSize(size);
+  mImpl->bank.SetSlimmableSize(size);
 }
 
 // ---- IrProcessor ----
@@ -612,7 +799,7 @@ void NamLoaderProcessor::SetSlimmableSize(double size)
 class IrProcessor::Impl
 {
 public:
-  NamDspHolder dsp;
+  IrBank bank;
 };
 
 IrProcessor::IrProcessor() : mImpl(std::make_unique<Impl>()) {}
@@ -636,48 +823,59 @@ int IrProcessor::NumOutputPorts() const
 
 ChannelLayout IrProcessor::InputLayout(int /*port*/) const
 {
-  return ChannelLayout::Mono;
+  return mLayout;
 }
 
-ChannelLayout IrProcessor::OutputLayout(int /*port*/) const
+ChannelLayout IrProcessor::OutputLayoutForInput(int /*port*/, ChannelLayout inputLayout) const
 {
-  return ChannelLayout::Mono;
+  return ChannelCount(inputLayout) > 1 || mImpl->bank.IsStereoFile() ? ChannelLayout::Stereo
+                                                                    : ChannelLayout::Mono;
+}
+
+ChannelLayout IrProcessor::OutputLayout(int port) const
+{
+  return OutputLayoutForInput(port, mLayout);
+}
+
+void IrProcessor::SetChannelLayout(ChannelLayout layout)
+{
+  mLayout = layout;
 }
 
 void IrProcessor::Prepare(const ProcessSetup& setup)
 {
-  mImpl->dsp.Configure(setup);
+  mImpl->bank.Prepare(setup, mLayout);
 }
 
 void IrProcessor::Reset()
 {
-  mImpl->dsp.Reset();
+  mImpl->bank.Reset();
 }
 
 int IrProcessor::LatencySamples() const
 {
-  return mImpl->dsp.Latency();
+  return mImpl->bank.Latency();
 }
 
 void IrProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
                           AudioBlock* const* outputs)
 {
-  ProcessNode(mImpl->dsp, context, inputs, outputs);
+  mImpl->bank.Process(mLayout, context, inputs, outputs);
 }
 
 bool IrProcessor::LoadIR(const std::string& path, std::string& error)
 {
-  return mImpl->dsp.Load(path, NamDspHolder::DspKind::MonoIr, error);
+  return mImpl->bank.LoadIR(path, error);
 }
 
 void IrProcessor::ClearIR()
 {
-  mImpl->dsp.Clear();
+  mImpl->bank.ClearIR();
 }
 
 bool IrProcessor::HasIR() const
 {
-  return mImpl->dsp.HasDsp();
+  return mImpl->bank.HasIR();
 }
 
 // ---- IrLoaderProcessor ----
@@ -685,9 +883,7 @@ bool IrProcessor::HasIR() const
 class IrLoaderProcessor::Impl
 {
 public:
-  IrProcessor first;
-  IrProcessor second;
-  std::string path;
+  IrBank bank;
 };
 
 IrLoaderProcessor::IrLoaderProcessor() : mImpl(std::make_unique<Impl>()) {}
@@ -714,9 +910,15 @@ ChannelLayout IrLoaderProcessor::InputLayout(int /*port*/) const
   return mLayout;
 }
 
-ChannelLayout IrLoaderProcessor::OutputLayout(int /*port*/) const
+ChannelLayout IrLoaderProcessor::OutputLayoutForInput(int /*port*/, ChannelLayout inputLayout) const
 {
-  return mLayout;
+  return ChannelCount(inputLayout) > 1 || mImpl->bank.IsStereoFile() ? ChannelLayout::Stereo
+                                                                    : ChannelLayout::Mono;
+}
+
+ChannelLayout IrLoaderProcessor::OutputLayout(int port) const
+{
+  return OutputLayoutForInput(port, mLayout);
 }
 
 void IrLoaderProcessor::SetChannelLayout(ChannelLayout layout)
@@ -731,128 +933,37 @@ bool IrLoaderProcessor::HasFileSlot(std::string_view slot) const
 
 void IrLoaderProcessor::Prepare(const ProcessSetup& setup)
 {
-  if (ChannelCount(mLayout) > 1 && !mImpl->path.empty() && !mImpl->second.HasIR())
-  {
-    std::string error;
-    mImpl->second.LoadIR(mImpl->path, error);
-  }
-
-  mImpl->first.Prepare(setup);
-  mImpl->second.Prepare(setup);
+  mImpl->bank.Prepare(setup, mLayout);
 }
 
 void IrLoaderProcessor::Reset()
 {
-  mImpl->first.Reset();
-  mImpl->second.Reset();
+  mImpl->bank.Reset();
 }
 
 int IrLoaderProcessor::LatencySamples() const
 {
-  return mImpl->first.LatencySamples();
+  return mImpl->bank.Latency();
 }
 
 void IrLoaderProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
                                 AudioBlock* const* outputs)
 {
-  ProcessLoaderChannels(mImpl->first, mImpl->second, mLayout, context, inputs, outputs);
+  mImpl->bank.Process(mLayout, context, inputs, outputs);
 }
 
 bool IrLoaderProcessor::LoadIR(const std::string& path, std::string& error)
 {
-  mImpl->path = path;
-  mImpl->second.ClearIR();
-  const bool loaded = mImpl->first.LoadIR(path, error);
-
-  if (!loaded)
-    mImpl->path.clear();
-
-  return loaded;
+  return mImpl->bank.LoadIR(path, error);
 }
 
 void IrLoaderProcessor::ClearIR()
 {
-  mImpl->path.clear();
-  mImpl->first.ClearIR();
-  mImpl->second.ClearIR();
+  mImpl->bank.ClearIR();
 }
 
 bool IrLoaderProcessor::HasIR() const
 {
-  return mImpl->first.HasIR();
-}
-
-// ---- StereoIrProcessor ----
-
-class StereoIrProcessor::Impl
-{
-public:
-  NamDspHolder dsp;
-};
-
-StereoIrProcessor::StereoIrProcessor() : mImpl(std::make_unique<Impl>()) {}
-
-StereoIrProcessor::~StereoIrProcessor() = default;
-
-std::string_view StereoIrProcessor::TypeId() const
-{
-  return "ir_stereo";
-}
-
-int StereoIrProcessor::NumInputPorts() const
-{
-  return 1;
-}
-
-int StereoIrProcessor::NumOutputPorts() const
-{
-  return 2;
-}
-
-ChannelLayout StereoIrProcessor::InputLayout(int /*port*/) const
-{
-  return ChannelLayout::Mono;
-}
-
-ChannelLayout StereoIrProcessor::OutputLayout(int /*port*/) const
-{
-  return ChannelLayout::Mono;
-}
-
-void StereoIrProcessor::Prepare(const ProcessSetup& setup)
-{
-  mImpl->dsp.Configure(setup);
-}
-
-void StereoIrProcessor::Reset()
-{
-  mImpl->dsp.Reset();
-}
-
-int StereoIrProcessor::LatencySamples() const
-{
-  return mImpl->dsp.Latency();
-}
-
-void StereoIrProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
-                                AudioBlock* const* outputs)
-{
-  mImpl->dsp.Process(inputs[0]->Channel(0), outputs[0]->Channel(0), outputs[1]->Channel(0),
-                     context.numFrames);
-}
-
-bool StereoIrProcessor::LoadIR(const std::string& path, std::string& error)
-{
-  return mImpl->dsp.Load(path, NamDspHolder::DspKind::StereoIr, error);
-}
-
-void StereoIrProcessor::ClearIR()
-{
-  mImpl->dsp.Clear();
-}
-
-bool StereoIrProcessor::HasIR() const
-{
-  return mImpl->dsp.HasDsp();
+  return mImpl->bank.HasIR();
 }
 } // namespace galah
