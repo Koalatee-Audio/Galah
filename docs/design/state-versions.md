@@ -18,6 +18,16 @@ documented step instead of a silent reinterpretation.
   rejected, not migrated. The split formats below are the current tree.
   GalahStudio project v1/v2 drafts are likewise rejected without migration
   (the current project version is v3).
+- **Vocabulary additions and removals do not bump these formats.** New
+  processor type ids, new parameter ids and optional append-only ports (for
+  example the optional `Mod` input added to `svf` in the pedal-vocabulary
+  work) keep the current graph chunk v9 / graph JSON v9 / GalahLab document
+  v11. The schema does not change; an older build rejects a wire to an
+  unknown port with `InvalidPort` and an unknown type at compile time.
+  Removing a type id (`ir_stereo`/`StereoIrProcessor`) likewise leaves decoded
+  documents loadable and rejects them at compile time as an unknown type.
+  Changing an existing serialized field's meaning or chunk layout still bumps
+  the affected version with an explicit migration or rejection.
 
 ## Formats
 

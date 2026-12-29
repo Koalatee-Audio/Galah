@@ -1,7 +1,7 @@
 # Pedal vocabulary plan: processors, logic, UI and host behavior
 
-**Status:** proposed (review complete, Phases 0-6 open; nothing in this plan is
-implemented yet).
+**Status:** proposed (Phase 0 decisions complete, Phases 1-5 open; no code
+implemented yet). Buffer/specialty effects were moved to `docs/plans/backlog.md`.
 **Created:** 2026-12-27.
 **Updated:** 2026-12-29.
 **Basis:** review of the current processor and logic vocabulary, `galahiplug`
@@ -18,8 +18,10 @@ primitives needed to compose essentially every common guitar/bass pedal: tuner,
 boost/buffer/volume, overdrive/distortion/fuzz, amp/cab/IR, compressor/gate,
 EQ/tone stack, wah/auto-wah/envelope filter, tremolo/pan, chorus/flanger/
 phaser/vibrato/rotary, digital/analog/tape/ping-pong/reverse delay, reverb,
-pitch/octave/harmonizer/whammy, synth/ring-mod/bitcrusher, looper/glitch, and
-the stereo/expression/tap-tempo routing around them.
+pitch/octave/harmonizer/whammy, synth/ring-mod/bitcrusher, and the
+stereo/expression/tap-tempo routing around them. Buffer/specialty families
+(`looper`/freeze/stutter/reverse delay, vocoder/talk-box, frequency shifter)
+are deferred to `docs/plans/backlog.md`.
 
 Follow the existing design rules:
 
@@ -46,9 +48,13 @@ now v3 (`file_selector` was its last schema addition). The `nam_loader` /
 `ir_loader` nodes already provide layout-flexible mono/stereo NAM and IR
 loading with one model instance per channel, which is groundwork for Phase 1,
 but the fixed `nam_model` / `ir` nodes are still mono, `ir_stereo` remains and
-no Phase 0-6 item below is complete or ticked yet. The plan and its links from
-`README.md`, `AGENTS.md`, `docs/plans/galah-platform.md` and
-`docs/design/processor-contract.md` are the only related changes.
+no Phase 1-5 code item below is complete or ticked yet; all Phase 0 decision
+items are complete and recorded. BinChicken is the only
+checked-in `.galahstudio.zip` archive (project v3) and uses none of the NAM/IR
+nodes; the v4 bump updates it rather than adding a v3 migration. The plan and
+its links from `README.md`, `AGENTS.md`, `docs/plans/galah-platform.md` and
+`docs/design/processor-contract.md` are the only related changes. The
+buffer/specialty phase was moved to `docs/plans/backlog.md` (2026-12-29).
 
 1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md` (if present),
    `docs/design/processor-contract.md`, `docs/design/state-versions.md` and
@@ -66,14 +72,13 @@ no Phase 0-6 item below is complete or ticked yet. The plan and its links from
    and in the design docs before starting Phase 1. Tick a checklist item only
    when it is built, tested and (for UI) captured; leave real-input checks open
    and state what a manual pass still needs to verify.
-5. Keep format changes deliberate: new processor type ids and parameter ids
-   are append-only vocabulary, while anything that changes persisted schema or
-   an existing type's port surface must be versioned and listed in
-   `docs/design/state-versions.md`. New product UI element types/styles bump
-   `StudioProject::kProjectVersion` (currently 3; future element-type phases
-   bump it, e.g. 3 -> 4 in this plan).
-6. Before starting Phase 5, confirm with the user whether the buffer/specialty
-   set (`looper`, `reverse_delay`, `vocoder`, `frequency_shifter`) is in scope.
+5. Keep format changes deliberate: new processor type ids, parameter ids and
+   optional append-only ports are append-only vocabulary (old builds reject
+   unknown types/ports with clear errors), while anything that changes
+   persisted schema or otherwise breaks an existing format contract must be
+   versioned and listed in `docs/design/state-versions.md`. New product UI
+   element types/styles bump `StudioProject::kProjectVersion` (currently 3;
+   future element-type phases bump it, e.g. 3 -> 4 in this plan).
 
 Where the code lives:
 
@@ -113,7 +118,7 @@ registers 37 type IDs:
 | Distortion | `waveshaper` | Soft, Hard, Cubic and Fold curves, bias before it, DC blocker after it, 1x/2x/4x oversampling. |
 | Dynamics | `compressor`, `noise_gate` | Feed-forward RMS compressor (amount, attack, release, ratio, mix); downward-expander gate (threshold, attack, close fade, detection smoothing, hold, hysteresis). |
 | Time/reverb | `echo`, `reverb` | Echo up to 1000 ms with feedback/mix and time-change crossfade; Spring/Hall/Plate/Room/Chamber reverb with one wet-amount control. |
-| Models/IR | `nam_model`, `ir`, `ir_stereo`, `nam_loader`, `ir_loader` | Fixed nodes are still mono (mono NAM model, mono in/out IR, and `ir_stereo` for mono in -> two mono outputs L/R). The runtime-selectable `nam_loader`/`ir_loader` nodes added for file selection are already layout-flexible: stereo runs one model/IR instance per channel. The plan still changes `nam_model`/`ir` to handle stereo internally and removes `ir_stereo` (see below). |
+| Models/IR | `nam_model`, `ir`, `ir_stereo`, `nam_loader`, `ir_loader` | Fixed nodes are still mono (mono NAM model, mono in/out IR, and `ir_stereo` for mono in -> two mono outputs L/R). The runtime-selectable `nam_loader`/`ir_loader` nodes added for file selection are already layout-flexible from the host-supplied input layout: mono uses one model/IR instance, stereo runs one per channel. Mono/stereo is a host/application input property propagated through the graph, never a graph or node property. The plan makes `nam_model`/`ir` native layout-flexible with the same rules, adds stereo-IR output widening on `ir`/`ir_loader`, and removes `ir_stereo` (see below). |
 | Routing | `mixer2`, `mixer3`, `mixer4`, `downmix`, `upmix`, `switch`, `switch_structural`, `router` | Summing mixers with per-input gain (gains are unbounded, so negative/inverted mixes work), averaging downmix, duplicating upmix, 1->N switches and N->1 routers (2..8 ports). |
 | Control/logic | `value`, `exposed_value`, `exposed_output`, `exposed_file`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select` | Block-rate control pass; arithmetic, clamping, note-division-to-ms, unit conversion, A/B selection, and file-exposure markers wired to loader file slots. |
 | Structure | `subgraph` | Reusable `.galahlab.json` component with derived ports and explode. |
@@ -148,8 +153,8 @@ What the current set already does well:
    modulation and damped stereo chains cannot be wired. (NAM and IR themselves
    will handle stereo internally as described below; `stereo_split`/
    `stereo_merge` remain needed for general routing.)
-4. **Buffer/sample manipulation.** No bitcrusher, and no reverse delay,
-   looper, freeze, stutter or granular buffer primitive.
+4. **Buffer/sample manipulation.** No bitcrusher; reverse delay, looper,
+   freeze, stutter and granular buffer primitives are deferred to the backlog.
 5. **Damping/shape controls on existing time effects.** `reverb` has only mode
    and wet amount (no decay/time, damping/tone, pre-delay or low cut); `echo`
    has no repeat damping/tone control and a 1000 ms construction maximum.
@@ -174,12 +179,12 @@ What the current set already does well:
 `ThemeModal`, `PresetDropdownControl`/`PresetMenuModal`, `ProductChrome`
 geometry/placeholders, GraphCanvasControl and `UiPlaceholderControl`.
 
-The Control Gallery has 27 rows covering most of that: Theme/typography, text
+The Control Gallery has 28 rows covering most of that: Theme/typography, text
 and draw helpers, ParameterField, TextEntry, MenuField, ColorSwatch, Slider,
 ActionButton, FlagButton, ModeToggle, IconButton, Disabled state, icon fonts,
 DialKnob, Footswitch/LED, GainMeter, rounded tabs, SegmentStrip, ChoiceStrip,
 ToggleSwitch, SplitButton, List, ModalPopup, ConfirmModal, InfoModal,
-ThemeModal and GraphCanvasControl.
+ThemeModal, FileSelectorControl and GraphCanvasControl.
 
 Gaps in the kit and gallery for guitar/bass pedals:
 
@@ -198,9 +203,8 @@ Gaps in the kit and gallery for guitar/bass pedals:
   are horizontal only, while graphic-EQ pedals use vertical sliders. No
   centre-detent/bipolar style exists for either.
 - **Footswitch limitations:** `FootswitchControl` (and `UiElementType::
-  Footswitch`) is latching and parameter-bound only. Momentary footswitches
-  (hold-to-engage/kill), action-bound footswitches (tap tempo) and a second
-  footswitch style are not available.
+  Footswitch`) is latching and parameter-bound only. Action-bound footswitches
+  (tap tempo or another host action) are not available.
 - **Meter limitations:** `GainMeterControl` is a stereo vertical dB meter.
   There is no mono/horizontal/compact style or level/gain-reduction mode for
   small pedal layouts.
@@ -227,7 +231,7 @@ together.
 | Tuner | input routing, `switch_structural` mute | `pitch_detector`; `TunerControl`/`tuner` element; display-only outputs. |
 | Boost, buffer, volume, line driver | `gain`, `gain_db`, `upmix`/`downmix`, `meter` | None as primitives; expression/host automation already works through exposed values. |
 | Overdrive/distortion/fuzz/wavefolder | `gain`, `bias`, `waveshaper`, `dc_block`, `svf`, mixers | Extra waveshaper curves (`Diode`, `Tube`, `Rectify`/full-wave for octave-up fuzz) and `bitcrusher` for glitch/grit. Fuzz/starve can be composed with envelope follower + VCA/bias later. |
-| Amp/cab/IR | `nam_model`, `ir`, `ir_stereo` | Rework `nam_model` and `ir` to handle mono/stereo internally from the incoming wire (NAM runs one model instance per channel), and remove `ir_stereo`. |
+| Amp/cab/IR | `nam_model`, `ir`, `ir_stereo` | Rework `nam_model` and `ir` to follow the host-supplied mono/stereo input layout natively (NAM runs one model instance per channel; IR runs per channel and widens to stereo for a stereo IR file), keep `nam_loader`/`ir_loader` on the same rules, and remove `ir_stereo`. |
 | Compressor/limiter/gate/sustainer | `compressor`, `noise_gate` | Optional limiter preset via compressor ratio; optional gain-reduction/level output for UI meters; external sidechain input is optional (rare on guitar pedals). |
 | EQ/tone stack/notch | `svf` bands + `mixer`/`band_splitter` | No new filter primitive is required; add reusable composite recipes (3-band tone stack, graphic/parametric EQ) rather than one combined node. |
 | Wah/auto-wah/envelope filter | `svf` band-pass | `envelope_follower`, audio-rate modulation into `svf`, `vca`; expression wah works through automation. |
@@ -237,10 +241,10 @@ together.
 | Delay (digital/analog/tape/ping-pong/tap) | `echo`, `delay_ms` | `mod_delay` for wobble/tape/analog loops with filters in feedback; `stereo_split`/`stereo_merge` for ping-pong; `echo` damping/tone and longer max; tap-tempo host/UI action; reverse delay in buffer phase. |
 | Reverb (spring/plate/hall/room/chamber/shimmer) | `reverb`, `ir` | Add `decay`, `damping`/`tone`, `pre_delay` (and low cut if needed) to `reverb`; shimmer as `pitch_shift` + `reverb`; reverse reverb via IR or buffer phase. |
 | Octave/harmonizer/whammy/pitch | none | `pitch_shift`; `pitch_detector`; `oscillator`/`vca` for synth-like pitch effects; composite harmonizer/shimmer. |
-| Synth/ring-mod/frequency-shifter | filter/gain/envelope building blocks | `oscillator`, `envelope_follower`, `vca`, `pitch_detector`; frequency shifter/vocoder are later specialty phases. |
-| Bitcrush/glitch/stutter/looper/freeze | none | `bitcrusher`; buffer processors (`looper`/`reverse_delay`/`freeze`/`stutter`) and loop-footswitch actions in the later phase. |
+| Synth/ring-mod/frequency-shifter | filter/gain/envelope building blocks | `oscillator`, `envelope_follower`, `vca`, `pitch_detector`; frequency shifter/vocoder are deferred to the backlog. |
+| Bitcrush/glitch/stutter/looper/freeze | none | `bitcrusher`; buffer processors (`looper`/`reverse_delay`/`freeze`/`stutter`) are deferred to the backlog. |
 | Stereo rig/parallel/mix | mixer, down/upmix, switch/router | `stereo_split`, `stereo_merge`, `pan`; negative mixer gains already allow M/S matrixing. |
-| Expression/tap-tempo/momentary switch | host automation, latching footswitch | Tap-tempo and momentary/action footswitch behavior in UI + host; standalone tempo fallback. |
+| Expression/tap-tempo | host automation, latching footswitch | Tap-tempo action-bound footswitch behavior in UI + host; standalone tempo fallback. |
 
 ## Proposed processor additions
 
@@ -248,48 +252,61 @@ The following are **primitives**; do not add combined pedal nodes. Keep
 parameter ids append-only and give every parameter a plain-language
 description and finite/stepped labels where known.
 
-### Model and IR nodes: internal stereo (decided)
+### Model and IR nodes: native host-driven stereo (decided)
 
-- **`nam_model` handles stereo internally.** Keep one input and one output
-  port, make the node layout-flexible (derived from the incoming wire), and
-  run the loaded mono model once per input channel with independent model
-  state per channel. A mono wire runs one instance (no behaviour change); a
-  stereo wire runs two instances/Loads of the same model file, one per
-  channel, and outputs stereo. `lite` applies to both instances; latency is
-  the model latency for either layout. CPU and model memory double in stereo,
-  as expected. Non-mono model files remain rejected.
-- **Remove `ir_stereo`; `ir` handles layout from the incoming wire and IR
-  file.** Remove the `StereoIrProcessor` class/type ID and its registry,
-  contract and test entries. `ir` keeps one input and one output port and
-  follows this rule:
-  - **mono wire + mono IR ->** mono out (one convolution).
-  - **stereo wire + mono IR ->** stereo out; the same mono IR runs on both
+The mono/stereo property comes from the **host application's input
+configuration** (host-connected channels for a plugin; standalone input mode
+for an app; the lab/studio Mono/Stereo toggle is a test-only stand-in). It is
+supplied on the graph's external inputs at compile time and propagates through
+wires; it is never a node parameter, graph property or persisted field.
+`nam_model` and `ir` should implement the same native layout-flexible
+behavior the runtime-selectable `nam_loader`/`ir_loader` nodes already
+started.
+
+- **`nam_model` handles host-driven stereo natively.** Keep one input and one
+  output port and make the node layout-flexible from the host-supplied input
+  layout reaching it (same behavior as `nam_loader`; share the implementation
+  so the loader stays in sync). Run the loaded mono model once per input
+  channel with independent model state per channel: host/input mono runs one
+  instance (no behaviour change) and outputs mono; host/input stereo runs two
+  independent instances/Loads of the same model file, one per channel, and
+  outputs stereo. `lite` applies to both instances; latency is the model
+  latency for either layout. CPU and model memory double in stereo, as
+  expected. Non-mono model files remain rejected.
+- **Remove `ir_stereo`; `ir` and `ir_loader` handle host-driven input layout
+  and stereo IR files natively.** Remove the `StereoIrProcessor` class/type ID
+  and its registry, contract and test entries. `ir` keeps one input and one
+  output port, takes its input layout from the host-supplied layout reaching
+  it, and follows this rule (shared by `ir_loader`):
+  - **mono input + mono IR ->** mono out (one convolution).
+  - **stereo input + mono IR ->** stereo out; the same mono IR runs on both
     channels (dual-mono).
-  - **mono wire + stereo IR ->** stereo out; the mono signal is split/copied
-    into stereo automatically before the IR, then applied per channel (the old
-    `ir_stereo` widening behavior, now automatic).
-  - **stereo wire + stereo IR ->** stereo out; input L convolves with IR
+  - **mono input + stereo IR ->** stereo out; the mono signal is sent through
+    both the left and right channels, convolving with IR channel 0 (left) and
+    IR channel 1 (right) (the old `ir_stereo` widening behavior, now
+    automatic).
+  - **stereo input + stereo IR ->** stereo out; input L convolves with IR
     channel 0 (left) and input R convolves with IR channel 1 (right).
 
-  This means the node's input layout follows the wire, while its output is
-  stereo whenever either the incoming wire or the loaded IR file is stereo.
+  The node's input layout follows the host-supplied layout, while its output
+  is stereo whenever either the input layout or the loaded IR file is stereo.
   The current `IsLayoutFlexible()` contract assumes one resolved layout shared
   by inputs and outputs, so Phase 0 extends the layout contract with an
-  output-widening rule/hook for processors like `ir` (and updates
-  `RuntimeGraph` layout resolution, `Processor` docs, and editor port display
-  accordingly).
+  output-widening rule/hook for processors like `ir`/`ir_loader` when a mono
+  input feeds a stereo IR file (and updates `RuntimeGraph` layout resolution,
+  `Processor` docs, and editor port display accordingly).
   - The current NAM WAV loader treats a two-channel WAV as a one-input,
     two-output decomposition; Phase 0 verifies the implementation route for
-    stereo-wire + stereo-IR (split channels, own loading/convolution, or two
+    stereo-input + stereo-IR (split channels, own loading/convolution, or two
     wrapped instances selecting opposite outputs) without modifying
     third-party code.
   - Removing `ir_stereo` is a vocabulary break: update the registries,
     `docs/design/processor-contract.md`, the BandPath test (`ir` with the
-    stereo IR on a mono wire now produces stereo directly) and
+    stereo IR on a mono input now produces stereo directly) and
     `test_product_runtime.cpp`; no checked-in product archive currently
-    references `ir_stereo`. Record in `docs/design/state-versions.md` whether
-    old graphs containing `ir_stereo` are simply rejected as unknown types or
-    need a version bump.
+    references `ir_stereo` (BinChicken uses none of the NAM/IR nodes). Record
+    in `docs/design/state-versions.md` whether old graphs containing
+    `ir_stereo` are simply rejected as unknown types or need a version bump.
 
 ### Routing primitives
 
@@ -335,11 +352,13 @@ domain snapping and control-cycle rules.
 
 **Layout queries (decided, pending implementation):**
 
-- `is_mono` and `is_stereo` are boolean logic sources for the **external input
-  layout of the graph they belong to**: the root graph reports the product/lab
-  input layout (the Mono/Stereo source), and a subgraph reports its declared
-  external input layout. `out` is 1/0 respectively and they are mutually
-  exclusive.
+- `is_mono` and `is_stereo` are boolean logic sources for the **host-supplied
+  external input layout of the graph they belong to**: the root graph reports
+  the host application's input layout (connected host channels, or the
+  standalone input mode; the lab/studio Mono/Stereo toggle is a test-only
+  stand-in during editing), and a subgraph reports its declared external input
+  layout. Layout is never a graph or node property. `out` is 1/0 respectively
+  and they are mutually exclusive.
 - They are resolved at compile time from the layout solution and exposed as
   `Output` parameters so ordinary control wires can consume them. A Mono/
   Stereo input-layout change rebuilds/recompiles the graph and updates their
@@ -374,8 +393,8 @@ domain snapping and control-cycle rules.
   (whole/half/dotted/triplet variants, 1/64, multipliers) plus a BPM output.
 - **Stateful control helpers:** `slew`/glide (control smoothing), `latch` or
   `toggle`/flip-flop (set/reset/toggle), edge/one-shot trigger, sample-and-hold
-  and optional counter/step source; useful for momentary footswitch state,
-  mode stepping and chatter-free switching.
+  and optional counter/step source; useful for stateful control, mode
+  stepping and chatter-free switching.
 - **Optional rhythm/control sources:** a control-rate clock/sequencer/step
   node and random/S&H control output where audio-rate LFO/modulation is not
   appropriate.
@@ -388,8 +407,17 @@ domain snapping and control-cycle rules.
 
 | Type ID | Ports | Parameters | Purpose |
 |---|---|---|---|
-| `pitch_shift` | 1 flexible in -> 1 flexible out | `semitones` (stepped/finite, e.g. -24..24), `mix` (0..1), optional `window`/quality if the chosen algorithm needs it | Pitch shifting for octave, harmonizer, whammy and shimmer composites. Report algorithm latency honestly through `LatencySamples()`; allocate all buffers in `Prepare()`. Choose an MIT-compatible algorithm (for example a dual-window granular delay or overlap-add; decide phase vocoder vs granular in Phase 0). |
+| `pitch_shift` | 1 flexible in -> 1 flexible out | `semitones` (stepped/finite, e.g. -24..24), `mix` (0..1), `method` (stepped: Time Domain, Phase Vocoder; `RequiresPrepare`), `quality` (stepped: Fast, Balanced, High; `RequiresPrepare`) | Pitch shifting for octave, harmonizer, whammy and shimmer composites, with selectable algorithm/quality so products can expose live vs mix/render behavior. Report selected latency through `LatencySamples()`; allocate buffers in `Prepare()`. |
 | `pitch_detector` | 1 flexible audio in -> 1 flexible audio passthrough out | `min_hz`/`max_hz` (finite positive), tracking/mode if needed; output parameters `frequency` (Hz), `level` (linear), `confidence` or `gate` | Audio passthrough analysis node (like `meter`) that publishes pitch on `ParameterFlags::Output` parameters for tuner displays and synth control wires. Must not allocate in `Process()`. |
+
+**Pitch shift/detector decisions (2026-12-29).**
+
+- `pitch_shift` has two stepped selectors in addition to `semitones` and `mix`, both marked `RequiresPrepare` because they change latency and/or algorithm allocation:
+  - `method`: `Time Domain` (default) is the dual delay-line crossfade shifter (polyphonic, low CPU, live/performance use). `Phase Vocoder` is STFT time-scale plus resampling with phase propagation (smoother sustained pitch for recording/mixing/rendering, higher CPU and latency).
+  - `quality`: `Fast`, `Balanced` (default) or `High`, choosing the window/frame size. Time Domain uses 256/512/1024-sample windows (~5.3/10.7/21.3 ms at 48 kHz). Phase Vocoder uses 1024/2048/4096-sample frames (~21.3/42.7/85.3 ms order; the exact latency including hop/resampler alignment is measured and reported, never hidden). The dry path is delayed to the same latency inside `pitch_shift` when `mix` blends wet and dry.
+  - Changing `method` or `quality` rebuilds/re-prepares the graph through the normal `RequiresPrepare` path so `LatencySamples()`, host PDC and buffers update; `semitones` and `mix` remain live parameters. The default `Time Domain` + `Balanced` is ~10.7 ms at 48 kHz, leaving room for a typical ASIO round trip under 20 ms. Both selectors are ordinary processor parameters, so final products can expose either or both through `exposed_value` nodes and `selector` UI elements (for example a live preset defaulting to Time Domain/Balanced and a studio preset exposing Phase Vocoder/High).
+  - All buffers/FFT scratch are allocated in `Prepare()` for the selected method/quality; `Process()` never allocates. Implement original MIT-compatible DSP (own FFT for the phase vocoder; no third-party code). Tests cover every method/quality combination for pitch accuracy, reported latency, `RequiresPrepare`, reset and no process allocation.
+- `pitch_detector`: monophonic YIN analysis over a preallocated ~40 ms window; audio passes through with no added latency, while block-rate `Output` parameters publish frequency, level and confidence for tuner displays and control wires.
 | `oscillator` | optional `Mod` audio input (for frequency/vibrato mod) -> 1 mono out | `waveform` (Sine, Triangle, Saw, Square, Pulse), `frequency` (Hz), `pulse_width` (0..1, relevant to pulse), `mod_depth` (octaves if Mod used) | Audio-rate oscillator for synth pedals, ring mod with `vca`, and pitch-tracking synths. Frequency smoothing prevents control-wire stepping; mono output can be `stereo_merge`'d for stereo. |
 | `bitcrusher` | 1 flexible in -> 1 flexible out | `bits` (stepped 1..16), `downsample` (stepped/integer factor >= 1) | Quantization and sample-rate reduction for glitch/lo-fi effects. Zero allocation in `Process()`; no latency. |
 
@@ -411,20 +439,13 @@ Extend existing nodes without adding combined types:
   output parameters for UI meters if a meter binding wants them; do not turn
   them into combined nodes.
 
-### Later buffer/specialty phase (scope to confirm)
+### Deferred buffer/specialty effects
 
-These cover looper/glitch/freeze/reverse and vocoder/talk-box pedals. They are
-deliberately separated because they need preallocated buffers, host actions or
-larger algorithms; decide scope before implementing:
-
-- `buffer`/`looper` primitive(s) for record/play/overdub/freeze/stutter and
-  `reverse_delay`; define transport states, maximum loop length, clear/undo and
-  which host/UI actions drive them.
-- `frequency_shifter` and/or `vocoder`/`talkbox` if the pedal set requires
-  them; build formant/talk-box chains from band splitters + envelope followers
-  and VCAs where possible.
-- Any of these that add state or footswitch commands must define host action
-  behavior, real-time-safe buffers and tests.
+`looper`/`buffer` primitives (record/play/overdub/freeze/stutter),
+`reverse_delay`, `frequency_shifter` and `vocoder`/`talkbox` are deferred to
+[`docs/plans/backlog.md`](backlog.md) (decided 2026-12-29). They need
+preallocated buffers, transport/state definitions and host actions, so they do
+not gate the current pedal vocabulary phases.
 
 ## Proposed UI components and Gallery work
 
@@ -439,42 +460,54 @@ larger algorithms; decide scope before implementing:
 
 ### Styles and controls to add
 
-1. **Knob styles (`DialKnobControl`):** add styles for tick marks, stepped
-   labels around the dial and centre-zero/bipolar display; keep `Default`
-   style index 0. These are `Knob` element styles in `UiSpec`, not a second
-   mapping.
+Chosen names (decided 2026-12-29; can be adjusted later):
+- Element types: `selector` (`UiElementType::Selector`) and `tuner`
+  (`UiElementType::Tuner`). All other new views are styles of existing types.
+- Knob styles: `Default` (existing index 0), `Ticks`, `Stepped`, `Bipolar`.
+- Selector style: `Default`.
+- Slider styles: `Default` (horizontal), `Vertical`, `Bipolar`,
+  `Bipolar Vertical`.
+- Footswitch styles: `Default` (latching parameter), `Action` (host action).
+- Meter styles: `Default` (existing stereo vertical), `Mono`, `Horizontal`,
+  `Compact`.
+- Label styles: existing `Body`, `Display`, `Caption` (indices 0..2) plus
+  `Body Left`, `Body Right`, `Caption Left`, `Caption Right`, `Readout`.
+- Tuner style: `Default`.
+
+1. **Knob styles (`DialKnobControl`):** add `Ticks`, `Stepped` (labels around
+   the dial) and `Bipolar` (centre-zero display) alongside `Default`. These
+   are `Knob` element styles in `UiSpec`, not a second mapping.
 2. **Rotary selector (`RotarySelectorControl`):** new discrete stepped knob
    with detent positions and labels around it, bound to one stepped parameter;
    intended for 2..N position pedal mode/voice/filter selectors. Add
-   `UiElementType::Selector` (or a documented element name) mapped through
-   `UiElementFactory`, with default size, style names, validation and a gallery
-   row. Do not fake it with a continuous knob.
-3. **Slider styles (`SliderControl`):** add vertical orientation and
-   centre-zero/bipolar style, exposed as `Slider` element styles (Default
-   horizontal; Vertical; Bipolar horizontal/vertical as needed). Use theme
-   values only; derive layout from bounds.
+   `UiElementType::Selector` / `"selector"` mapped through
+   `UiElementFactory`, with default size, validation and a gallery row. Do not
+   fake it with a continuous knob.
+3. **Slider styles (`SliderControl`):** add `Vertical`, `Bipolar` and
+   `Bipolar Vertical` styles alongside horizontal `Default`. Use theme values
+   only; derive layout from bounds.
 4. **Footswitch behavior/styles (`FootswitchControl` + `UiElementType::
    Footswitch`):** support:
-   - latching parameter binding (current behavior),
-   - momentary parameter binding (pressed = 1, released = 0),
-   - action-bound footswitch (for tap tempo or product actions), with style
-     names in `UiSpec` and validation allowing an action when no parameter is
-     bound.
-   Add gallery rows for latching, momentary and action/tap use (simulate tap
-   action in the gallery).
-5. **Meter styles (`GainMeterControl` + `UiElementType::Meter`):** add
-   mono/vertical, horizontal and compact styles (and optional gain-reduction
-   reading when bound to an output parameter) as `Meter` styles. Keep the
-   existing stereo vertical default; ensure theme-driven colors, ideal bands
-   and clip behavior scale with bounds.
-6. **Label styles (`Label`):** add left/right aligned body/caption styles and
-   a numeric/display readout style if needed; keep existing Body/Display/
-   Caption indices. Consider rotation only if a real pedal layout needs it.
-7. **Tuner display (`TunerControl` + `UiElementType::Tuner`):** new control
-   bound to display-only pitch outputs (frequency and optionally level/cents),
-   drawing a note/cent needle with an in-tune indicator; add to `UiElementFactory`
-   and GalahStudio, and a gallery row with a simulated tuning input. This pairs
-   with `pitch_detector` and provides the tuner pedal UI.
+   - latching parameter binding (current `Default` behavior),
+   - action-bound footswitch (`Action` style, for tap tempo or product
+     actions), with validation allowing an action when no parameter is bound.
+   Add gallery rows for latching and action/tap use (simulate tap action in
+   the gallery). Momentary parameter footswitches are intentionally not
+   planned (2026-12-29); no momentary UI element exists today.
+5. **Meter styles (`GainMeterControl` + `UiElementType::Meter`):** add `Mono`,
+   `Horizontal` and `Compact` styles alongside the existing stereo vertical
+   `Default` (and optional gain-reduction reading when bound to an output
+   parameter). Keep theme-driven colors, ideal bands and clip behavior scaling
+   with bounds.
+6. **Label styles (`Label`):** add aligned styles plus `Readout` while keeping
+   `Body`/`Display`/`Caption` indices 0..2. Consider rotation only if a real
+   pedal layout needs it.
+7. **Tuner display (`TunerControl` + `UiElementType::Tuner` / `"tuner"`):**
+   new control bound to display-only pitch outputs (frequency and optionally
+   level/cents), drawing a note/cent needle with an in-tune indicator; add to
+   `UiElementFactory` and GalahStudio, and a gallery row with a simulated
+   tuning input. This pairs with `pitch_detector` and provides the tuner pedal
+   UI.
 8. **LED styles (optional):** keep On When High/On When Low; consider a
    clip/threshold style using the theme's `danger` role if product layouts need
    it.
@@ -486,9 +519,13 @@ larger algorithms; decide scope before implementing:
 
 - New element types/style values are a `UiSpec`/project schema change:
   bump `StudioProject::kProjectVersion` (currently 3, which includes the
-  `file_selector` element from the runtime file-selection work) and record it
-  in `docs/design/state-versions.md`; older project versions are rejected
-  without migration and newer versions are rejected. Update
+  `file_selector` element from the runtime file-selection work) to 4 and
+  record it in `docs/design/state-versions.md`; older project versions are
+  rejected without migration and newer versions are rejected. BinChicken is
+  the only checked-in `.galahstudio.zip` archive and uses none of the NAM/IR
+  nodes; update that archive to a v4 project in the same change instead of
+  adding a v3 migration. Use the element names `selector` and `tuner` and the
+  style names recorded above. Update
   `UiSpec.cpp` (`UiElementTypeName`, styles, default sizes, validation),
   `UiElementFactory.cpp`, `GalahStudio` element picker/icons/editor fields,
   `ProductRuntime`/tests, and `GalahHost` bindings if needed.
@@ -505,7 +542,7 @@ larger algorithms; decide scope before implementing:
   standalone/tapped tempo, and pass it through `ProcessContext::tempoBpm`.
   Product-specific `OnUiAction` overrides keep their current role. Update
   `tempo_sync` tests/preview behavior if the fallback tempo changes.
-- **Momentary/action footswitches:** the product UI binding already has an
+- **Action-bound footswitches:** the product UI binding already has an
   action callback; extend the footswitch control/element as above, and ensure
   GalahStudio's preview shows the action result without editing live host
   code. Ensure focus/host parameter updates stay real-time-safe and call
@@ -523,55 +560,70 @@ one is unchecked unless its open item is explicitly deferred.
 
 ### Phase 0 - Decisions and format policy
 
-- [ ] Confirm the modulation-input representation (sample-rate modulation on
+- [x] Confirm the modulation-input representation (sample-rate modulation on
   normal audio wires into explicit `Mod` input ports; block-rate control wires
-  remain for logic/modes). Record it in `docs/design/processor-contract.md`.
-- [ ] Decide and document whether adding optional `Mod` ports to existing types
+  remain for logic/modes). Confirmed 2026-12-29 and recorded in
+  `docs/design/processor-contract.md`.
+- [x] Decide and document whether adding optional `Mod` ports to existing types
   (`svf`) or new `Mod` wires bumps the graph JSON/chunk and GalahLab document
   versions; if so bump them and record migration/rejection in
-  `docs/design/state-versions.md`. Adding new processor type IDs alone is
-  append-only, but old builds must reject new port/type uses with clear errors.
-- [ ] Specify the output-widening layout hook so `ir` can emit stereo from a
-  mono incoming wire with a stereo IR file (current `IsLayoutFlexible()` shares
-  one layout between inputs and outputs); record it in
-  `docs/design/processor-contract.md` and update the runtime/editor layout
-  resolver plan.
-- [ ] Record the `is_mono`/`is_stereo` semantics in
-  `docs/design/processor-contract.md`: external input layout of the containing
-  graph (root = product/lab input, subgraph = declared external input),
-  compile-time resolved `Output` parameters, re-evaluated on layout rebuild.
-  Decide the compile-time layout context mechanism for logic nodes.
-- [ ] Confirm the stereo-wire + stereo-IR implementation route (NAM's WAV
+  `docs/design/state-versions.md`. Decided 2026-12-29: no bump; append-only
+  vocabulary and old builds reject new port/type uses with clear errors.
+- [x] Specify the output-widening layout hook so `ir`/`ir_loader` can emit
+  stereo from a mono input with a stereo IR file (current `IsLayoutFlexible()`
+  shares one layout between inputs and outputs). Decided 2026-12-29:
+  `OutputLayoutForInput(outputPort, inputLayout)` queried by `Compile`; input
+  layout stays host-supplied, widening only for the IR stereo-file case.
+  Recorded in `docs/design/processor-contract.md`.
+- [x] Record the `is_mono`/`is_stereo` semantics in
+  `docs/design/processor-contract.md`: host-supplied external input layout of
+  the containing graph (root = host application input configuration, with the
+  lab/studio toggle as a test-only stand-in; subgraph = declared external
+  input layout), compile-time resolved `Output` parameters, re-evaluated on
+  layout rebuild. Decided 2026-12-29: `Compile` delivers the layout as
+  `SetGraphInputLayout(ChannelLayout)` context; nodes publish `out` 1/0.
+- [x] Confirm the stereo-input + stereo-IR implementation route (NAM's WAV
   loader currently treats a stereo WAV as one-input/two-output; verify whether
   to split channels, own the loading/convolution, or wrap instances selecting
-  opposite outputs, without changing third-party code).
-- [ ] Choose the pitch-shift algorithm (MIT-compatible; latency, quality and
+  opposite outputs, without changing third-party code). Decided 2026-12-29:
+  use `nam::detail::load_wav_ir` channel-major kernels split into per-channel
+  mono linear IR DSPs via `nam::get_dsp(dspData)`; remove `ir_stereo`.
+- [x] Choose the pitch-shift algorithm (MIT-compatible; latency, quality and
   CPU tradeoff) and pitch-detector algorithm; record latency/window constraints
-  and test strategy.
-- [ ] Decide whether the later buffer/specialty phase (`looper`,
-  `reverse_delay`, `vocoder`/`frequency_shifter`) is in scope; if not, record it
-  as backlog.
-- [ ] Record the UI project version bump plan (`StudioProject::kProjectVersion`
-  3 -> 4) and the new element names/styles.
+  and test strategy. Decided 2026-12-29: `pitch_shift` exposes stepped
+  `method` (`Time Domain`/`Phase Vocoder`) and `quality` (`Fast`/`Balanced`/
+  `High`) selectors, both `RequiresPrepare`, so products can expose live vs
+  mix/render settings; `pitch_detector` uses monophonic YIN over a preallocated
+  ~40 ms window. See the pitch section for window/latency details and tests.
+- [x] Decide the later buffer/specialty phase (`looper`, `reverse_delay`,
+  `vocoder`/`frequency_shifter`): deferred to `docs/plans/backlog.md`
+  (2026-12-29).
+- [x] Record the UI project version bump plan (`StudioProject::kProjectVersion`
+  3 -> 4) and the new element names/styles. Decided 2026-12-29: reject v3
+  without migration, update the only checked-in archive (BinChicken) to v4 in
+  Phase 3, and use the element/style names recorded above.
 
 ### Phase 1 - Model/IR stereo, routing and modulation primitives
 
-- [ ] Rework `nam_model` to be layout-flexible and run one model instance per
-  channel (mono: one instance; stereo: two independent instances of the same
-  model file), keep `lite`/latency behavior, and add mono/stereo tests
-  including independent per-channel state.
+- [ ] Rework `nam_model` to be layout-flexible from the host-supplied input
+  layout and run one model instance per channel (mono: one instance; stereo:
+  two independent instances of the same model file), natively matching
+  `nam_loader` (share/unify the implementation so the loader stays in sync),
+  keep `lite`/latency behavior, and add mono/stereo tests including
+  independent per-channel state.
   - Partial groundwork (2026-12-28): `NamLoaderProcessor` (`nam_loader`) already
     implements layout-flexible mono/per-channel-stereo loading and is covered
     by `tests/test_nam.cpp`; `nam_model` itself is still fixed mono, so this
     item remains open.
-- [ ] Remove `ir_stereo`/`StereoIrProcessor`; make `ir` follow the incoming
-  wire and IR file rules above (all four mono/stereo combinations), implement
-  the output-widening layout hook for mono wire + stereo IR, update the BandPath
-  and registry tests/docs, and record the vocabulary removal/version decision
-  in `docs/design/state-versions.md`.
+- [ ] Remove `ir_stereo`/`StereoIrProcessor`; make `ir` and `ir_loader` follow
+  the host-supplied input layout and IR file rules above (all four mono/stereo
+  combinations, with mono input into a stereo IR sent through both L/R
+  channels), implement the output-widening layout hook for mono input +
+  stereo IR, update the BandPath and registry tests/docs, and record the
+  vocabulary removal/version decision in `docs/design/state-versions.md`.
   - Partial groundwork (2026-12-28): `IrLoaderProcessor` (`ir_loader`) already
     runs layout-flexible mono/per-channel stereo convolution for runtime file
-    selection; it does not yet implement stereo-wire + stereo-IR handling or
+    selection; it does not yet implement stereo-input + stereo-IR handling or
     remove `ir_stereo`, so this item remains open.
 - [ ] Add `stereo_split`, `stereo_merge` and `pan` to `galah` with honest fixed
   ports/layout validation, parameter descriptions, tests (independent L/R,
@@ -602,9 +654,11 @@ one is unchecked unless its open item is explicitly deferred.
   section; add stateful control helpers (slew, latch/toggle, edge/one-shot,
   sample-and-hold) and expose block-rate outputs from envelope/pitch analysis
   nodes; add descriptions and tests for every new logic node.
-- [ ] Add `pitch_shift`, `pitch_detector`, `oscillator` and `bitcrusher` with
-  parameter/description metadata, latency and output-parameter tests; verify
-  no allocations in `Process()` (and ASan if available).
+- [ ] Add `pitch_shift` (Time Domain and Phase Vocoder methods with
+  Fast/Balanced/High `RequiresPrepare` quality selectors), `pitch_detector`
+  (YIN), `oscillator` and `bitcrusher` with parameter/description metadata,
+  latency and output-parameter tests; verify method/quality rebuilds update
+  latency/PDC and no allocations occur in `Process()` (and ASan if available).
 - [ ] Append `Diode`, `Tube` (if kept) and `Rectify` modes to `waveshaper`;
   preserve existing mode indices and golden curves; add tests.
 - [ ] Extend `reverb` with `decay`, `damping`/`tone` and `pre_delay` (and
@@ -624,11 +678,13 @@ one is unchecked unless its open item is explicitly deferred.
 - [ ] Add knob tick/centre-zero/stepped label styles, `RotarySelectorControl`,
   slider vertical/bipolar styles, `Label` alignment/readout styles, meter
   styles and the tuner control; keep all colors from `Theme`.
-- [ ] Extend `FootswitchControl` with momentary and action-bound behavior and
-  add `TunerControl`; add gallery rows and live simulated examples for each.
+- [ ] Extend `FootswitchControl` with action-bound behavior (`Action` style)
+  and add `TunerControl`; add gallery rows and live simulated examples for each.
 - [ ] Update `UiSpec`/`UiElementFactory`/GalahStudio element editor and icons
   for new element types/styles/bindings; bump project version to v4, update
-  `docs/design/state-versions.md` and round-trip/rejection tests.
+  `docs/design/state-versions.md`, update the BinChicken archive to v4 (the
+  only checked-in studio archive; it uses no NAM/IR nodes and v3 is rejected
+  without migration) and update round-trip/rejection tests.
 - [ ] Update the gallery row list and descriptions for every added component;
   build `ControlGallery-app` and capture the new rows in dark and light modes.
 
@@ -637,24 +693,15 @@ one is unchecked unless its open item is explicitly deferred.
 - [ ] Add built-in `tap-tempo` action and standalone tempo fallback in
   `ProductPlugin`; pass the effective tempo through `ProcessContext`; test
   tap averaging/clamping and host-tempo precedence.
-- [ ] Support action-bound and momentary footswitch elements through the
-  existing `UiBinding::action` and GalahHost/GalahStudio previews; test
-  parameter/action validation and UI captures.
+- [ ] Support action-bound footswitch elements through the existing
+  `UiBinding::action` and GalahHost/GalahStudio previews; test parameter/action
+  validation and UI captures.
 - [ ] Verify tuner wiring end-to-end: `pitch_detector` output parameters ->
   `exposed_output` nodes -> `TunerControl` in GalahStudio preview and host.
 - [ ] Verify plugin state/parameter behavior remains valid after new UI/schema
   changes with `ctest`, VST3 validator and CLAP state check where applicable.
 
-### Phase 5 - Complex buffer/specialty effects (if confirmed in Phase 0)
-
-- [ ] Design and implement `looper`/`buffer` behavior (record, play, overdub,
-  clear, max length, real-time safety) and/or `reverse_delay`; define host/UI
-  actions and state.
-- [ ] Implement `frequency_shifter`/vocoder/talk-box primitives only as far as
-  needed for the agreed pedal set; prove composites where possible.
-- [ ] Tests, captures and documentation for buffer/action behavior.
-
-### Phase 6 - Composite recipes and acceptance matrix
+### Phase 5 - Composite recipes and acceptance matrix
 
 - [ ] Add small reusable composite labs/subgraphs (or test fixtures) proving
   each pedal family can be built without new combined node types: tuner,
@@ -673,34 +720,39 @@ one is unchecked unless its open item is explicitly deferred.
 - **Modulation architecture scope:** adding `Mod` input ports to flexible
   processors changes port surfaces (and possibly validation/editor display).
   Keep the contract explicit about layout resolution, unconnected ports,
-  domain scaling and sample-rate update cost; settle whether a graph format
-  version bump is required.
-- **NAM/IR stereo internals:** NAM stereo means two model instances per node
-  (double model memory/CPU); clarify that this is per-channel processing, not
-  a stereo model. IR output widening (mono wire + stereo IR -> stereo out)
-  needs a layout-contract extension beyond today's same-layout flexible nodes.
-  IR stereo-file loading must reconcile NAM's mono-to-stereo WAV interpretation
-  with true-stereo L/R channel mapping, and removing `ir_stereo` is a
-  vocabulary/format compatibility decision.
+  domain scaling and sample-rate update cost. Decided 2026-12-29: optional
+  append-only ports are vocabulary additions, so no graph/document version
+  bump is needed; old builds reject new port/type uses with clear errors.
+- **NAM/IR stereo internals:** mono/stereo input layout comes from the host
+  application and propagates from external inputs; it is never a graph/node
+  property. NAM stereo means two model instances per node (double model
+  memory/CPU); clarify that this is per-channel processing, not a stereo model.
+  IR output widening (mono input + stereo IR -> stereo out, audio through both
+  L/R channels) needs a layout-contract extension beyond today's same-layout
+  flexible nodes. IR stereo-file loading must reconcile NAM's mono-to-stereo
+  WAV interpretation with true-stereo L/R channel mapping, and removing
+  `ir_stereo` is a vocabulary/format compatibility decision.
 - **Logic layout context/state:** `is_mono`/`is_stereo` depend on compile-time
   layout information not currently delivered to logic nodes, and layout-driven
   values must refresh on graph rebuilds (especially inside subgraphs). Stateful
   logic helpers must avoid allocation/locks and have clear reset behavior when
   graphs rebuild; block-rate control still cannot replace audio-rate
   modulation.
-- **Pitch shift/detector quality and latency:** algorithms need latency and
-  CPU budgets; avoid adding hidden latency that breaks dry/wet alignment.
-  Detector output must remain stable enough for a tuner needle without
-  allocation on the audio thread.
+- **Pitch shift/detector quality and latency:** method/quality selectors change
+  latency and allocation, so they carry `RequiresPrepare` and trigger a graph
+  rebuild/PDC update rather than an instant knob change. Avoid hidden latency
+  and align the internal dry path when mixing; detector output must remain
+  stable enough for a tuner needle without allocation on the audio thread.
 - **Reverb/echo backward compatibility:** adding parameters with defaults must
   preserve existing character where practical; any intentional sound change
   must be called out and golden tests updated.
 - **Modulated delay feedback/PDC:** fractional delay interpolation, smoothing
   and `FeedbackBreakSamples()` need careful tests for cycles and high
   modulation depth.
-- **Looper/vocoder complexity:** deferring them may leave exact "all pedals"
-  wording incomplete; record them as a deliberate later phase rather than
-  pretending a primitive covers them.
+- **Looper/vocoder complexity:** buffer/specialty effects (`looper`,
+  `reverse_delay`, `vocoder`/`talkbox`, `frequency_shifter`) are deferred to
+  `docs/plans/backlog.md` (2026-12-29) rather than pretending a primitive
+  covers them.
 - **UI schema/versioning:** adding element types/styles touches `UiSpec`,
   StudioProject project JSON and host/preview parity; keep the single mapping
   and test rejection of older project versions (no migration) and newer ones.
@@ -713,8 +765,9 @@ one is unchecked unless its open item is explicitly deferred.
 ## Acceptance
 
 - A pedal built as a `.galahlab.json` + `.galahstudio.zip` product can cover
-  each family in the gap matrix using only core primitives and composites, with
-  no product-specific DSP classes.
+  each in-scope family in the gap matrix using only core primitives and
+  composites, with no product-specific DSP classes. Buffer/specialty effects
+  remain in `docs/plans/backlog.md`.
 - Every new processor has parameter descriptions, labels, unit tests (including
   latency/feedback/layout/sample-rate behavior) and entries in all registries.
 - Every new UI component is in the Control Gallery with a description and live

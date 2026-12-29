@@ -1,7 +1,8 @@
 # Processor contract
 
-**Status:** 2026-12-21. Reflects the implemented core (through feedback cycles,
-G6) and the current processor vocabulary.
+**Status:** 2026-12-29. Reflects the implemented core (through feedback cycles,
+G6), the current processor vocabulary and the Phase 0 decisions of the pedal
+vocabulary plan.
 **Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
 **Vocabulary plan:** [`docs/plans/pedal-vocabulary.md`](../plans/pedal-vocabulary.md).
 
@@ -133,6 +134,76 @@ its parameters honestly (finite domain when known, `RequiresPrepare` when read
 in `Prepare`), give it a one-line description (the editor's info panel shows it
 with the parameter list, and every core type should have one), and cover it
 with a test in `tests/`.
+
+## Pedal vocabulary contract extensions (Phase 0, decided 2026-12-29)
+
+These decisions gate the pedal-vocabulary implementation phases. The rows in
+the processor table above describe the current code until each phase lands.
+
+- **Audio-rate modulation uses ordinary audio wires.** Sample-rate modulation
+  travels on normal audio wires into explicit `Mod` input ports (port names
+  from `InputPortName`); there is no new wire kind, port kind or serialized
+  field. `controlWires` remain the block-rate layer for logic, macros, modes,
+  switches and tempo sync. Generators (`lfo`, `envelope_follower`, later
+  `oscillator`) output normal audio blocks. A flexible consumer derives its
+  layout from all inputs, duplicates a mono modulation signal when needed, and
+  reads the modulation input per sample; an unconnected `Mod` input reads as
+  silence. `vca` and `mod_delay` have a `Mod` input, and `svf` gains an
+  optional `Mod` input plus `mod_depth`; existing patches with `svf` port 1
+  unconnected keep their current behavior. Adding optional ports and new type
+  ids is append-only vocabulary and does not bump the graph/document formats
+  (see `docs/design/state-versions.md`).
+- **Output-layout resolution hook.** The current `IsLayoutFlexible()` contract
+  resolves one layout shared by a flexible node's inputs and outputs. `Compile`
+  gains a per-output layout query, `OutputLayoutForInput(outputPort,
+  inputLayout)`, called after the node's incoming layout is resolved. Fixed
+  processors keep their declared output layouts; ordinary flexible processors
+  return the input layout; `ir` and `ir_loader` return stereo when either the
+  input layout is stereo or the loaded IR file is stereo (output widening),
+  and mono otherwise. Input layout remains entirely host-supplied at the
+  graph's external inputs and propagates through wires; it is never a graph or
+  node parameter or persisted field. Runtime and editor layout resolution must
+  use this per-output result for port display and validation.
+- **NAM and IR stereo rules.** `nam_model` and `nam_loader` share native
+  layout-flexible behavior: one model instance per input channel (mono: one;
+  stereo: two independent instances of the same model file), output follows
+  input, latency follows the model. `ir` and `ir_loader` share native rules:
+  mono input + mono IR -> mono; stereo input + mono IR -> stereo with the mono
+  IR on both channels; mono input + stereo IR -> stereo (the mono input drives
+  both L/R channels); stereo input + stereo IR -> stereo with L/R convolved
+  with IR channels 0/1. `ir_stereo`/`StereoIrProcessor` are removed; files
+  referencing the old type decode but fail compilation as an unknown type (no
+  format version bump, recorded in `docs/design/state-versions.md`). Stereo
+  IR loading uses NAM's `nam::detail::load_wav_ir` channel-major kernels split
+  into per-channel mono linear IR DSPs via `nam::get_dsp(dspData)`, without
+  modifying third-party code.
+- **`is_mono` / `is_stereo` layout context.** These boolean logic sources
+  report the host-supplied external input layout of the containing graph: a
+  root graph reports the host application's input configuration (with the
+  lab/studio Mono/Stereo toggle as a test-only stand-in), and a subgraph
+  reports its declared external input layout. `Compile` delivers that layout
+  to the processor (for example `SetGraphInputLayout(ChannelLayout)`), and the
+  nodes publish mutually exclusive `Output` parameters `out` (1/0) in the
+  control pass. A layout change rebuilds/recompiles the graph and refreshes
+  those outputs through the normal rebuild lifecycle. Per-signal probing is
+  not part of these nodes.
+- **Pitch shifter method/quality and detector.** `pitch_shift` exposes stepped
+  `method` (`Time Domain` = dual delay-line crossfade; `Phase Vocoder` = STFT
+  time-scale + resampling with phase propagation) and `quality`
+  (`Fast`/`Balanced`/`High`, selecting window/frame size). Both are
+  `RequiresPrepare` because changing them changes latency and/or work
+  buffers; `LatencySamples()` reports the selected setting after `Prepare()`,
+  host PDC updates through the normal rebuild, and the internal dry path is
+  delayed to match the wet path for `mix`. Defaults are `Time Domain` +
+  `Balanced` (about 10.7 ms at 48 kHz; Time Domain windows 256/512/1024
+  samples, Phase Vocoder frames 1024/2048/4096 samples with exact latency
+  measured and reported). Both selectors are ordinary processor parameters
+  and can be exposed by products through `exposed_value` nodes and `selector`
+  UI elements. `pitch_detector` uses monophonic YIN over a preallocated ~40 ms
+  analysis window and publishes frequency/level/confidence as block-rate
+  `Output` parameters while passing audio through without added latency.
+  Implementation is original MIT-compatible DSP (including any FFT) with all
+  buffers allocated in `Prepare()`.
 
 ## Decisions in this draft
 
