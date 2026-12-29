@@ -717,8 +717,14 @@ one is unchecked unless its open item is explicitly deferred.
     oversampled settling.
 - [ ] Extend `reverb` with `decay`, `damping`/`tone` and `pre_delay` (and
   optional low cut) with sane defaults; update golden tests and descriptions.
-- [ ] Extend `echo` repeat damping/max-time policy and tests; verify PDC and
+- [x] Extend `echo` repeat damping/max-time policy and tests; verify PDC and
   tempo-sync behavior.
+  - Implemented (2026-12-29): appended `damping` (0..100%, default 0 =
+    exact bypass; one-pole low-pass in the repeat path) and raised the registry
+    maximum time to 2000 ms across all three registries. Existing crossfade,
+    zero-latency/PDC and tempo-sync behavior are unchanged; `tests/test_echo.cpp`
+    covers the new parameter, damping behavior and repeat tails, and
+    `tests/test_stereo.cpp` still verifies per-channel independence.
 - [ ] Add optional gain-reduction/level output parameters for compressor/gate
   if UI meters need them.
 - [ ] Register in all registries, update docs and add processor unit tests

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 
 namespace galah
 {
@@ -10,6 +11,7 @@ namespace
 // Long enough to hide a jump, short enough to feel immediate.
 constexpr double kCrossfadeSeconds = 0.03;
 constexpr double kMaxFeedback = 0.95;
+constexpr double kPi = 3.1415926535897932384626433832795;
 } // namespace
 
 EchoProcessor::EchoProcessor(int maxDelayMs, ChannelLayout layout)
@@ -50,7 +52,18 @@ std::vector<ParameterDesc> EchoProcessor::GetParameterDescs() const
   mix.unit = "%";
   mix.displayScale = 100.0;
 
-  return {time, feedback, mix};
+  ParameterDesc damping;
+  damping.id = "damping";
+  damping.name = "Damping";
+  damping.description =
+    "How much the repeats darken each time they feed back. 0 keeps every repeat bright; higher "
+    "values roll off the highs for a warmer, tape-like echo.";
+  damping.minValue = 0.0;
+  damping.maxValue = 100.0;
+  damping.defaultValue = 0.0;
+  damping.unit = "%";
+
+  return {time, feedback, mix, damping};
 }
 
 double EchoProcessor::TargetDelay() const
@@ -80,8 +93,11 @@ void EchoProcessor::Prepare(const ProcessSetup& setup)
 
 void EchoProcessor::Reset()
 {
-  for (std::vector<Sample>& ring : mRings)
-    std::fill(ring.begin(), ring.end(), 0.0);
+  for (int channel = 0; channel < kMaxChannels; ++channel)
+  {
+    std::fill(mRings[channel].begin(), mRings[channel].end(), 0.0);
+    mDampingState[channel] = 0.0;
+  }
 
   mWrite = 0;
   mFadeRemaining = 0;
@@ -125,6 +141,19 @@ void EchoProcessor::Process(const ProcessContext& context, AudioBlock* const* in
   const double feedback = std::clamp(mParameters[1].load(std::memory_order_relaxed), 0.0,
                                      kMaxFeedback);
   const double mix = std::clamp(mParameters[2].load(std::memory_order_relaxed), 0.0, 1.0);
+  const double dampingPercent =
+    std::clamp(mParameters[3].load(std::memory_order_relaxed), 0.0, 100.0);
+
+  // Repeat damping: the feedback copy goes through a one-pole low-pass. With
+  // 0% damping the path is an exact bypass so existing echoes stay unchanged.
+  double dampingCoeff = 0.0;
+
+  if (dampingPercent > 0.0)
+  {
+    const double cutoffHz = std::min(20000.0 * std::pow(0.025, dampingPercent * 0.01),
+                                     mSampleRate * 0.45);
+    dampingCoeff = 1.0 - std::exp(-2.0 * kPi * cutoffHz / mSampleRate);
+  }
 
   const int channels = ChannelCount(mLayout);
   const int startWrite = mWrite;
@@ -135,6 +164,7 @@ void EchoProcessor::Process(const ProcessContext& context, AudioBlock* const* in
     const Sample* input = inputs[0]->Channel(channel);
     Sample* output = outputs[0]->Channel(channel);
     std::vector<Sample>& ring = mRings[channel];
+    double dampingState = mDampingState[channel];
     int write = startWrite;
     int fadeRemaining = startFade;
 
@@ -151,11 +181,24 @@ void EchoProcessor::Process(const ProcessContext& context, AudioBlock* const* in
       }
 
       const double sample = input[frame];
-      ring[static_cast<std::size_t>(write)] = sample + feedback * delayed;
+      double feedbackSignal = delayed;
+
+      if (dampingCoeff > 0.0)
+      {
+        dampingState += dampingCoeff * (delayed - dampingState);
+        feedbackSignal = dampingState;
+      }
+      else
+      {
+        dampingState = delayed;
+      }
+
+      ring[static_cast<std::size_t>(write)] = sample + feedback * feedbackSignal;
       write = (write + 1) % mCapacity;
       output[frame] = sample * (1.0 - mix) + delayed * mix;
     }
 
+    mDampingState[channel] = dampingState;
     mWrite = write;
     mFadeRemaining = fadeRemaining;
   }

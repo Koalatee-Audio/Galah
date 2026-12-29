@@ -28,21 +28,30 @@ std::vector<double> Process(galah::EchoProcessor& echo, galah::ParameterStore& s
 
 void RunEchoChecks()
 {
-  galah::EchoProcessor echo(1000);
+  galah::EchoProcessor echo(2000);
   const std::vector<galah::ParameterDesc> descs = echo.GetParameterDescs();
-  CHECK_EQ(descs.size(), std::size_t{3});
+  CHECK_EQ(descs.size(), std::size_t{4});
   CHECK_EQ(descs[0].id, std::string("time"));
   CHECK_EQ(descs[0].unit, std::string("ms"));
-  CHECK_EQ(echo.LatencySamples(), 0);
+  CHECK_EQ(descs[0].maxValue, 2000.0);
+  CHECK_EQ(descs[1].id, std::string("feedback"));
+  CHECK_EQ(descs[2].id, std::string("mix"));
+  CHECK_EQ(descs[3].id, std::string("damping"));
+  CHECK_EQ(descs[3].minValue, 0.0);
+  CHECK_EQ(descs[3].maxValue, 100.0);
+  CHECK_EQ(descs[3].defaultValue, 0.0);
+  CHECK_EQ(descs[3].unit, std::string("%"));
+  CHECK(echo.LatencySamples() == 0);
 
   // A wet-only echo repeats an impulse at the time and its multiples, scaled
   // by the feedback.
   {
     galah::ParameterStore store;
-    store.Resize(3);
+    store.Resize(4);
     store.Set(0, 10.0); // 10 ms = 480 samples at 48 kHz
     store.Set(1, 0.5);
     store.Set(2, 1.0);
+    store.Set(3, 0.0);
     echo.SetParameterValues(store.Data(0));
     echo.Prepare({48000.0, 2048});
 
@@ -59,10 +68,11 @@ void RunEchoChecks()
   // transition instead of clicking or shifting.
   {
     galah::ParameterStore store;
-    store.Resize(3);
+    store.Resize(4);
     store.Set(0, 10.0);
     store.Set(1, 0.0);
     store.Set(2, 1.0);
+    store.Set(3, 0.0);
     echo.SetParameterValues(store.Data(0));
     echo.Prepare({48000.0, 2048});
 
@@ -82,5 +92,57 @@ void RunEchoChecks()
 
     CHECK(minValue > 0.99);
     CHECK(maxValue < 1.01);
+  }
+
+  // Repeat damping leaves the first echo unchanged but low-passes each
+  // subsequent repeat: a damped second echo is lower and spreads out.
+  {
+    galah::EchoProcessor clean(2000);
+    galah::EchoProcessor damped(2000);
+    galah::ParameterStore cleanStore;
+    galah::ParameterStore dampedStore;
+    cleanStore.Resize(4);
+    dampedStore.Resize(4);
+
+    for (int index = 0; index < 4; ++index)
+    {
+      cleanStore.Set(index, 0.0);
+      dampedStore.Set(index, 0.0);
+    }
+
+    cleanStore.Set(0, 10.0);
+    cleanStore.Set(1, 0.5);
+    cleanStore.Set(2, 1.0);
+    dampedStore.Set(0, 10.0);
+    dampedStore.Set(1, 0.5);
+    dampedStore.Set(2, 1.0);
+    dampedStore.Set(3, 100.0);
+    clean.SetParameterValues(cleanStore.Data(0));
+    clean.Prepare({48000.0, 2048});
+    damped.SetParameterValues(dampedStore.Data(0));
+    damped.Prepare({48000.0, 2048});
+
+    std::vector<double> impulse(2000, 0.0);
+    impulse[0] = 1.0;
+    const std::vector<double> cleanOut = Process(clean, cleanStore, impulse);
+    const std::vector<double> dampedOut = Process(damped, dampedStore, impulse);
+
+    CHECK_NEAR(cleanOut[480], 1.0, 1e-12);
+    CHECK_NEAR(dampedOut[480], 1.0, 1e-12);
+    CHECK_NEAR(cleanOut[960], 0.5, 1e-12);
+    CHECK(dampedOut[960] > 0.0);
+    CHECK(dampedOut[960] < 0.1);
+    CHECK(dampedOut[961] > 0.01);
+
+    double dampedTailEnergy = 0.0;
+    double cleanTailEnergy = 0.0;
+
+    for (int frame = 960; frame < 1500; ++frame)
+    {
+      dampedTailEnergy += std::abs(dampedOut[static_cast<std::size_t>(frame)]);
+      cleanTailEnergy += std::abs(cleanOut[static_cast<std::size_t>(frame)]);
+    }
+
+    CHECK(dampedTailEnergy < cleanTailEnergy);
   }
 }

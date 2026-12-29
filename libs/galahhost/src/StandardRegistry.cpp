@@ -54,7 +54,7 @@ ProcessorRegistry MakeStandardRegistry()
   registry.Register("delay_ms", [](const NodeDesc&)
                     { return std::make_unique<MillisecondDelayProcessor>(4000); });
   registry.Register("echo", [](const NodeDesc&)
-                    { return std::make_unique<EchoProcessor>(1000); });
+                    { return std::make_unique<EchoProcessor>(2000); });
   registry.Register("mixer2", [](const NodeDesc&)
                     { return std::make_unique<MixerProcessor>(2); });
   registry.Register("mixer3", [](const NodeDesc&)

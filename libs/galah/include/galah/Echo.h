@@ -52,6 +52,7 @@ private:
   int mCapacity = 0;
   int mWrite = 0;
   std::vector<Sample> mRings[kMaxChannels];
+  double mDampingState[kMaxChannels] = {};
   // No default: Prepare() takes it from the project's ProcessSetup.
   double mSampleRate = 0.0;
   double mCurrentDelay = 0.0;

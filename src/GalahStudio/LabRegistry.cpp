@@ -45,7 +45,7 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<SampleDelayProcessor>(192000); });
   registry.Register("delay_ms", [](const NodeDesc&)
                     { return std::make_unique<MillisecondDelayProcessor>(4000); });
-  registry.Register("echo", [](const NodeDesc&) { return std::make_unique<EchoProcessor>(1000); });
+  registry.Register("echo", [](const NodeDesc&) { return std::make_unique<EchoProcessor>(2000); });
   registry.Register("mixer2", [](const NodeDesc&)
                     { return std::make_unique<MixerProcessor>(2); });
   registry.Register("mixer3", [](const NodeDesc&)
@@ -192,8 +192,8 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"delay_ms", "", "", "Utility",
      "Delays the signal by milliseconds at the project sample rate."},
     {"echo", "", "", "Utility",
-     "A short repeating delay. Its time can follow the tempo; a change crossfades instead "
-     "of clicking."},
+     "A repeating delay up to 2 seconds with feedback, mix and repeat damping; its time can "
+     "follow the tempo and changes crossfade instead of clicking."},
     {"bias", "", "", "Utility",
      "Pushes the signal off-center before a distortion, changing where it clips."},
     {"dc_block", "", "", "Utility",
