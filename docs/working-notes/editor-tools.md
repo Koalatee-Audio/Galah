@@ -19,7 +19,13 @@ GalahStudio is one unified designer view:
   LIVE toggles the interactive preview.
 - Add/edit open a modal built on `ModalPopupControl`, with a `ListControl` of
   element types on the left and the selected element's properties on the
-  right, using CREATE/CANCEL or UPDATE/CANCEL actions.
+  right, using CREATE/CANCEL or UPDATE/CANCEL actions. Element types include
+  `selector` (rotary selector) and `tuner` (pitch display); style menus list
+  the per-type styles (knob ticks/stepped/bipolar, slider vertical/bipolar,
+  label alignment/readout, meter mono/horizontal/compact, footswitch action).
+  An Action footswitch hides the parameter field and takes an action name;
+  the preview's `tap-tempo` action updates the stand-in preview tempo and
+  status.
 - Delete uses the confirmation modal. Clicking a modal backdrop dismisses the
   modal.
 - Undo/redo uses 100-entry snapshot histories (`Ctrl+Z` / `Ctrl+Shift+Z` and

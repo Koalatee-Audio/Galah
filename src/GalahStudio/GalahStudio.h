@@ -15,8 +15,10 @@
 #include "galah/RuntimeGraph.h"
 #include "galah/Subgraph.h"
 
+#include "galahhost/TapTempo.h"
 #include "galahiplug/StudioProject.h"
 #include "galahiplug/Modal.h"
+#include "galahiplug/TunerControl.h"
 #include "galahiplug/UiElementFactory.h"
 
 namespace galah::iplug
@@ -190,6 +192,7 @@ private:
   std::string mSelectedUiElement;
   // Stand-in host tempo for the lab's logic-node preview.
   std::atomic<double> mPreviewTempo{120.0};
+  galah::host::TapTempo mPreviewTapTempo;
   // Preview input layout test mode. The host (or a product's standalone
   // setting) drives real input layouts; the graph document stores none.
   std::atomic<bool> mInputStereo{false};
@@ -233,6 +236,15 @@ private:
     double lastRight = -1.0;
   };
   std::vector<PreviewMeter> mPreviewMeters;
+  struct PreviewTuner
+  {
+    galah::iplug::TunerControl* control = nullptr;
+    int frequency = -1;
+    int level = -1;
+    double lastFrequency = -1.0;
+    double lastLevel = -1.0;
+  };
+  std::vector<PreviewTuner> mPreviewTuners;
   // Every control the preview attached, so inactive-parameter states can be
   // applied after a structural rebuild without rebuilding the layout.
   std::vector<galah::iplug::AttachedUiElement> mPreviewAttached;

@@ -40,11 +40,11 @@ Follow the existing design rules:
 
 ## Handoff - how to pick this up
 
-**Current state (2026-12-29):** Phases 0, 1, 2 and the headless Phase 5
-recipe fixtures/docs are complete; Phases 3-4 (UI/Gallery/Studio and host
-UI/action checks) remain open. Phase 5 was completed ahead of Phase 3 at the
-user's request while waiting for interactive UI verification. Phase 2 added
-`is_mono`/`is_stereo` layout queries,
+**Current state (2026-12-29):** Phases 0-5 are complete. Phases 0-2 added the
+processor/logic/pitch vocabulary; Phase 3 added the UI kit/Gallery/Studio
+elements and schema v4; Phase 4 added tap tempo, action footswitches and tuner
+wiring; Phase 5 added the pedal-family recipe fixtures and conventions. Phase
+2 added `is_mono`/`is_stereo` layout queries,
 `oscillator`/`bitcrusher`/`pitch_detector`/`pitch_shift`, the
 waveshaper/echo/reverb extensions, and the control/analysis additions
 (`compare`, `threshold`, `logic`, `lookup`, `remap`, `slew`, `latch`, `edge`,
@@ -56,13 +56,16 @@ release`, ASan build of `galah_tests` and `ctest --preset asan` all passed;
 new coverage is in `tests/test_synthesis.cpp`, `test_pitch.cpp`,
 `test_logic.cpp`, `test_modulation.cpp`, `test_processors.cpp`,
 `test_waveshaper.cpp`, `test_echo.cpp`, `test_recipes.cpp` and
-`test_product_runtime.cpp`. Phase 3 is next and is UI/Gallery/Studio work
-that needs off-screen captures and real interaction checks, so pick it up in
-an interactive mode; Phase 4's UI action/footswitch/tuner checks follow it.
-The Phase 4 tap-tempo helper/action wiring and effective-tempo fallback are
-implemented and unit-tested, but its UI-trigger interaction remains for an
-interactive pass; the validator/state-check pass also still needs to be run
-after the Phase 3 schema/UI changes.
+`test_product_runtime.cpp`. Phase 3-4 verification (2026-12-29): Control
+Gallery dark/light off-screen captures of the new rows and the opened preset
+browser showed no clipping; GalahStudio preview showed the new tuner/action
+footswitch UI, the action click updated the status to `tap tempo: 120.0 BPM`,
+and a scratch archive with `oscillator -> pitch_detector -> exposed_output ->
+TunerControl` showed `A3 +0 cents IN TUNE` in both GalahStudio LIVE and the
+standalone host (`BinChicken` app scratch build). `tests/test_ui_spec.cpp`,
+`test_studio_project.cpp` and `test_tap_tempo.cpp` pass; CLAP state check
+reported `state round-trip ok`; the VST3 validator passed 47 tests. The
+checked-in BinChicken archive was updated to project v4 (v1-v3 rejected).
 Runtime NAM/IR file selection
 (`nam_loader`/
 `ir_loader`, `exposed_file`, `file_selector`), host-driven input layout and
@@ -87,11 +90,10 @@ type IDs (Phase 2 added `is_mono`, `is_stereo`, `oscillator`, `bitcrusher`,
 `ctest --preset release`; ASan build of `galah_tests` and `ctest --preset
 asan` also passed. See `tests/test_nam.cpp`, `test_band_path.cpp`,
 `test_routing.cpp`, `test_modulation.cpp`, `test_svf.cpp` and
-`test_product_runtime.cpp`. GalahStudio project JSON is still v3 until Phase
-3; BinChicken is the only checked-in `.galahstudio.zip` archive (project v3)
-and uses none of the NAM/IR nodes; the v4 bump updates it rather than adding a
-v3 migration. The buffer/specialty phase was moved to
-`docs/plans/backlog.md` (2026-12-29).
+`test_product_runtime.cpp`. GalahStudio project JSON is v4; BinChicken is the
+only checked-in `.galahstudio.zip` archive (updated to v4) and uses none of
+the NAM/IR nodes; older v1/v2/v3 projects are rejected without migration. The
+buffer/specialty phase was moved to `docs/plans/backlog.md` (2026-12-29).
 
 1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md` (if present),
    `docs/design/processor-contract.md`, `docs/design/state-versions.md` and
@@ -114,8 +116,8 @@ v3 migration. The buffer/specialty phase was moved to
    unknown types/ports with clear errors), while anything that changes
    persisted schema or otherwise breaks an existing format contract must be
    versioned and listed in `docs/design/state-versions.md`. New product UI
-   element types/styles bump `StudioProject::kProjectVersion` (currently 3;
-   future element-type phases bump it, e.g. 3 -> 4 in this plan).
+   element types/styles bump `StudioProject::kProjectVersion` (currently 4;
+   future element-type phases bump it again).
 
 Where the code lives:
 
@@ -799,44 +801,83 @@ one is unchecked unless its open item is explicitly deferred.
 
 ### Phase 3 - UI kit, Gallery and Studio
 
-- [ ] Add Control Gallery rows for `PresetDropdownControl`/`PresetMenuModal`
+- [x] Add Control Gallery rows for `PresetDropdownControl`/`PresetMenuModal`
   and `ProductChromePlaceholderControl`; verify layout/text clipping with an
   off-screen capture.
-- [ ] Add knob tick/centre-zero/stepped label styles, `RotarySelectorControl`,
+  - Implemented (2026-12-29): both rows added with descriptions; the preset
+    dropdown opens the searchable preset modal from a real click, and
+    `ProductChromePlaceholderControl` shows the header/footer/preset/status
+    geometry. Dark/light captures showed no clipping.
+- [x] Add knob tick/centre-zero/stepped label styles, `RotarySelectorControl`,
   slider vertical/bipolar styles, `Label` alignment/readout styles, meter
   styles and the tuner control; keep all colors from `Theme`.
-- [ ] Extend `FootswitchControl` with action-bound behavior (`Action` style)
+  - Implemented (2026-12-29): `DialKnobControl` styles Default/Ticks/Stepped/
+    Bipolar in `DialKnobControl.h`; new `RotarySelectorControl.h`;
+    `SliderControl` Default/Vertical/Bipolar/Bipolar Vertical;
+    `ReadoutLabelControl.h` plus Label alignment styles in `UiElementFactory`;
+    `GainMeterControl` Default/Mono/Horizontal/Compact; new `TunerControl.h`.
+    Every color comes from `Theme`; dark/light gallery captures verified
+    labels, ticks, needles and meters fit.
+- [x] Extend `FootswitchControl` with action-bound behavior (`Action` style)
   and add `TunerControl`; add gallery rows and live simulated examples for each.
-- [ ] Update `UiSpec`/`UiElementFactory`/GalahStudio element editor and icons
+  - Implemented (2026-12-29): action-bound `FootswitchControl` overload takes
+    a callback and calls it on click without a parameter; gallery row shows
+    latching switch, action switch with click-count caption and LED, and a
+    live simulated tuner whose frequency sweeps around A4 from OnIdle.
+- [x] Update `UiSpec`/`UiElementFactory`/GalahStudio element editor and icons
   for new element types/styles/bindings; bump project version to v4, update
   `docs/design/state-versions.md`, update the BinChicken archive to v4 (the
   only checked-in studio archive; it uses no NAM/IR nodes and v3 is rejected
   without migration) and update round-trip/rejection tests.
-- [ ] Update the gallery row list and descriptions for every added component;
+  - Implemented (2026-12-29): `UiElementType::Selector`/`Tuner`, all style
+    names/counts, default sizes and validation (`selector`/`tuner` require a
+    parameter; Action footswitch requires an action instead of a parameter);
+    `UiElementFactory` maps them; GalahStudio element list/icons/fields handle
+    them and the embedded editor hides Parameter for Action footswitches;
+    `StudioProject::kProjectVersion` is 4, v1-v3 rejected, BinChicken archive
+    updated to v4, and `tests/test_ui_spec.cpp`/`test_studio_project.cpp`
+    cover round-trip, style names, validation and version rejection.
+- [x] Update the gallery row list and descriptions for every added component;
   build `ControlGallery-app` and capture the new rows in dark and light modes.
+  - Implemented (2026-12-29): built `ControlGallery-app` and captured top,
+    preset modal, label/knob/selector/slider/footswitch/meter/tuner rows in
+    both themes off-screen; no text or control clipping observed.
 
 ### Phase 4 - Host product behavior (tap tempo, actions, tuner wiring)
 
-- [ ] Add built-in `tap-tempo` action and standalone tempo fallback in
+- [x] Add built-in `tap-tempo` action and standalone tempo fallback in
   `ProductPlugin`; pass the effective tempo through `ProcessContext`; test
   tap averaging/clamping and host-tempo precedence.
-  - Implemented (2026-12-29, headless part done): `TapTempo` averages the last
-    4 tap intervals inside a 2 s timeout, clamps to 30..300 BPM and defaults
-    to 120; `ProductPlugin` consumes the built-in `tap-tempo` action before
-    product `OnUiAction` overrides, passes the effective tempo (host tempo in
-    plugin formats, tapped tempo in standalone) through `ProcessContext`.
+  - Implemented (2026-12-29): `TapTempo` averages the last 4 tap intervals
+    inside a 2 s timeout, clamps to 30..300 BPM and defaults to 120;
+    `ProductPlugin` consumes the built-in `tap-tempo` action before product
+    `OnUiAction` overrides and passes the effective tempo (host tempo in plugin
+    formats, tapped tempo in standalone) through `ProcessContext`.
     `tests/test_tap_tempo.cpp` covers averaging, timeout reset, clamping,
-    reset and host-tempo precedence; release build of `BinChicken-app`
-    compiles the integration. Still open for UI interaction: invoke the action
-    from a bound footswitch/button once Phase 3 adds action-bound footswitches
-    and verify with a real click/capture.
-- [ ] Support action-bound footswitch elements through the existing
+    reset and host-tempo precedence; clicking the bound action footswitch in
+    GalahStudio preview updated the status to `tap tempo: 120.0 BPM`, and
+    `BinChicken-app` standalone/clap/vst3 built with the integration.
+- [x] Support action-bound footswitch elements through the existing
   `UiBinding::action` and GalahHost/GalahStudio previews; test parameter/action
   validation and UI captures.
-- [ ] Verify tuner wiring end-to-end: `pitch_detector` output parameters ->
+  - Implemented (2026-12-29): `UiElementFactory` attaches an Action-style
+    footswitch with `UiBinding::action`; validation tests require an action
+    when no parameter is bound; GalahStudio preview shows the action result and
+    a real click was captured; the standalone host rendered the action
+    footswitch from the scratch archive while compiling the same binding.
+- [x] Verify tuner wiring end-to-end: `pitch_detector` output parameters ->
   `exposed_output` nodes -> `TunerControl` in GalahStudio preview and host.
-- [ ] Verify plugin state/parameter behavior remains valid after new UI/schema
+  - Verified (2026-12-29): a scratch archive with `oscillator(220 Hz) ->
+    pitch_detector -> exposed_output frequency/level -> TunerControl` showed
+    `A3 +0 cents IN TUNE` live in both GalahStudio LIVE preview and the
+    standalone host app built from that archive; `tests/test_recipes.cpp`
+    also covers the graph-level tuner wiring headlessly.
+- [x] Verify plugin state/parameter behavior remains valid after new UI/schema
   changes with `ctest`, VST3 validator and CLAP state check where applicable.
+  - Verified (2026-12-29): `ctest --preset release`, `clap_state_check
+    build/out/BinChicken.clap` (`state round-trip ok`) and
+    `scripts/vst3-validator.ps1 -Plugin build/out/BinChicken.vst3` (47 tests
+    passed, 0 failed) all succeeded; ASan tests pass for the shared core.
 
 ### Phase 5 - Composite recipes and acceptance matrix
 

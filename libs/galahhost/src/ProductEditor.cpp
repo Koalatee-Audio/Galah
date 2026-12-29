@@ -77,19 +77,33 @@ ProductUi AttachProductUi(::iplug::igraphics::IGraphics& graphics,
 
   for (const iplug::AttachedUiElement& entry : attached)
   {
-    if (entry.element->type != iplug::UiElementType::Meter)
-      continue;
+    if (entry.element->type == iplug::UiElementType::Meter)
+    {
+      ProductMeter meter;
+      meter.control = static_cast<galah::iplug::GainMeterControl*>(entry.control);
+      meter.left = binding.storeIndex ? binding.storeIndex(entry.element->parameter) : -1;
+      meter.right = entry.element->parameterRight.empty()
+                      ? meter.left
+                      : (binding.storeIndex ? binding.storeIndex(entry.element->parameterRight)
+                                            : -1);
 
-    ProductMeter meter;
-    meter.control = static_cast<galah::iplug::GainMeterControl*>(entry.control);
-    meter.left = binding.storeIndex ? binding.storeIndex(entry.element->parameter) : -1;
-    meter.right = entry.element->parameterRight.empty()
-                    ? meter.left
-                    : (binding.storeIndex ? binding.storeIndex(entry.element->parameterRight)
-                                          : -1);
+      if (meter.control != nullptr && meter.left >= 0)
+        ui.meters.push_back(meter);
+    }
+    else if (entry.element->type == iplug::UiElementType::Tuner)
+    {
+      ProductTuner tuner;
+      tuner.control = static_cast<galah::iplug::TunerControl*>(entry.control);
+      tuner.frequency =
+        binding.storeIndex ? binding.storeIndex(entry.element->parameter) : -1;
+      tuner.level = entry.element->parameterRight.empty()
+                      ? -1
+                      : (binding.storeIndex ? binding.storeIndex(entry.element->parameterRight)
+                                            : -1);
 
-    if (meter.control != nullptr && meter.left >= 0)
-      ui.meters.push_back(meter);
+      if (tuner.control != nullptr && tuner.frequency >= 0)
+        ui.tuners.push_back(tuner);
+    }
   }
 
   ui.elements = std::move(attached);

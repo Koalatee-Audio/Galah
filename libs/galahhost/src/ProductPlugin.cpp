@@ -281,6 +281,7 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
   ProductUi ui = AttachProductUi(graphics, mRuntime.Project(), mScaledTheme, binding,
                                  mProductFrame, mProductScale);
   mMeters = std::move(ui.meters);
+  mTuners = std::move(ui.tuners);
   mAttachedUi = std::move(ui.elements);
   mRefreshUiActive = true;
   RefreshFileSelectors();
@@ -430,7 +431,7 @@ void ProductPlugin::UpdateMeters()
 {
   galah::RuntimeGraph* graph = mRuntime.Graph();
 
-  if (graph == nullptr || mMeters.empty())
+  if (graph == nullptr || (mMeters.empty() && mTuners.empty()))
     return;
 
   for (ProductMeter& meter : mMeters)
@@ -449,6 +450,24 @@ void ProductPlugin::UpdateMeters()
     meter.control->SetValue(left, 0);
     meter.control->SetValue(right, 1);
     meter.control->SetDirty(false);
+  }
+
+  for (ProductTuner& tuner : mTuners)
+  {
+    if (tuner.control == nullptr)
+      continue;
+
+    const double frequency =
+      tuner.frequency >= 0 ? graph->GetParameter(tuner.frequency) : 0.0;
+    const double level = tuner.level >= 0 ? graph->GetParameter(tuner.level) : 1.0;
+
+    if (std::abs(frequency - tuner.lastFrequency) < 1e-3 &&
+        std::abs(level - tuner.lastLevel) < 1e-4)
+      continue;
+
+    tuner.lastFrequency = frequency;
+    tuner.lastLevel = level;
+    tuner.control->SetPitch(frequency, level);
   }
 }
 #endif // IPLUG_EDITOR

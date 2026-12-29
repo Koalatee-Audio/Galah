@@ -21,11 +21,13 @@ public:
                   const ::iplug::igraphics::IVStyle& style = ::iplug::igraphics::DEFAULT_STYLE,
                   bool valueIsEditable = false, bool valueInWidget = false,
                   ::iplug::igraphics::EDirection direction =
-                    ::iplug::igraphics::EDirection::Vertical)
+                    ::iplug::igraphics::EDirection::Vertical,
+                  int knobStyle = 0)
   : ::iplug::igraphics::IVKnobControl(bounds, paramIdx, label, ThemedStyle(theme, style),
-                                     valueIsEditable, valueInWidget, -135.f, 135.f, -135.f,
-                                     direction)
+                                     valueIsEditable, valueInWidget, -135.f, 135.f,
+                                     AnchorAngle(knobStyle), direction)
   , mTheme(theme)
+  , mKnobStyle(knobStyle)
   {
   }
 
@@ -35,12 +37,25 @@ public:
                   const ::iplug::igraphics::IVStyle& style = ::iplug::igraphics::DEFAULT_STYLE,
                   bool valueIsEditable = false, bool valueInWidget = false,
                   ::iplug::igraphics::EDirection direction =
-                    ::iplug::igraphics::EDirection::Vertical)
+                    ::iplug::igraphics::EDirection::Vertical,
+                  int knobStyle = 0)
   : ::iplug::igraphics::IVKnobControl(bounds, std::move(action), label,
                                      ThemedStyle(theme, style), valueIsEditable, valueInWidget,
-                                     -135.f, 135.f, -135.f, direction)
+                                     -135.f, 135.f, AnchorAngle(knobStyle), direction)
   , mTheme(theme)
+  , mKnobStyle(knobStyle)
   {
+  }
+
+  void DrawWidget(::iplug::igraphics::IGraphics& g) override
+  {
+    if (mKnobStyle == 1 || mKnobStyle == 2)
+      DrawMarks(g);
+
+    ::iplug::igraphics::IVKnobControl::DrawWidget(g);
+
+    if (mKnobStyle == 3)
+      DrawZeroMark(g, mTheme.text);
   }
 
   // PromptUserInput() would use IControl::mText, which is not the styled value
@@ -100,6 +115,76 @@ public:
   }
 
 private:
+  static float AnchorAngle(int knobStyle)
+  {
+    return knobStyle == 3 ? 0.f : -135.f;
+  }
+
+  void DrawMarks(::iplug::igraphics::IGraphics& g)
+  {
+    using namespace ::iplug::igraphics;
+    const float radius = GetRadius();
+    const float cx = mWidgetBounds.MW();
+    const float cy = mWidgetBounds.MH();
+    const ::iplug::IParam* pParam = GetParam(0);
+    const int displayCount = pParam != nullptr ? pParam->NDisplayTexts() : 0;
+    const bool labelled = mKnobStyle == 2 && displayCount > 1;
+    const int count = labelled ? displayCount : 11;
+    const float inner = radius * (labelled ? 1.03f : 0.9f);
+    const float outer = radius * (labelled ? 1.12f : 1.03f);
+
+    for (int index = 0; index < count; ++index)
+    {
+      const float fraction = count > 1 ? static_cast<float>(index) /
+                                           static_cast<float>(count - 1)
+                                       : 0.5f;
+      const float angle = -135.f + 270.f * fraction;
+      float points[2][2];
+      RadialPoints(angle, cx, cy, inner, outer, 2, points);
+      g.DrawLine(mTheme.dimText, points[0][0], points[0][1], points[1][0], points[1][1],
+                 &mBlend, index == 0 || index == count - 1 ? 2.f : 1.25f);
+
+      if (!labelled)
+        continue;
+
+      double value = pParam->GetMin();
+      const char* text = pParam->GetDisplayTextAtIdx(index, &value);
+
+      if (text == nullptr || *text == '\0')
+        continue;
+
+      const double range = pParam->GetMax() - pParam->GetMin();
+      const double normalized =
+        range > 0.0 ? std::clamp((value - pParam->GetMin()) / range, 0.0, 1.0) : fraction;
+      const float labelAngle = -135.f + 270.f * static_cast<float>(normalized);
+      const float radians = (labelAngle - 90.f) * 3.14159265358979323846f / 180.f;
+      const float labelRadius = radius * 1.22f;
+      const int fontSize = std::max(7, static_cast<int>(std::lround(mTheme.textSmall * 0.7f)));
+      const IText labelStyle = IText(static_cast<float>(fontSize), EAlign::Center, mTheme.dimText)
+                                 .WithFont(mTheme.fontBody);
+      const float boxWidth = std::max(mTheme.textSmall * 2.5f, mWidgetBounds.W() * 0.24f);
+      const float boxHeight = static_cast<float>(fontSize) + 2.f;
+      const float lx = std::clamp(cx + std::cos(radians) * labelRadius - boxWidth * 0.5f,
+                                  mRECT.L, mRECT.R - boxWidth);
+      const float ly = std::clamp(cy + std::sin(radians) * labelRadius - boxHeight * 0.5f,
+                                  mRECT.T, mRECT.B - boxHeight);
+      g.DrawText(labelStyle, FitText(g, text, labelStyle, boxWidth).Get(),
+                 IRECT(lx, ly, lx + boxWidth, ly + boxHeight), &mBlend);
+    }
+  }
+
+  void DrawZeroMark(::iplug::igraphics::IGraphics& g,
+                    const ::iplug::igraphics::IColor& color)
+  {
+    using namespace ::iplug::igraphics;
+    const float radius = GetRadius();
+    const float cx = mWidgetBounds.MW();
+    const float cy = mWidgetBounds.MH();
+    float points[2][2];
+    RadialPoints(0.f, cx, cy, radius * 0.88f, radius * 1.12f, 2, points);
+    g.DrawLine(color, points[0][0], points[0][1], points[1][0], points[1][1], &mBlend, 2.f);
+  }
+
   // iPlug's IVStyle defaults label/value text and the kX1 track-arc color to
   // black; the knob draws them from the Theme instead so they stay legible in
   // both modes.
@@ -120,5 +205,6 @@ private:
   }
 
   const Theme& mTheme;
+  int mKnobStyle = 0;
 };
 } // namespace galah::iplug

@@ -256,6 +256,19 @@ decisions describe Phases 2-5 until those phases land.
   gain_reduction, `noise_gate` gain, `meter` levels) for meters, tuner displays
   and control wires; these are read on the next control pass after the audio
   block that wrote them.
+- **Pedal UI element mapping (Phase 3, 2026-12-29).** `UiElementType` adds
+  `selector` (discrete rotary selector on a stepped parameter) and `tuner`
+  (pitch display fed by `pitch_detector` output parameters), while existing
+  element types gain styles through `UiStyleName`/`UiStyleCount`: knob
+  Default/Ticks/Stepped/Bipolar, slider Default/Vertical/Bipolar/Bipolar
+  Vertical, label Body/Display/Caption/Body Left/Body Right/Caption Left/
+  Caption Right/Readout, footswitch Default/Action (an Action footswitch binds
+  `action` and calls `UiBinding::action`, so host built-ins such as
+  `tap-tempo` run without a parameter), and meter Default/Mono/Horizontal/
+  Compact. `UiElementFactory` remains the single mapping for host and Studio
+  preview; hosts feed `TunerControl` from graph store output values on idle.
+  The element JSON uses type names and style indices, so project JSON bumped
+  to v4 with v1-v3 rejected; the BinChicken archive was updated to v4.
 - **Pedal recipe conventions (fixtures implemented 2026-12-29).** Every pedal
   family in the vocabulary plan is a graph of core nodes, with headless
   compile/prepare/render fixtures in `tests/test_recipes.cpp` and worked

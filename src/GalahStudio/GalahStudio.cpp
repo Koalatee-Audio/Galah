@@ -449,7 +449,8 @@ std::vector<UiElementType> AllUiElementTypes()
   return {UiElementType::Knob,   UiElementType::Slider, UiElementType::Button,
           UiElementType::Toggle, UiElementType::Meter,  UiElementType::Label,
           UiElementType::Panel,  UiElementType::Tab,    UiElementType::Footswitch,
-          UiElementType::Led,    UiElementType::Image,  UiElementType::FileSelector};
+          UiElementType::Led,    UiElementType::Image,  UiElementType::FileSelector,
+          UiElementType::Selector, UiElementType::Tuner};
 }
 
 const char* EditorTypeIcon(UiElementType type)
@@ -468,6 +469,8 @@ const char* EditorTypeIcon(UiElementType type)
     case UiElementType::Led: return galah::iplug::kIconRiLightbulbLine;
     case UiElementType::Image: return galah::iplug::kIconRiImageLine;
     case UiElementType::FileSelector: return galah::iplug::kIconRiFolderOpenLine;
+    case UiElementType::Selector: return galah::iplug::kIconRiRotateLockLine;
+    case UiElementType::Tuner: return galah::iplug::kIconRiMusicLine;
   }
 
   return galah::iplug::kIconRiListSettingsLine;
@@ -573,6 +576,9 @@ public:
             break;
           }
         }
+
+        LayoutControls();
+        SetDirty(false);
       };
       AddChildControl(mStyleMenu);
 
@@ -813,13 +819,16 @@ private:
     IRECT row = right;
     place(mIdEntry, "Id", row);
 
+    const bool actionFootswitch =
+      type == UiElementType::Footswitch && mContent.element.style == 1;
+
     if (type != UiElementType::Label && type != UiElementType::Panel &&
-        type != UiElementType::Image)
+        type != UiElementType::Image && !actionFootswitch)
       place(mParameterMenu, "Parameter", row);
 
-    if (type == UiElementType::Meter)
+    if (type == UiElementType::Meter || type == UiElementType::Tuner)
       place(mRightMenu, "Right", row);
-    else if (type == UiElementType::Button)
+    else if (type == UiElementType::Button || actionFootswitch)
       place(mActionEntry, "Action", row);
     else if (type == UiElementType::Image)
       place(mAssetMenu, "Asset", row);
@@ -1434,6 +1443,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     mUiElementList = nullptr;
     mInputButton = nullptr;
     mPreviewMeters.clear();
+    mPreviewTuners.clear();
     mPreviewAttached.clear();
 
     const galah::iplug::Theme& theme = mTheme;
@@ -2748,6 +2758,8 @@ const char* UiElementIcon(galah::iplug::UiElementType type)
     case galah::iplug::UiElementType::Led: return galah::iplug::kIconRiLightbulbLine;
     case galah::iplug::UiElementType::Image: return galah::iplug::kIconRiImageLine;
     case galah::iplug::UiElementType::FileSelector: return galah::iplug::kIconRiFolderOpenLine;
+    case galah::iplug::UiElementType::Selector: return galah::iplug::kIconRiRotateLockLine;
+    case galah::iplug::UiElementType::Tuner: return galah::iplug::kIconRiMusicLine;
   }
 
   return galah::iplug::kIconRiListSettingsLine;
@@ -3359,7 +3371,23 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
   { return PreviewParameterActive(id); };
   binding.action = [this](const std::string& action)
   {
-    mStatus = "action: " + action;
+    if (action == "tap-tempo")
+    {
+      const double now = std::chrono::duration<double>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
+      mPreviewTapTempo.Tap(now);
+      mPreviewTempo.store(mPreviewTapTempo.TempoBpm(), std::memory_order_relaxed);
+      ApplyPreviewCalculations();
+      char text[48];
+      std::snprintf(text, sizeof(text), "tap tempo: %.1f BPM", mPreviewTapTempo.TempoBpm());
+      mStatus = text;
+    }
+    else
+    {
+      mStatus = "action: " + action;
+    }
+
     RefreshStatus();
   };
   binding.fileBound = [this](const std::string& id)
@@ -3506,21 +3534,34 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
     galah::iplug::AttachUiElements(*pGraphics, spec, mPreviewTheme, binding, mapBounds, scale);
 
   mPreviewMeters.clear();
+  mPreviewTuners.clear();
 
   for (const galah::iplug::AttachedUiElement& entry : mPreviewAttached)
   {
-    if (entry.element->type != galah::iplug::UiElementType::Meter)
-      continue;
+    if (entry.element->type == galah::iplug::UiElementType::Meter)
+    {
+      PreviewMeter meter;
+      meter.control = static_cast<galah::iplug::GainMeterControl*>(entry.control);
+      meter.left = storeIndex(entry.element->parameter);
+      meter.right = entry.element->parameterRight.empty()
+                      ? meter.left
+                      : storeIndex(entry.element->parameterRight);
 
-    PreviewMeter meter;
-    meter.control = static_cast<galah::iplug::GainMeterControl*>(entry.control);
-    meter.left = storeIndex(entry.element->parameter);
-    meter.right = entry.element->parameterRight.empty()
-                    ? meter.left
-                    : storeIndex(entry.element->parameterRight);
+      if (meter.control != nullptr && meter.left >= 0)
+        mPreviewMeters.push_back(meter);
+    }
+    else if (entry.element->type == galah::iplug::UiElementType::Tuner)
+    {
+      PreviewTuner tuner;
+      tuner.control = static_cast<galah::iplug::TunerControl*>(entry.control);
+      tuner.frequency = storeIndex(entry.element->parameter);
+      tuner.level = entry.element->parameterRight.empty()
+                      ? -1
+                      : storeIndex(entry.element->parameterRight);
 
-    if (meter.control != nullptr && meter.left >= 0)
-      mPreviewMeters.push_back(meter);
+      if (tuner.control != nullptr && tuner.frequency >= 0)
+        mPreviewTuners.push_back(tuner);
+    }
   }
 
   pGraphics->AttachControl(
@@ -3813,7 +3854,7 @@ void GalahStudio::UpdatePreviewUiState()
 
 void GalahStudio::UpdatePreviewMeters()
 {
-  if (mPreviewMeters.empty() || mActiveGraph == nullptr)
+  if (mActiveGraph == nullptr || (mPreviewMeters.empty() && mPreviewTuners.empty()))
     return;
 
   for (PreviewMeter& meter : mPreviewMeters)
@@ -3832,6 +3873,24 @@ void GalahStudio::UpdatePreviewMeters()
     meter.control->SetValue(left, 0);
     meter.control->SetValue(right, 1);
     meter.control->SetDirty(false);
+  }
+
+  for (PreviewTuner& tuner : mPreviewTuners)
+  {
+    if (tuner.control == nullptr)
+      continue;
+
+    const double frequency =
+      tuner.frequency >= 0 ? mActiveGraph->GetParameter(tuner.frequency) : 0.0;
+    const double level = tuner.level >= 0 ? mActiveGraph->GetParameter(tuner.level) : 1.0;
+
+    if (std::abs(frequency - tuner.lastFrequency) < 1e-3 &&
+        std::abs(level - tuner.lastLevel) < 1e-4)
+      continue;
+
+    tuner.lastFrequency = frequency;
+    tuner.lastLevel = level;
+    tuner.control->SetPitch(frequency, level);
   }
 }
 

@@ -11,8 +11,11 @@
 #include "galahiplug/FileSelectorControl.h"
 #include "galahiplug/GainMeterControl.h"
 #include "galahiplug/PedalControls.h"
+#include "galahiplug/ReadoutLabelControl.h"
+#include "galahiplug/RotarySelectorControl.h"
 #include "galahiplug/SliderControl.h"
 #include "galahiplug/TextHelpers.h"
+#include "galahiplug/TunerControl.h"
 
 namespace galah::iplug
 {
@@ -314,7 +317,20 @@ std::vector<AttachedUiElement> AttachUiElements(
 
         if (index >= 0)
           attach(element,
-                 new DialKnobControl(bounds, index, theme, element.text.c_str()));
+                 new DialKnobControl(bounds, index, theme, element.text.c_str(),
+                                     ::iplug::igraphics::DEFAULT_STYLE, false, false,
+                                     ::iplug::igraphics::EDirection::Vertical, element.style));
+        else
+          addPlaceholder(missingParameter(element.parameter));
+        break;
+      }
+      case UiElementType::Selector:
+      {
+        const int index = parameter(element.parameter);
+
+        if (index >= 0)
+          attach(element,
+                 new RotarySelectorControl(bounds, index, theme, labels(element)));
         else
           addPlaceholder(missingParameter(element.parameter));
         break;
@@ -324,7 +340,8 @@ std::vector<AttachedUiElement> AttachUiElements(
         const int index = parameter(element.parameter);
 
         if (index >= 0)
-          attach(element, new SliderControl(bounds, index, element.text.c_str(), theme));
+          attach(element,
+                 new SliderControl(bounds, index, element.text.c_str(), theme, element.style));
         else
           addPlaceholder(missingParameter(element.parameter));
         break;
@@ -366,22 +383,49 @@ std::vector<AttachedUiElement> AttachUiElements(
         const IVStyle style =
           DEFAULT_STYLE.WithShowValue(false).WithLabelText(
             IText(size(theme.textSmall), EAlign::Center, theme.dimText).WithFont(theme.fontBody));
-        attach(element, new GainMeterControl(bounds, element.text.c_str(), style, theme));
+        attach(element, new GainMeterControl(bounds, element.text.c_str(), style, theme,
+                                             MeterScaleSide::Left,
+                                             static_cast<float>(meter::kLowRangeDb),
+                                             static_cast<float>(meter::kHighRangeDb),
+                                             static_cast<float>(meter::kIdealLowDb),
+                                             static_cast<float>(meter::kIdealHighDb),
+                                             element.style));
+        break;
+      }
+      case UiElementType::Tuner:
+      {
+        if (!bound(element.parameter))
+        {
+          addPlaceholder(missingParameter(element.parameter));
+          break;
+        }
+
+        attach(element, new TunerControl(bounds, theme, element.text.c_str()));
         break;
       }
       case UiElementType::Label:
       {
+        if (element.style == 7)
+        {
+          attach(element, new ReadoutLabelControl(bounds, element.text.c_str(), theme));
+          break;
+        }
+
         IText text;
+        EAlign align = EAlign::Center;
+
+        if (element.style == 3 || element.style == 5)
+          align = EAlign::Near;
+        else if (element.style == 4 || element.style == 6)
+          align = EAlign::Far;
 
         if (element.style == 1)
           text = IText(size(theme.textTitle), EAlign::Center, theme.text)
                    .WithFont(theme.fontDisplay);
-        else if (element.style == 2)
-          text = IText(size(theme.textSmall), EAlign::Center, theme.dimText)
-                   .WithFont(theme.fontBody);
+        else if (element.style == 2 || element.style == 5 || element.style == 6)
+          text = IText(size(theme.textSmall), align, theme.dimText).WithFont(theme.fontBody);
         else
-          text = IText(size(theme.textNormal), EAlign::Center, theme.text)
-                   .WithFont(theme.fontBody);
+          text = IText(size(theme.textNormal), align, theme.text).WithFont(theme.fontBody);
 
         attach(element, new ITextControl(bounds, element.text.c_str(), text));
         break;
@@ -423,12 +467,34 @@ std::vector<AttachedUiElement> AttachUiElements(
       }
       case UiElementType::Footswitch:
       {
-        const int index = parameter(element.parameter);
+        if (element.style == 1)
+        {
+          if (element.action.empty())
+          {
+            addPlaceholder("No action");
+            break;
+          }
 
-        if (index >= 0)
-          attach(element, new FootswitchControl(bounds, index, theme));
+          const std::string action = element.action;
+          std::function<void(const std::string&)> callback = binding.action;
+          attach(element, new FootswitchControl(
+                            bounds,
+                            [action, callback]()
+                            {
+                              if (callback)
+                                callback(action);
+                            },
+                            theme));
+        }
         else
-          addPlaceholder(missingParameter(element.parameter));
+        {
+          const int index = parameter(element.parameter);
+
+          if (index >= 0)
+            attach(element, new FootswitchControl(bounds, index, theme));
+          else
+            addPlaceholder(missingParameter(element.parameter));
+        }
         break;
       }
       case UiElementType::Led:

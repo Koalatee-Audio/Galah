@@ -216,6 +216,7 @@ private:
   std::map<std::string, ::iplug::igraphics::IBitmap> mBitmaps;
   ::iplug::igraphics::IGraphics* mAssetsGraphics = nullptr;
   std::vector<ProductMeter> mMeters;
+  std::vector<ProductTuner> mTuners;
   void UpdateMeters();
 #if IPLUG_EDITOR
   // Every control the document UI attached, so bound controls can be

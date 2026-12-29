@@ -199,7 +199,7 @@ void RunStudioProjectChecks()
           error.find("truncated") != std::string::npos);
   }
 
-  // Project JSON writes version 3 and rejects older or newer versions without
+  // Project JSON writes version 4 and rejects older or newer versions without
   // migration.
   {
     galah::iplug::StudioProject project;
@@ -220,14 +220,21 @@ void RunStudioProjectChecks()
       error));
     CHECK(project.Product().name.empty());
 
+    CHECK(!project.LoadProjectJson(
+      "{\"version\": 3, \"product\": {\"name\": \"OldNew\", "
+      "\"manufacturer\": \"Mfr\", \"uniqueId\": \"OldN\", "
+      "\"version\": \"0.9.0\"}}",
+      error));
+    CHECK(project.Product().name.empty());
+
     CHECK(project.LoadProjectJson(
-      "{\"version\": 3, \"product\": {\"name\": \"New\", "
+      "{\"version\": 4, \"product\": {\"name\": \"New\", "
       "\"manufacturer\": \"Mfr\", \"uniqueId\": \"NewP\", "
       "\"version\": \"2.4.6\"}}",
       error));
     CHECK_EQ(project.Product().name, std::string("New"));
     CHECK_EQ(project.Product().version, std::string("2.4.6"));
-    CHECK(project.SaveProjectJson().find("\"version\": 3") != std::string::npos);
+    CHECK(project.SaveProjectJson().find("\"version\": 4") != std::string::npos);
     CHECK(project.SaveProjectJson().find("\"version\": \"2.4.6\"") !=
           std::string::npos);
   }

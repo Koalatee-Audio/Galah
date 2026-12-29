@@ -9,6 +9,7 @@
 #include "galahiplug/StudioProject.h"
 #include "galahiplug/GainMeterControl.h"
 #include "galahiplug/Theme.h"
+#include "galahiplug/TunerControl.h"
 #include "galahiplug/UiElementFactory.h"
 
 namespace galah::host
@@ -24,6 +25,16 @@ struct ProductMeter
   int right = -1;
   double lastLeft = -1.0;
   double lastRight = -1.0;
+};
+
+/** One attached tuner and the store entries it reads. */
+struct ProductTuner
+{
+  galah::iplug::TunerControl* control = nullptr;
+  int frequency = -1;
+  int level = -1;
+  double lastFrequency = -1.0;
+  double lastLevel = -1.0;
 };
 
 /** What the product editor needs from its host. */
@@ -55,6 +66,7 @@ struct ProductUiBinding
 struct ProductUi
 {
   std::vector<ProductMeter> meters;
+  std::vector<ProductTuner> tuners;
   std::vector<galah::iplug::AttachedUiElement> elements;
 };
 

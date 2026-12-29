@@ -6,11 +6,12 @@ Current split formats (the full registry and migration rules live in
 - `.galahlab.json` v11: pure graph, node positions, inline exposed-node/file
   config, `exposed_file` file wires and `subgraph` relative paths; graph
   chunk/JSON v9.
-- `.galahstudio.zip` archive v1, project JSON v3: `project.galahstudio.json`
+- `.galahstudio.zip` archive v1, project JSON v4: `project.galahstudio.json`
   with metadata including `product.version`, UI spec/theme,
   `main.galahlab.json`, `labs/` dependency lab files and `resources/`.
-  Project v3 is the current split-format project (`file_selector` is its last
-  schema addition); older project v1/v2 drafts are rejected without migration.
+  Project v4 is the current split-format project (`selector`/`tuner` elements
+  and added element styles; v3 added `file_selector`); older project
+  v1/v2/v3 drafts are rejected without migration.
 - Product state and `.galahpreset` v2: the outer layout embeds graph chunk/JSON
   v9 and loads v7/v8 through the graph upgrade.
 

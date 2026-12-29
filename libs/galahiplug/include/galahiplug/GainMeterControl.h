@@ -24,20 +24,30 @@ class GainMeterControl final : public ::iplug::igraphics::IVPeakAvgMeterControl<
 public:
   using Base = ::iplug::igraphics::IVPeakAvgMeterControl<2>;
 
+  static constexpr int kDefaultStyle = 0;
+  static constexpr int kMonoStyle = 1;
+  static constexpr int kHorizontalStyle = 2;
+  static constexpr int kCompactStyle = 3;
+
   GainMeterControl(const ::iplug::igraphics::IRECT& bounds, const char* label,
                    const ::iplug::igraphics::IVStyle& style, const Theme& theme,
                    MeterScaleSide scaleSide = MeterScaleSide::Left,
                    float lowRangeDb = static_cast<float>(meter::kLowRangeDb),
                    float highRangeDb = static_cast<float>(meter::kHighRangeDb),
                    float idealLowDb = static_cast<float>(meter::kIdealLowDb),
-                   float idealHighDb = static_cast<float>(meter::kIdealHighDb))
+                   float idealHighDb = static_cast<float>(meter::kIdealHighDb),
+                   int meterStyle = kDefaultStyle)
   : Base(bounds, label, style.WithShowValue(false),
-         ::iplug::igraphics::EDirection::Vertical, {}, 0, lowRangeDb, highRangeDb, {})
+         meterStyle == kHorizontalStyle || meterStyle == kCompactStyle
+           ? ::iplug::igraphics::EDirection::Horizontal
+           : ::iplug::igraphics::EDirection::Vertical,
+         {}, 0, lowRangeDb, highRangeDb, {})
   , mTheme(theme)
   , mIdealLowDb(idealLowDb)
   , mIdealHighDb(idealHighDb)
   , mScaleSide(scaleSide)
   , mLastMessageMs(NowMs())
+  , mMeterStyle(meterStyle)
   {
     mPeakSize = 3.f;
     mPeakValues.fill(0.f);
@@ -45,6 +55,12 @@ public:
 
   void Draw(::iplug::igraphics::IGraphics& g) override
   {
+    if (mMeterStyle != kDefaultStyle)
+    {
+      DrawStyled(g);
+      return;
+    }
+
     ClearStaleMeter();
 
     DrawBackground(g, mRECT);
@@ -67,6 +83,13 @@ public:
   void OnResize() override
   {
     Base::OnResize();
+
+    if (mMeterStyle != kDefaultStyle)
+    {
+      mWidgetBounds = mRECT;
+      mLabelBounds = ::iplug::igraphics::IRECT();
+      return;
+    }
 
     if (mScaleSide == MeterScaleSide::Left)
     {
@@ -140,6 +163,72 @@ private:
     const float bottom = mWidgetBounds.B - mWidgetBounds.H() * PosForDb(lowDb);
     const float top = mWidgetBounds.B - mWidgetBounds.H() * PosForDb(highDb);
     return ::iplug::igraphics::IRECT(mWidgetBounds.L, top, mWidgetBounds.R, bottom);
+  }
+
+  void DrawStyled(::iplug::igraphics::IGraphics& g)
+  {
+    using namespace ::iplug::igraphics;
+    const IBlend* pBlend = IsDisabled() ? &mBlend : nullptr;
+    if (mRECT.W() <= 0.f || mRECT.H() <= 0.f)
+      return;
+
+    const float left = static_cast<float>(std::clamp(GetValue(0), 0.0, 1.0));
+    const float right = static_cast<float>(std::clamp(GetValue(1), 0.0, 1.0));
+
+    if (mMeterStyle == kCompactStyle)
+    {
+      const IRECT track = mRECT.GetPadded(-1.f, -1.f, -1.f, -1.f);
+      g.FillRoundRect(mTheme.panelBorder, track, 2.f, pBlend);
+      const float level = std::max(left, right);
+      const bool clipping = level >= 0.999f;
+
+      if (level > 0.001f)
+      {
+        const IRECT fill(track.L, track.T, track.L + track.W() * level, track.B);
+        g.FillRoundRect(clipping ? mTheme.danger : mTheme.accent, fill, 2.f, pBlend);
+      }
+
+      return;
+    }
+
+    if (mMeterStyle == kHorizontalStyle)
+    {
+      const IRECT inner = mRECT.GetPadded(-2.f, -2.f, -2.f, -2.f);
+      const float gap = std::max(2.f, inner.H() * 0.14f);
+      const float barHeight = std::max(2.f, (inner.H() - gap) * 0.5f);
+      const IRECT topBar(inner.L, inner.T, inner.R, inner.T + barHeight);
+      const IRECT bottomBar(inner.L, topBar.B + gap, inner.R, inner.B);
+
+      for (int channel = 0; channel < 2; ++channel)
+      {
+        const IRECT bar = channel == 0 ? topBar : bottomBar;
+        const float value = channel == 0 ? left : right;
+        g.FillRoundRect(mTheme.panelBorder, bar, 2.f, pBlend);
+
+        if (value > 0.001f)
+          g.FillRoundRect(value >= 0.999f ? mTheme.danger : mTheme.accent,
+                          IRECT(bar.L, bar.T, bar.L + bar.W() * value, bar.B), 2.f, pBlend);
+      }
+
+      return;
+    }
+
+    // Mono: one vertical bar centred in the bounds.
+    const float barWidth = std::clamp(mRECT.W() * 0.45f, 4.f, 24.f);
+    const IRECT track(mRECT.MW() - barWidth * 0.5f, mRECT.T + 2.f,
+                      mRECT.MW() + barWidth * 0.5f, mRECT.B - 2.f);
+    g.FillRoundRect(mTheme.panelBorder, track, 2.f, pBlend);
+    const float height = track.H() * left;
+
+    if (height > 0.5f)
+      g.FillRoundRect(left >= 0.999f ? mTheme.danger : mTheme.accent,
+                      IRECT(track.L, track.B - height, track.R, track.B), 2.f, pBlend);
+
+    if (mPeakValues[0] > 0.0001f)
+    {
+      const float y = track.B - track.H() * std::clamp(mPeakValues[0], 0.f, 1.f);
+      g.DrawLine(mTheme.text, track.L - 3.f, y, track.R + 3.f, y, pBlend, 2.f);
+    }
   }
 
   void ClearStaleMeter()
@@ -272,5 +361,6 @@ private:
   std::array<meter::ClipLatch, 2> mClipLatches;
   double mLastMessageMs;
   bool mStaleCleared = false;
+  int mMeterStyle = kDefaultStyle;
 };
 } // namespace galah::iplug

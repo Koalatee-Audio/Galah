@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include "IPlug_include_in_plug_hdr.h"
 
@@ -13,6 +14,8 @@ const int kNumPresets = 1;
 namespace galah::iplug
 {
 class InfoModal;
+class PresetDropdownControl;
+class PresetMenuModal;
 class ThemeModal;
 }
 
@@ -23,6 +26,8 @@ enum EParams
   kKnobTone,
   kFootswitch,
   kChoice,
+  kKnobStepped,
+  kSelector,
   kNumParams
 };
 
@@ -60,8 +65,11 @@ private:
   galah::iplug::InfoModal* mInfo = nullptr;
   galah::iplug::ThemeModal* mThemeModal = nullptr;
   galah::iplug::UiTheme mThemeTarget;
-  galah::iplug::GainMeterControl* mMeter = nullptr;
-  // Drives the meter demo; there is no audio in the gallery.
+  std::vector<galah::iplug::GainMeterControl*> mMeters;
+  galah::iplug::TunerControl* mTuner = nullptr;
+  galah::iplug::PresetDropdownControl* mPresetDropdown = nullptr;
+  galah::iplug::PresetMenuModal* mPresetModal = nullptr;
+  // Drives the meter and tuner demos; there is no audio in the gallery.
   double mPhase = 0.0;
   // The header toggle rebuilds the layout from OnIdle, not mid-callback.
   bool mThemeDirty = false;

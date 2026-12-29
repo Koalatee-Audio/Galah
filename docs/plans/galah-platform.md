@@ -3,8 +3,10 @@
 **Status:** in progress (G0-G7, G9-G10 and G13's GalahLab/GalahStudio/GalahHost
 split are implemented, with the split formats merged; runtime NAM/IR file
 selection, host-driven input layout and fit/scale resizable product windows
-are implemented and merged; G8 has the pedal-board view deferred to G12; G11
-is the first product - P0-P8 done, final listening acceptance is still a
+are implemented and merged; pedal-vocabulary Phases 0-5 are complete,
+including the project v4 UI element/style set, tap tempo/action footswitches,
+tuner wiring and recipe fixtures; G8 has the pedal-board view deferred to G12;
+G11 is the first product - P0-P8 done, final listening acceptance is still a
 manual check; G12 is not started; G13's only open item is a manual interactive
 canvas-editing check).
 **Created:** 2026-12-16.
@@ -506,8 +508,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
 - [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** Implemented and
   merged (2026-12-27): split product authoring into a reusable pure-graph lab
   (`.galahlab.json`, v11 with graph chunk/JSON v9), a product UI studio
-  (`.galahstudio.zip`, archive v1 / project v3) and a host library that embeds
-  the archive. Exposed parameters are explicit `exposed_value`/`exposed_output`
+  (`.galahstudio.zip`, archive v1 / project v4 after the Phase 3 selector/tuner
+  and style additions) and a host library that embeds the archive. Exposed parameters are explicit `exposed_value`/`exposed_output`
   graph nodes with inline typed configuration on `NodeDesc`; runtime file
   selection adds `exposed_file` nodes wired to loader file slots and
   `file_selector` UI elements. The Parameters tab and separate product
@@ -622,3 +624,4 @@ None right now.
 | 2026-12-28 | Host-driven input layout | Done | External input layouts are no longer persisted; `ProductRuntime::Prepare/Rebuild` take the host layout (DAW channel count or standalone input setting); GalahLab and GalahStudio footers carry status, test-only Mono/Stereo toggle and settings cog, with the resize-corner space reserved; merged into Develop |
 | 2026-12-28 | Product fit/scale windows | Done | Products fit/scale the designed `UiSpec` canvas centered on resize like GalahStudio's preview; `ProductPlugin` rebuilds scaled layout/theme/chrome, examples set `PLUG_HOST_RESIZE 1`, Windows standalone gets a resizable frame; merged into Develop |
 | 2026-12-29 | GalahStudio project v3 | Done | `StudioProject::kProjectVersion` bumped to 3 (adds `file_selector`), v1/v2 project JSON rejected without migration; `BinChicken.galahstudio.zip` updated; docs/tests updated and merged/pushed to Develop |
+| 2026-12-29 | Pedal vocabulary Phase 3-5 | Done | UI kit/Gallery/Studio `selector`/`tuner` elements and styles, project JSON v4 (v1-v3 rejected, BinChicken archive updated), tap-tempo/action footswitch/tuner host wiring verified with captures and validator/CLAP checks, recipe fixtures/tests/docs; see `docs/plans/pedal-vocabulary.md` |

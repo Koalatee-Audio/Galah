@@ -26,6 +26,7 @@ constexpr TypeName kTypeNames[] = {
   {UiElementType::Panel, "panel"},         {UiElementType::Tab, "tab"},
   {UiElementType::Footswitch, "footswitch"}, {UiElementType::Led, "led"},
   {UiElementType::Image, "image"},          {UiElementType::FileSelector, "file_selector"},
+  {UiElementType::Selector, "selector"},    {UiElementType::Tuner, "tuner"},
 };
 
 bool Fail(std::string& error, std::string message)
@@ -271,15 +272,28 @@ bool ReadTheme(const nlohmann::json& theme, UiTheme& loaded, std::string& error)
 const char* const* StyleList(UiElementType type, int& count)
 {
   static const char* const kDefault[] = {"Default"};
-  static const char* const kLabel[] = {"Body", "Display", "Caption"};
+  static const char* const kKnob[] = {"Default", "Ticks", "Stepped", "Bipolar"};
+  static const char* const kSlider[] = {"Default", "Vertical", "Bipolar",
+                                        "Bipolar Vertical"};
+  static const char* const kLabel[] = {"Body",         "Display",     "Caption",
+                                       "Body Left",    "Body Right",  "Caption Left",
+                                       "Caption Right", "Readout"};
   static const char* const kPanel[] = {"Filled", "Recessed"};
   static const char* const kImage[] = {"Fit", "Stretch", "Fill", "Tile"};
+  static const char* const kFootswitch[] = {"Default", "Action"};
+  static const char* const kMeter[] = {"Default", "Mono", "Horizontal", "Compact"};
   static const char* const kLed[] = {"On When High", "On When Low"};
 
   switch (type)
   {
+    case UiElementType::Knob:
+      count = 4;
+      return kKnob;
+    case UiElementType::Slider:
+      count = 4;
+      return kSlider;
     case UiElementType::Label:
-      count = 3;
+      count = 8;
       return kLabel;
     case UiElementType::Panel:
       count = 2;
@@ -287,6 +301,12 @@ const char* const* StyleList(UiElementType type, int& count)
     case UiElementType::Image:
       count = 4;
       return kImage;
+    case UiElementType::Footswitch:
+      count = 2;
+      return kFootswitch;
+    case UiElementType::Meter:
+      count = 4;
+      return kMeter;
     case UiElementType::Led:
       count = 2;
       return kLed;
@@ -341,6 +361,8 @@ UiElementSize DefaultUiElementSize(UiElementType type)
     case UiElementType::Led: return {40.f, 40.f};
     case UiElementType::Image: return {160.f, 100.f};
     case UiElementType::FileSelector: return {300.f, 36.f};
+    case UiElementType::Selector: return {140.f, 140.f};
+    case UiElementType::Tuner: return {280.f, 140.f};
   }
 
   return {};
@@ -531,13 +553,19 @@ bool ValidateUi(const UiSpec& spec,
     else if (!element.parameter.empty() && bindable.find(element.parameter) == bindable.end())
       add(context + ": parameter \"" + element.parameter +
           "\" is not an exposed parameter or macro");
+    else if (element.type == UiElementType::Footswitch && element.style == 1)
+    {
+      if (element.action.empty())
+        add(context + ": action footswitch has no action");
+    }
     else if (element.parameter.empty() && element.type == UiElementType::Button &&
              element.action.empty())
       add(context + ": no parameter or action bound");
     else if (element.parameter.empty() &&
              (element.type == UiElementType::Knob || element.type == UiElementType::Slider ||
               element.type == UiElementType::Toggle || element.type == UiElementType::Meter ||
-              element.type == UiElementType::Footswitch || element.type == UiElementType::Led))
+              element.type == UiElementType::Footswitch || element.type == UiElementType::Led ||
+              element.type == UiElementType::Selector || element.type == UiElementType::Tuner))
       add(context + ": no parameter bound");
 
     if (!element.parameterRight.empty() &&

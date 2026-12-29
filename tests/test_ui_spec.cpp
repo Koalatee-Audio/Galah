@@ -154,8 +154,21 @@ void RunUiSpecChecks()
 
   // Every type has at least one named style and the known ones are stable.
   {
-    CHECK(UiStyleCount(UiElementType::Knob) == 1);
+    CHECK(UiStyleCount(UiElementType::Knob) == 4);
+    CHECK_EQ(UiStyleName(UiElementType::Knob, 1), std::string("Ticks"));
+    CHECK_EQ(UiStyleName(UiElementType::Knob, 2), std::string("Stepped"));
+    CHECK_EQ(UiStyleName(UiElementType::Knob, 3), std::string("Bipolar"));
+    CHECK(UiStyleCount(UiElementType::Slider) == 4);
+    CHECK_EQ(UiStyleName(UiElementType::Slider, 1), std::string("Vertical"));
+    CHECK_EQ(UiStyleName(UiElementType::Slider, 2), std::string("Bipolar"));
+    CHECK_EQ(UiStyleName(UiElementType::Slider, 3), std::string("Bipolar Vertical"));
     CHECK_EQ(UiStyleName(UiElementType::Label, 1), std::string("Display"));
+    CHECK_EQ(UiStyleName(UiElementType::Label, 7), std::string("Readout"));
+    CHECK_EQ(UiStyleName(UiElementType::Footswitch, 1), std::string("Action"));
+    CHECK(UiStyleCount(UiElementType::Meter) == 4);
+    CHECK_EQ(UiStyleName(UiElementType::Meter, 1), std::string("Mono"));
+    CHECK_EQ(UiStyleName(UiElementType::Meter, 2), std::string("Horizontal"));
+    CHECK_EQ(UiStyleName(UiElementType::Meter, 3), std::string("Compact"));
     CHECK_EQ(UiStyleName(UiElementType::Image, 0), std::string("Fit"));
     CHECK(UiStyleName(UiElementType::Image, 9) == nullptr);
   }
@@ -189,7 +202,8 @@ void RunUiSpecChecks()
          {UiElementType::Knob, UiElementType::Slider, UiElementType::Button,
           UiElementType::Toggle, UiElementType::Meter, UiElementType::Label,
           UiElementType::Panel, UiElementType::Tab, UiElementType::Footswitch,
-          UiElementType::Led, UiElementType::Image, UiElementType::FileSelector})
+          UiElementType::Led, UiElementType::Image, UiElementType::FileSelector,
+          UiElementType::Selector, UiElementType::Tuner})
     {
       const auto size = galah::iplug::DefaultUiElementSize(type);
       CHECK(size.width > 0.f);
@@ -294,6 +308,83 @@ void RunUiSpecChecks()
     spec.elements.push_back(bareButton);
     CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
     CHECK(errors.size() >= 2);
+  }
+
+  // Action-bound footswitch, selector and tuner round-trip and validate.
+  {
+    UiSpec spec;
+    spec.width = 400;
+    spec.height = 200;
+
+    UiElement tap;
+    tap.id = "tap";
+    tap.type = UiElementType::Footswitch;
+    tap.width = 80.f;
+    tap.height = 80.f;
+    tap.style = 1;
+    tap.action = "tap-tempo";
+    spec.elements.push_back(tap);
+
+    UiElement selector;
+    selector.id = "mode";
+    selector.type = UiElementType::Selector;
+    selector.width = 120.f;
+    selector.height = 120.f;
+    selector.parameter = "mode";
+    spec.elements.push_back(selector);
+
+    UiElement tuner;
+    tuner.id = "tuner";
+    tuner.type = UiElementType::Tuner;
+    tuner.width = 240.f;
+    tuner.height = 120.f;
+    tuner.parameter = "frequency";
+    tuner.parameterRight = "level";
+    spec.elements.push_back(tuner);
+
+    UiSpec loaded;
+    std::string error;
+    CHECK(LoadUiJson(SaveUiJson(spec), loaded, error));
+    CHECK_EQ(static_cast<int>(loaded.elements.size()), 3);
+
+    if (loaded.elements.size() == 3)
+    {
+      CHECK_EQ(UiElementTypeName(loaded.elements[0].type), std::string("footswitch"));
+      CHECK_EQ(loaded.elements[0].style, 1);
+      CHECK_EQ(loaded.elements[0].action, std::string("tap-tempo"));
+      CHECK_EQ(UiElementTypeName(loaded.elements[1].type), std::string("selector"));
+      CHECK_EQ(UiElementTypeName(loaded.elements[2].type), std::string("tuner"));
+      CHECK_EQ(loaded.elements[2].parameter, std::string("frequency"));
+      CHECK_EQ(loaded.elements[2].parameterRight, std::string("level"));
+    }
+
+    std::vector<galah::ExposedParameter> exposed;
+    for (const char* id : {"mode", "frequency", "level"})
+    {
+      galah::ExposedParameter parameter;
+      parameter.id = id;
+      parameter.path = std::string("n0/") + id;
+      exposed.push_back(parameter);
+    }
+
+    std::vector<std::string> errors;
+    CHECK(galah::iplug::ValidateUi(spec, exposed, {}, errors));
+    CHECK(errors.empty());
+
+    UiElement emptyAction = tap;
+    emptyAction.action.clear();
+    spec.elements[0] = emptyAction;
+    CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
+
+    UiElement unboundSelector = selector;
+    unboundSelector.parameter.clear();
+    UiElement unboundTuner = tuner;
+    unboundTuner.parameter.clear();
+    spec.elements[0] = tap;
+    spec.elements[1] = unboundSelector;
+    spec.elements[2] = unboundTuner;
+    errors.clear();
+    CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
   }
 
   // FileSelector elements round-trip and validate against exposed files, not

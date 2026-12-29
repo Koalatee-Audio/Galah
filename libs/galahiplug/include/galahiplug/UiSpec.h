@@ -27,7 +27,11 @@ enum class UiElementType
   Image,
   /** Current filename label plus a browse button; binds to an exposed file
    *  id's path in `parameter`. */
-  FileSelector
+  FileSelector,
+  /** Discrete rotary selector bound to one stepped parameter. */
+  Selector,
+  /** Tuner display fed by a pitch detector's frequency/level outputs. */
+  Tuner
 };
 
 /** Lowercase name used in the JSON and for diagnostics. */
@@ -99,8 +103,8 @@ struct UiElement
   /** Asset file name for elements that draw one (an image), from the
    *  product's resources folder. Empty when unused. */
   std::string asset;
-  /** Named host action a button triggers (e.g. "normalize-output"); empty
-   *  when the button is parameter-bound instead. */
+  /** Named host action a button or Action footswitch triggers (e.g.
+   *  "normalize-output", "tap-tempo"); empty when parameter-bound instead. */
   std::string action;
   std::string text;
   int style = 0;
