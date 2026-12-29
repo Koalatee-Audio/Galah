@@ -1,16 +1,14 @@
 # Galah platform plan
 
-**Status:** in progress (G0-G7, G9-G10 and G13's GalahLab/GalahStudio/GalahHost
-split are implemented, with the split formats merged; runtime NAM/IR file
-selection, host-driven input layout and fit/scale resizable product windows
-are implemented and merged; pedal-vocabulary Phases 0-5 are complete,
+**Status:** in progress (G0-G10 and G13 are implemented and closed; runtime
+NAM/IR file selection, host-driven input layout and fit/scale resizable product
+windows are implemented and merged; pedal-vocabulary Phases 0-5 are complete,
 including the project v4 UI element/style set, tap tempo/action footswitches,
 tuner wiring and recipe fixtures; the UI kit follow-up plan in
-`docs/plans/ui-kit-followup.md` is open to revise v4 controls/schema; G8 has
-the pedal-board view deferred to G12;
-G11 is the first product - P0-P8 done, final listening acceptance is still a
-manual check; G12 is not started; G13's only open item is a manual interactive
-canvas-editing check).
+`docs/plans/ui-kit-followup.md` is open to revise v4 controls/schema; G8 is
+closed with the pedal-board view deferred to G12 and Dropbear product adoption
+owned by the product repository; G11 is the first product - P0-P8 done, final
+listening acceptance is still a manual check; G12 is not started).
 **Created:** 2026-12-16.
 **Updated:** 2026-12-29.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
@@ -293,7 +291,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   - **2026-12-19:** Closed as a test case: live canvas editing, boundary
     nodes, themed parameter fields, NAM/IR nodes, save/load, crossfade and the
     Wasm transport all build and run. The usability pass moved to G9.
-- [ ] **G8 - Extract galahiplug.** (Was G6.) Move the remaining reusable
+- [x] **G8 - Extract galahiplug.** (Was G6.) Move the remaining reusable
   controls out of the product into `galahiplug`, driven by what the product
   and the GraphLab need. iPlug2's targets are configured per plugin target,
   not by a bare library, so the consuming target supplies the backend.
@@ -343,6 +341,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     product's pedal board will be reworked around the Galah graph model
     rather than moved as-is (it is built on the product's own EffectChain
     types and effect catalog). G8 closes for now with that exception noted.
+  - **2026-12-29:** Closed. The reusable controls, gallery and theme kit are
+    extracted; product-specific Dropbear adoption/rebuild belongs to the
+    product repository, not this library, and the pedal-board view remains
+    deferred to G12.
 - [x] **G9 - GalahLab usability.** Make the editor pleasant for real graph
   work now that the live-edit loop exists. The list grows as the lab is used.
   - **2026-12-20:** Processor list reworked: types carry categories and the
@@ -507,7 +509,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and
   acceptance to be filled in with the product adoption.
-- [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** Implemented and
+- [x] **G13 - GalahLab / GalahStudio / GalahHost split.** Implemented and
   merged (2026-12-27): split product authoring into a reusable pure-graph lab
   (`.galahlab.json`, v11 with graph chunk/JSON v9), a product UI studio
   (`.galahstudio.zip`, archive v1 / project v4 after the Phase 3 selector/tuner
@@ -520,9 +522,10 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   break: old v7 product documents, descriptors, state and presets are
   rejected, not migrated. Full release build, tests, CLAP/VST3 validators and
   off-screen captures passed; hosted VST3 file selection was checked manually
-  in Reaper on 2026-12-28. Remaining: manual/interactive GalahLab
-  canvas-editing check (not possible in Den mode). Formats are listed in
-  `docs/design/state-versions.md`.
+  in Reaper on 2026-12-28. Interactive GalahLab canvas editing was checked on
+  2026-12-29 with real mouse drags (LFO output wired into SVF and VCA `Mod`
+  sockets, both landing on input port 1 with the preview staying `ok`).
+  Formats are listed in `docs/design/state-versions.md`.
 
 The processor, logic and UI vocabulary gaps for covering guitar/bass pedal
 families, with staged additions and acceptance, are planned in
