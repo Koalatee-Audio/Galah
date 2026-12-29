@@ -76,6 +76,48 @@ project drafts remain rejected without migration.
   rejected and update `docs/design/state-versions.md`, validation, round-trip/
   rejection tests and the BinChicken archive. No v5.
 
+## Handoff - how to pick this up
+
+**Current state (2026-12-29):** Plan open; no follow-up implementation has
+started. The current code has project JSON v4 with `selector`/`tuner` and the
+first style set from `pedal-vocabulary.md`; this plan revises that v4 schema in
+place and updates the BinChicken archive. The existing behaviour is documented
+in `docs/design/state-versions.md`, `docs/design/processor-contract.md` and
+`docs/working-notes/`.
+
+Start with **Phase A** in `examples/ControlGallery`: add the footswitch and
+Boolean-toggle prototypes, capture them in dark/light mode, and settle those
+visual decisions before changing production controls or the schema. Phase C's
+v4 field names (`onIcon`/`offIcon`, knob centre-fill, meter defaults/overrides)
+are proposed names; keep them consistent across `UiSpec.cpp`,
+`UiSpec.h`, `UiElementFactory.cpp`, GalahStudio and tests.
+
+Key files:
+- Controls: `libs/galahiplug/include/galahiplug/` (`DialKnobControl.h`,
+  `SliderControl.h`, `PedalControls.h`, `GainMeterControl.h`,
+  `ParameterField.h` + `src/ParameterField.cpp`, `PresetControls.h`,
+  `IconButtonControl.h`, new `TunerControl.h`, `RotarySelectorControl.h`,
+  `ReadoutLabelControl.h`, `Controls.h`) and `Buttons.h`/`ChoiceControls.h`/
+  `SplitButtonControl.h`/`SegmentStripControl.h` for removals/merges.
+- Mapping/schema: `libs/galahiplug/include/galahiplug/UiSpec.h`,
+  `StudioProject.h`, `UiElementFactory.h`; `libs/galahiplug/src/UiSpec.cpp`,
+  `UiElementFactory.cpp`, `StudioProject.cpp`.
+- Host/tools: `libs/galahhost/include/galahhost/ProductEditor.h`,
+  `ProductPlugin.h`; `libs/galahhost/src/ProductEditor.cpp`,
+  `ProductPlugin.cpp`; `src/GalahStudio/GalahStudio.cpp/.h`,
+  `src/GalahLab/GalahLab.cpp/.h`.
+- Gallery/captures: `examples/ControlGallery/ControlGallery.cpp/.h`,
+  `scripts/capture-window.ps1`, `docs/working-notes/ui-capture.md`.
+- Archive/format/tests: `examples/std-effects/BinChicken/`,
+  `docs/design/state-versions.md`, `tests/test_ui_spec.cpp`,
+  `tests/test_studio_project.cpp`, `tests/test_product_runtime.cpp`.
+
+Verification when changes land: build `galah_tests`, `ControlGallery-app`,
+`GalahStudio-app`, `GalahLab-app` and `BinChicken-app` (plus CLAP/VST3 for
+host checks), run `ctest --preset release` and ASan, inspect dark/light
+captures, exercise clicks/numeric entry/delete confirmation with real input,
+then run the CLAP state check and VST3 validator.
+
 ## Phases and checklist
 
 ### Phase A - Prototype and settle visuals
