@@ -42,8 +42,9 @@ Follow the existing design rules:
 
 **Current state (2026-12-29):** Phase 0 decisions and Phase 1 are complete;
 Phase 2 is in progress (`is_mono`/`is_stereo` layout queries,
-`oscillator`/`bitcrusher` landed); Phases 2-5 remain open. Runtime NAM/IR file
-selection (`nam_loader`/
+`oscillator`/`bitcrusher`/`pitch_detector` landed and the waveshaper/echo/
+reverb extensions); Phases 2-5 remain open. Runtime NAM/IR file selection
+(`nam_loader`/
 `ir_loader`, `exposed_file`, `file_selector`), host-driven input layout and
 fit/scale product windows landed separately on 2026-12-28. Phase 1 made
 `nam_model` share the layout-flexible per-channel `NamModelBank` with
@@ -58,9 +59,9 @@ canvas (verified by an off-screen capture and, on 2026-12-29 in Roam, with
 real mouse drags in GalahLab from the LFO output to the SVF and VCA `Mod`
 sockets; both wires connected on input port 1 and the preview stayed `ok`).
 GalahStudio's preview canvas shows product UI elements rather than graph
-ports; it runs the same compiled graph. The standard registry now registers 47
-type IDs (Phase 2 added `is_mono`, `is_stereo`, `oscillator` and `bitcrusher`);
-`LabTypes()` has 48 entries including `subgraph`. Phase 1 verification: release build and
+ports; it runs the same compiled graph. The standard registry now registers 48
+type IDs (Phase 2 added `is_mono`, `is_stereo`, `oscillator`, `bitcrusher` and
+`pitch_detector`); `LabTypes()` has 49 entries including `subgraph`. Phase 1 verification: release build and
 `ctest --preset release`; ASan build of `galah_tests` and `ctest --preset
 asan` also passed. See `tests/test_nam.cpp`, `test_band_path.cpp`,
 `test_routing.cpp`, `test_modulation.cpp`, `test_svf.cpp` and

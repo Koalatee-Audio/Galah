@@ -21,6 +21,7 @@ void RunModulationChecks();
 void RunNewProcessorChecks();
 void RunNodeEnabledChecks();
 void RunParameterChecks();
+void RunPitchChecks();
 void RunProcessorChecks();
 void RunProductChecks();
 void RunRoutingChecks();
@@ -69,6 +70,7 @@ int main()
   RunNewProcessorChecks();
   RunNodeEnabledChecks();
   RunParameterChecks();
+  RunPitchChecks();
   RunProcessorChecks();
   RunProductChecks();
   RunRoutingChecks();

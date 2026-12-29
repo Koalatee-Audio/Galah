@@ -18,6 +18,7 @@
 #include "galah/Modulation.h"
 #include "galah/NoiseGate.h"
 #include "galah/Oscillator.h"
+#include "galah/PitchDetector.h"
 #include "galah/Reverb.h"
 #include "galah/Routing.h"
 #include "galah/SvfProcessor.h"
@@ -69,6 +70,8 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<OscillatorProcessor>(); });
   registry.Register("bitcrusher", [](const NodeDesc&)
                     { return std::make_unique<BitcrusherProcessor>(); });
+  registry.Register("pitch_detector", [](const NodeDesc&)
+                    { return std::make_unique<PitchDetectorProcessor>(); });
   registry.Register("switch", [](const NodeDesc& node)
                     { return std::make_unique<SwitchProcessor>(
                         SwitchOutputsFromNode(node), false, SwitchSelectFromNode(node)); });
@@ -231,6 +234,9 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "A tone generator: sine, triangle, saw, square or pulse, with optional pitch modulation."},
     {"bitcrusher", "", "", "Distortion",
      "Lo-fi bit-depth reduction and sample hold for gritty digital distortion."},
+    {"pitch_detector", "", "", "Utility",
+     "Measures the pitch of a signal and reports frequency, level and confidence while passing "
+     "the audio through."},
     {"switch", "", "", "Routing",
      "Gates one input into one of N outputs, like a selector switch: exactly one output "
      "is open."},

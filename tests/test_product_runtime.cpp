@@ -448,6 +448,7 @@ void RunProductRuntimeChecks()
     CHECK(standard.Contains("is_stereo"));
     CHECK(standard.Contains("oscillator"));
     CHECK(standard.Contains("bitcrusher"));
+    CHECK(standard.Contains("pitch_detector"));
     CHECK(standard.Contains("exposed_value"));
     CHECK(standard.Contains("exposed_output"));
 #ifdef GALAH_HAVE_NAM

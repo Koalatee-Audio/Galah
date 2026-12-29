@@ -19,6 +19,7 @@ set(GALAH_TEST_SOURCES
   test_processors.cpp
   test_node_enabled.cpp
   test_parameters.cpp
+  test_pitch.cpp
   test_processor.cpp
   test_product.cpp
   test_product_presets.cpp

@@ -23,6 +23,7 @@ add_library(galah_core STATIC
   src/Modulation.cpp
   src/NoiseGate.cpp
   src/Oscillator.cpp
+  src/PitchDetector.cpp
   src/Product.cpp
   src/Reverb.cpp
   src/Routing.cpp
