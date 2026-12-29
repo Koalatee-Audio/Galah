@@ -23,7 +23,9 @@ rules, stop and ask instead of guessing.
   `LICENSE`). No code, asset, dependency or other resource may prevent
   distributing the project under MIT. Prefer MIT/BSD/Apache/zlib/OFL/public-
   domain inputs and flag any conflict before adding it.
-- **Leave changes uncommitted** unless the user explicitly asks for a commit.
+- **Git permissions follow `.agent/AGENT_INSTRUCTIONS.md`** (workspace modes
+  govern commits/pushes; never commit on `develop`/`main`, and do not push
+  without the permission the active mode grants).
 - **Keep the audio thread real-time-safe:** no allocation, locks, file I/O,
   logging or blocking calls while processing audio.
 - **Respect the dependency direction:** `galah` (DSP/graph) depends on nothing
@@ -33,74 +35,62 @@ rules, stop and ask instead of guessing.
   in the DSP library.
 - **Do not modify third-party code** (once vendored under `external/`) unless
   the user asks.
-- **Never change a state format silently.** Version it and document it: any
-  schema change bumps its version, even an optional field. Loaders upgrade
-  older versions and reject newer ones, and the bump is recorded in the plan.
+- **Never change a state format silently.** Version it and document it in
+  `docs/design/state-versions.md`: any schema change bumps its version, even
+  an optional field; loaders upgrade older versions and reject newer ones. An
+  approved pre-release in-place revision is an explicit exception recorded in
+  that file and its plan.
+
+## Documentation and single sources of truth
+
+Update these sources rather than growing this file:
+
+- `docs/design/architecture.md` - current application/architecture state,
+  library/tool layout, registries and active-plan pointers. **Keep it current
+  before every commit.**
+- `docs/design/processor-contract.md` - implemented processor/node/port/
+  parameter contracts only. Proposals, phase plans and next steps belong in
+  `docs/plans/` and `docs/plans/backlog.md`.
+- `docs/design/state-versions.md` - the single source for format versions,
+  schema changes, migration and rejection policy.
+- `docs/design/ui-elements.md` - the `UiSpec` element/style/default-size/
+  validation/factory/host/gallery lookup. Update it with every UI element or
+  style change.
+- `docs/plans/` - active/completed plans and `backlog.md`; keep checkboxes,
+  decisions and handoff notes current.
+- `docs/working-notes/` - practical gotchas, tools and workflows.
+- `README.md` - user-facing overview and links; avoid duplicating mutable
+  status/version details that belong in the design docs.
+- `.agent/AGENT_INSTRUCTIONS.md` - workspace modes and local operating rules.
+
+**Before every commit**, run the documentation sync checklist in
+`.opencode/skills/docs-sync/SKILL.md` (also summarized in
+`docs/working-notes/workflow.md`). A change is not complete until the
+applicable design docs, plans, README and working notes are updated alongside
+the code/tests; the skill lists the files to check for each kind of change.
 
 ## Architecture map
 
-- **`libs/galah`** - platform core: transformation/processor contract, ports
-  and channel layouts, wires and mixers, graph compilation, latency
-  compensation and graph state. Headless and unit-testable.
-- **`libs/galahiplug`** - reusable iPlug2 controls and transformation views.
-  Depends on `galah`; never the reverse. It also owns the pure graph document
-  (`GraphDocument.h`), the studio project archive (`StudioProject.h`,
-  `UiSpec.h`) and the single element-to-control mapping
-  (`UiElementFactory.h`).
-- **`libs/galahhost`** - the generic product wrapper: it owns everything a
-  product shares - host parameter registration, the product runtime graph,
-  the versioned product state and the rebuild loop. `galah::host::ProductPlugin`
-  is the base a product derives from; a product supplies its embedded studio
-  archive, its skin and its `config.h`, not the plumbing.
-- **`docs/plans/`** - long-lived plans.
-- **`docs/working-notes/`** - working notes, gotchas and workflow details
-  split by subject.
-- **`src/`** - tools: whole applications built on the platform (`GalahLab`
-  pure graph editor and `GalahStudio` product UI editor).
-- **`tests/`** - first-party tests for the libraries.
+- **`libs/galah`** - headless DSP/graph core.
+- **`libs/galahnam`** - optional NAM/IR processor nodes.
+- **`libs/galahiplug`** - reusable iPlug2 controls and UI element mapping;
+  owns the pure graph document, studio project archive and `UiSpec`.
+- **`libs/galahhost`** - generic product runtime, host wrapper, state and
+  presets.
+- **`src/`** - desktop tools (`GalahLab` pure graph editor, `GalahStudio`
+  product UI editor).
+- **`examples/`** - Control Gallery and the BinChicken example product.
+- **`tests/`** - first-party tests.
+- **`docs/design/`** - architecture, processor contract, format versions and
+  UI element lookup.
+- **`docs/plans/`** - long-lived plans and backlog.
+- **`docs/working-notes/`** - practical notes split by subject.
 
-Product-specific code (pedal skins, product-specific preset data, the
-Dropbear Loader shell) stays in the product repository; the generic product
-chrome and preset browser live in `galahhost`/`galahiplug`.
-
-### Tool split (decided 2026-12-27, implemented)
-
-The single-document product builder is split into three parts: GalahLab,
-GalahStudio and GalahHost. The exposure schema, pure lab document, subgraph
-node, studio archive, host loading, legacy cleanup and BinChicken conversion
-are implemented. See `docs/design/state-versions.md` for the formats and
-`docs/plans/galah-platform.md` for the remaining phase work.
-
-- **GalahLab** edits a reusable pure graph document saved as
-  `.galahlab.json`: graph, node positions, wires and inline exposure
-  configuration. It owns no UI spec, theme, product metadata or resources.
-  Graphs can be reused by other lab files through a subgraph/component node
-  that references another `.galahlab.json` by relative path; only the current
-  file is editable, and a referenced component can be exploded/flattened in
-  place. A subgraph node shows only the referenced lab's exposed nodes as
-  bindable rows (regular inner parameters stay internal; explode to edit them
-  or copy them into the working graph).
-- **GalahStudio** edits the product layer on top of a lab file: product
-  metadata, UI spec/theme and element bindings. It saves a
-  `.galahstudio.zip` containing `project.galahstudio.json`, the main
-  `.galahlab.json`, a `labs/` folder of dependency lab files and the
-  `resources/` folder.
-- **GalahHost** embeds and hosts a `.galahstudio.zip` to produce a finished
-  app/plugin. It derives exposed parameters from the graph's explicit
-  `exposed_value` and `exposed_output` nodes plus the studio project; there is
-  no separately persisted product descriptor.
-- **Graph-owned exposure:** `NodeDesc` carries a typed exposure configuration
-  block. `exposed_value` and `exposed_output` are explicit node types added in
-  GalahLab and configured inline on the node; plain `value` nodes stay internal
-  and unexposed. Deleting an exposed node removes the exposure, and the
-  Parameters tab is removed. Meter/output element binding to an exposed output
-  is a GalahStudio UI responsibility.
-- **Deliberate break:** old v7 product documents, product descriptors, host
-  state and presets are not migrated (state/preset wrappers are v2). There is
-  no separately persisted descriptor. Exposed nodes inside a referenced
-  subgraph stay internal to it; the main graph must add its own top-level
-  exposed nodes to expose something to the product. Host parameter order
-  follows graph node order (no separate `order` field).
+The detailed dependency direction, current application state, registry
+differences and data flow live in `docs/design/architecture.md`. Product-
+specific code (pedal skins, product presets, the Dropbear Loader shell) stays
+in the product repository; generic product chrome and the preset browser live
+in `galahhost`/`galahiplug`.
 
 ## Design rules
 
@@ -130,7 +120,9 @@ are implemented. See `docs/design/state-versions.md` for the formats and
 - **One UI mapping.** The lab preview and `galahhost` render a product
   document through `galahiplug::AttachUiElements`
   (`libs/galahiplug/include/galahiplug/UiElementFactory.h`); never add an
-  element type to one of them only. Element order in a `UiSpec` is draw order
+  element type to one of them only. Keep `docs/design/ui-elements.md` current
+  whenever an element type, style, default size, validation rule, factory
+  control or consumer changes. Element order in a `UiSpec` is draw order
   (first element is the background); `style` is a named per-type preset
   (`UiStyleName`). A new `UiSpec` defaults to a 960x640 canvas, and newly added
   elements take `DefaultUiElementSize(type)`; every element must have a
@@ -169,7 +161,10 @@ Lessons, gotchas, tool details and workflow notes live in
 [`docs/working-notes/`](docs/working-notes/README.md), one file per subject:
 build/tests, editor tools, UI capture, formats/state, product host,
 galahiplug/iPlug2, assets/installer and workflow. Add new findings there
-instead of growing this file.
+instead of growing this file; keep implementation/planning history out of
+`AGENTS.md` and contracts. The docs-sync checklist in
+`.opencode/skills/docs-sync/SKILL.md` explains which design doc to update for
+each kind of change.
 
 ## Verification
 
@@ -199,18 +194,24 @@ ctest --preset release
 - Keep one task per change set, update checkboxes and record deviations in the
   plan.
 - Mark a plan item `[x]` only when it is built, tested and (for UI) captured.
-  If an interaction still needs real input (Den cannot drive the UI), leave
-  `[ ]` and record exactly what was verified and what remains for a Roam/manual
-  check.
+  If an interaction still needs real input that the current mode cannot
+  perform, leave `[ ]` and record exactly what was verified and what remains
+  for a manual/interactive pass (see `.agent/AGENT_INSTRUCTIONS.md`).
+- Keep contracts contract-only: proposed/next items belong in `docs/plans/` or
+  `docs/plans/backlog.md`, never in `docs/design/processor-contract.md`.
 - Every versioned format and its migration path is listed in
   `docs/design/state-versions.md`; update that file whenever a version
-  constant, chunk layout or preset format changes.
+  constant, chunk layout, UI schema shape or preset format changes.
 
 ## Definition of done
 
 - The change builds and the tests pass (or the unverified part is reported).
 - The diff is focused and follows the dependency direction above.
-- Documentation and README/plan files are updated when the change affects
-  behaviour, formats, tooling, UI or project vocabulary.
+- Documentation is synced using `.opencode/skills/docs-sync/SKILL.md`:
+  `architecture.md`, `state-versions.md`, `processor-contract.md`,
+  `ui-elements.md`, active plan/backlog, README and working notes are updated
+  whenever the change affects behaviour, formats, tooling, UI, architecture or
+  project vocabulary.
 - No scratch files or build artifacts are left outside the ignored folders.
-- Changes remain uncommitted unless the user asked for a commit.
+- Git state (commit/push) follows `.agent/AGENT_INSTRUCTIONS.md` for the
+  active mode.

@@ -1,0 +1,96 @@
+# Architecture and current state
+
+**Last reviewed:** 2026-12-29.
+**Maintenance:** keep this document current whenever the library/tool layout,
+dependency direction, host flow, registries or active work pointers change. It
+describes the current shape; exact serialized versions and policies live only
+in [`state-versions.md`](state-versions.md), processor behaviour only in
+[`processor-contract.md`](processor-contract.md), and UI element mapping only
+in [`ui-elements.md`](ui-elements.md).
+
+## Dependency direction
+
+```
+galah (headless DSP, graph, runtime)
+ ├─ galahnam (NAM/IR processors; optional node implementations)
+ ├─ galahiplug (iPlug2 controls, GraphDocument, StudioProject, UiSpec, factory)
+ │   └─ galahhost (ProductRuntime, ProductPlugin, state/presets/chrome)
+ │       └─ products (e.g. examples/std-effects/BinChicken)
+ ├─ GalahLab / GalahStudio / ControlGallery (desktop tools and gallery)
+ └─ tests (headless; product/UI-document codecs compile without iPlug2)
+```
+
+- `galah` stays independent of iPlug2 and product code. Product-specific
+  processors or shaders belong in products, not here.
+- `galahiplug` owns all UI geometry/drawing and the single UI element mapping;
+  it never depends on `galahhost` or a product.
+- `galahhost` owns the generic product runtime, host parameters, versioned
+  product state/presets and `ProductPlugin`; products supply an archive, skin
+  and `config.h` only.
+- `GalahLab`, `GalahStudio` and `ControlGallery` are tools built on
+  `galah`/`galahiplug`; `GalahStudio` also uses the shared `TapTempo` helper.
+- `galahnam` provides the optional NAM and IR processor nodes; products/tools
+  link it where those node types are offered.
+
+## Core graph flow
+
+1. **Edit/document layer:** `GraphDocument` (GalahLab/Studio) stores node
+   positions, exposure nodes, file wires and control wires and serializes the
+   pure lab document. `GraphDesc` is the compiled description (nodes,
+   parameters, wires, endpoints, control/file wires).
+2. **Compile:** `Compile(desc, registry)` validates types, parameters, ports,
+   layouts, control/file wires and feedback cycles and produces an immutable
+   `RuntimeGraph` with processors, buffers, schedule and PDC delay lines.
+3. **Prepare/process:** `RuntimeGraph::Prepare` allocates and prepares all
+   processors; `Process` runs the control layer once per block before audio,
+   then processes each chunk in schedule order. `GraphHandoff` publishes a
+   prepared graph from the UI thread to the audio thread lock-free.
+4. **Products:** `ProductRuntime` loads a `StudioProject` archive, builds the
+   graph and host parameter namespace, and prepares/rebuilds it when required.
+   `ProductPlugin` is the generic iPlug wrapper around that runtime, chrome,
+   presets and state.
+
+## Studio product and UI flow
+
+- A product archive (`.galahstudio.zip`) contains `project.galahstudio.json`
+  (metadata, theme and `UiSpec` elements), `main.galahlab.json`, optional
+  `labs/` subgraphs and `resources/`.
+- `UiSpec` elements are attached by `galahiplug::AttachUiElements` through
+  `UiElementFactory`; the same mapping is used by GalahStudio's preview and
+  `galahhost::AttachProductUi`.
+- `ProductEditor` (host) and the GalahStudio preview collect attached meters
+  and tuners and feed them store values on idle. Action buttons and Action
+  footswitches call the shared `UiBinding::action`; `ProductPlugin` handles
+  built-in actions such as `tap-tempo` before product `OnUiAction` overrides.
+- The standalone/tool footers, host chrome and product windows share the
+  `ProductChrome` geometry and `Theme` tokens.
+
+## Registries: what differs
+
+There are three registry translation units today:
+
+| Location | Function(s) | Used by | Contents/behaviour |
+|---|---|---|---|
+| `src/GalahLab/LabRegistry.cpp` | `MakeLabRegistry()`, `LabTypes()` | GalahLab palette/editor, subgraph compilation | All core processors plus NAM/IR nodes registered unconditionally; `LabTypes()` supplies palette order, category, description and file-slot metadata. |
+| `src/GalahStudio/LabRegistry.cpp` | `MakeLabRegistry()`, `LabTypes()` | GalahStudio palette/editor, subgraph compilation | Currently an identical copy of the GalahLab file, built into the separate Studio target. |
+| `libs/galahhost/src/StandardRegistry.cpp` | `MakeStandardRegistry()` | `ProductRuntime`/`ProductPlugin`, product/tests | Product runtime processor set. Core nodes always; NAM/IR registrations are guarded by `GALAH_HAVE_NAM`; no `LabTypes()` palette metadata. |
+
+Functional difference: lab registries always expose the editor's full node
+catalogue including NAM/IR and palette descriptions; the standard registry is
+the product execution set and conditionally includes NAM/IR based on the build.
+The two lab files are duplicate target-local copies, so keep them identical
+when adding a type (a future cleanup can share one source). Product tests check
+the standard registry entries.
+
+## Current work/status pointers
+
+- Pedal vocabulary plan (`docs/plans/pedal-vocabulary.md`): Phases 0-5
+  complete.
+- UI kit follow-up (`docs/plans/ui-kit-followup.md`): open; revises the
+  current UI element set and project v4 schema in place.
+- Platform plan (`docs/plans/galah-platform.md`): G0-G10 and G13 closed; G11
+  final listening acceptance and G12 effects-chain/pedal-board remain.
+- Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
+  DSP effects and deferred architecture items.
+- Exact format versions, migration rules and rejection policy:
+  `docs/design/state-versions.md`.

@@ -111,7 +111,11 @@ Only Windows has been built and run so far. Tests can also be run with the
 The full format registry and migration/rejection rules are in
 [`docs/design/state-versions.md`](docs/design/state-versions.md); the
 processor/node contract is in
-[`docs/design/processor-contract.md`](docs/design/processor-contract.md). The
+[`docs/design/processor-contract.md`](docs/design/processor-contract.md); the
+current architecture and registry responsibilities are in
+[`docs/design/architecture.md`](docs/design/architecture.md); and the UI
+element/style lookup is in
+[`docs/design/ui-elements.md`](docs/design/ui-elements.md). The
 platform plan lives in
 [`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), the processor,
 logic and UI vocabulary plan for guitar/bass pedals in

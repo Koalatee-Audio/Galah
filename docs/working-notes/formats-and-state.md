@@ -52,3 +52,16 @@ Other ownership rules:
   `ZipArchive` with `CompressionLevel.NoCompression` still writes deflate
   entries, which `StudioProject` rejects ("unsupported compression") and the
   host then shows as an empty product UI.
+- Scratch archive for UI/host checks: the format is fully defined by
+  `StudioProject.cpp` and `GraphDocument.cpp`. `project.galahstudio.json` has
+  `version` (currently 4), `main: "main.galahlab.json"`, `product` metadata
+  (`name`, `manufacturer`, `uniqueId`, `version`, `formats`), and `ui` (the
+  `SaveUiJson` shape: `width`, `height`, `theme`, `elements` with
+  `id`/`type`/`bounds`/`parameter`/`parameterRight`/`asset`/`action`/`text`/
+  `style`). `main.galahlab.json` is the GalahLab document v11
+  (`GraphDocument::SaveGraphDocumentJson`). For a throwaway verification
+  archive, either use `StudioProject` from a test/helper or copy an existing
+  archive and edit those JSON entries, then validate with
+  `StudioProject::LoadArchive`; keep it under `.agent/temp/<branch>/` and
+  clean it up. `UiSpec`/`GraphDocument` codecs are the source of truth for
+  exact field validation.

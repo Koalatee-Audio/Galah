@@ -108,8 +108,9 @@ Key files:
   `src/GalahLab/GalahLab.cpp/.h`.
 - Gallery/captures: `examples/ControlGallery/ControlGallery.cpp/.h`,
   `scripts/capture-window.ps1`, `docs/working-notes/ui-capture.md`.
-- Archive/format/tests: `examples/std-effects/BinChicken/`,
-  `docs/design/state-versions.md`, `tests/test_ui_spec.cpp`,
+- Archive/format/tests/docs: `examples/std-effects/BinChicken/`,
+  `docs/design/state-versions.md`, `docs/design/architecture.md`,
+  `docs/design/ui-elements.md`, `tests/test_ui_spec.cpp`,
   `tests/test_studio_project.cpp`, `tests/test_product_runtime.cpp`.
 
 Verification when changes land: build `galah_tests`, `ControlGallery-app`,
@@ -161,8 +162,9 @@ then run the CLAP state check and VST3 validator.
 - [ ] Update `tests/test_ui_spec.cpp`, `test_studio_project.cpp` and product
   runtime tests for the revised v4 schema, validation and rejection rules;
   update the BinChicken archive to revised v4.
-- [ ] Update `docs/design/state-versions.md`, `processor-contract.md`, README,
-  platform plan, working notes and this plan as changes land.
+- [ ] Update `docs/design/state-versions.md`, `processor-contract.md`,
+  `architecture.md`, `ui-elements.md`, README, platform plan, working notes
+  and this plan as changes land.
 
 ### Phase D - Gallery and verification
 

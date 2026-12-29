@@ -34,7 +34,8 @@ documented step instead of a silent reinterpretation.
   operations, `tempo_sync` divisions/multiplier/`bpm`, `unit_conversion`
   units, and the appended `envelope_follower` `level`, `compressor`
   `gain_reduction` and `noise_gate` `gain` output parameters are also
-  append-only (existing indices and stored parameter ids are unchanged). The Phase 1 stereo
+  append-only (existing indices and stored parameter ids are unchanged).
+  The Phase 1 stereo
   behavior of `nam_model`/`nam_loader`/`ir`/`ir_loader` also changes no stored
   fields: those nodes continue to decode unchanged and follow the host-supplied
   input layout at compile time (`ir`/`ir_loader` widen their output for a
@@ -45,6 +46,13 @@ documented step instead of a silent reinterpretation.
   them at compile time as an unknown type. Changing an existing serialized
   field's meaning or chunk layout still bumps the affected version with an
   explicit migration or rejection.
+- **Approved pre-release revision (2026-12-29):** project JSON v4 is revised
+  in place by `docs/plans/ui-kit-followup.md` (removing/replacing UI element
+  types/styles and adding optional v4 fields) because the next work continues
+  the UI element set directly rather than starting a development cycle. No v5
+  bump is added for this exception; once v4 ships, schema changes bump the
+  version normally. Older v1-v3 project drafts remain rejected without
+  migration.
 
 ## Formats
 

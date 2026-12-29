@@ -1,5 +1,7 @@
 ﻿#include "galahiplug/UiSpec.h"
 
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "galah/GraphJson.h"
@@ -458,5 +460,39 @@ void RunUiSpecChecks()
     CHECK(loaded.RemoveControlWire(0));
     CHECK(loaded.Description().controlWires.empty());
   }
+
+  // The UI element lookup table stays in sync with the element/style registry.
+#ifdef GALAH_DOCS_DIR
+  {
+    std::ifstream document(std::string(GALAH_DOCS_DIR) + "/design/ui-elements.md");
+    CHECK(document.good());
+    std::stringstream buffer;
+    buffer << document.rdbuf();
+    const std::string text = buffer.str();
+    const UiElementType types[] = {
+      UiElementType::Knob, UiElementType::Slider, UiElementType::Button, UiElementType::Toggle,
+      UiElementType::Meter, UiElementType::Label, UiElementType::Panel, UiElementType::Tab,
+      UiElementType::Footswitch, UiElementType::Led, UiElementType::Image,
+      UiElementType::FileSelector, UiElementType::Selector, UiElementType::Tuner};
+
+    for (const UiElementType type : types)
+    {
+      const std::string token = std::string("`") + UiElementTypeName(type) + "`";
+      CHECK(text.find(token) != std::string::npos);
+
+      for (int style = 0; style < UiStyleCount(type); ++style)
+      {
+        const char* name = UiStyleName(type, style);
+        CHECK(name != nullptr);
+
+        if (name != nullptr)
+        {
+          const std::string styleToken = std::string("`") + name + "`";
+          CHECK(text.find(styleToken) != std::string::npos);
+        }
+      }
+    }
+  }
+#endif
 
 }

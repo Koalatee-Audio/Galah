@@ -3,6 +3,17 @@
 Deferred ideas that no phase owns yet. Each entry says what it is, why it was
 deferred and what would bring it back.
 
+- **Per-node state schema versions and embedded composite chunks.** Today
+  processors with opaque state (NAM/IR files) interpret a plain
+  `NodeDesc::state` map, and composites reference an external lab/subgraph
+  instead of carrying their own chunk. Revisit if a processor needs to migrate
+  its own opaque payload format or a product needs self-contained composites.
+- **Share the duplicated lab registry.** `src/GalahLab/LabRegistry.cpp` and
+  `src/GalahStudio/LabRegistry.cpp` are identical target-local copies (see
+  `docs/design/architecture.md`). Revisit when a registry or `LabTypes()`
+  change would otherwise need a third or fourth copy, or when the tools gain a
+  shared library target.
+
 - **Sample-accurate parameter automation.** Apply host automation at its exact
   sample offset inside a block (by splitting the block or passing per-sample
   ramps) instead of at block boundaries.

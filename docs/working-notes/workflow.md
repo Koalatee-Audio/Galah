@@ -5,17 +5,27 @@
 - Put scratch scripts and temporary captures under `.agent/temp/<branch>/`,
   never in the repository root or other tracked locations; clean them up when
   done.
-- The split formats are documented in `docs/design/state-versions.md`;
-  `docs/plans/galah-platform.md` tracks the remaining phases,
-  `docs/plans/pedal-vocabulary.md` covers the processor, logic and UI
-  vocabulary for guitar/bass pedals, `docs/plans/ui-kit-followup.md` tracks
-  the follow-up UI kit refinements and v4 schema revision, and
-  `docs/plans/backlog.md` holds deferred work.
-  `docs/design/processor-contract.md` is the processor/node contract.
-- Update `docs/design/state-versions.md` whenever a version constant, chunk
-  layout or preset format changes. Update docs/README/plans in the same change
-  when behaviour, formats, tooling, UI or project vocabulary changes (also in
-  the Definition of done in `AGENTS.md`).
+- Single sources of truth:
+  - `docs/design/architecture.md` - current application/architecture state,
+    dependency direction, flows, registry differences and active-plan links.
+  - `docs/design/processor-contract.md` - implemented processor/node/port/
+    parameter contract only (no proposals, phase status or next steps; those
+    go in `docs/plans/` or `docs/plans/backlog.md`).
+  - `docs/design/state-versions.md` - all format versions, schema shapes,
+    migration and rejection policy.
+  - `docs/design/ui-elements.md` - `UiSpec` element/style/default-size/
+    validation/factory/host/gallery lookup.
+  - `docs/plans/` - active/completed plans and `backlog.md`.
+  - `docs/working-notes/` - gotchas, tools and workflows.
+- **Before every commit**, run the docs-sync skill/checklist
+  (`.opencode/skills/docs-sync/SKILL.md`): update the applicable design docs,
+  active plan checkboxes, README (only user-facing/links, avoid duplicating
+  mutable status/versions) and working notes; keep contracts contract-only and
+  `AGENTS.md` free of implementation/planning history. Update
+  `docs/design/state-versions.md` whenever a version constant, chunk layout,
+  UI schema shape or preset format changes.
+- Git commit/push permissions follow `.agent/AGENT_INSTRUCTIONS.md` for the
+  active mode; never commit on `develop`/`main`.
 - License and third-party notices: `LICENSE`, `THIRD_PARTY_NOTICES.md` and
   `LICENSES/`; Galah is MIT-compatible only and no bundled asset or dependency
   may prevent distribution under MIT.

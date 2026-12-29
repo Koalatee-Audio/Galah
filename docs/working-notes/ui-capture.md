@@ -19,3 +19,8 @@
   capture can stay blank even though the child renders.
 - Keep captures scoped to the app window/child window; do not capture the
   user's desktop or main display.
+- `scripts/capture-window.ps1` is the safe non-interactive capture helper
+  (background launch + `PrintWindow`). Scripts that use `SetForegroundWindow`,
+  `SetCursorPos`/`mouse_event` or synthetic clicks/scrolls synthesize real
+  input and are only usable when the user has granted interactive permissions;
+  do not add or run such helpers as part of a non-interactive workflow.

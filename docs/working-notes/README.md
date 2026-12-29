@@ -20,5 +20,6 @@ new subject file) rather than growing `AGENTS.md`.
   layout clipping and iPlug2/Windows gotchas.
 - [assets-and-installer.md](assets-and-installer.md) - archives, fonts/images,
   store-only zip rules and the Windows installer.
-- [workflow.md](workflow.md) - commits, scratch files and where the project
-  documentation lives.
+- [workflow.md](workflow.md) - commits, scratch files, where the project
+  documentation lives and the docs-sync checklist before committing
+  (`.opencode/skills/docs-sync/SKILL.md`).

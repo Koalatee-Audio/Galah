@@ -1,11 +1,11 @@
 # Processor contract
 
-**Status:** 2026-12-29. Reflects the implemented core (through feedback cycles,
-G6), the current processor vocabulary and the completed pedal-vocabulary
-Phases 0-4 (UI follow-up refinements are tracked separately).
-**Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
-**Vocabulary plan:** [`docs/plans/pedal-vocabulary.md`](../plans/pedal-vocabulary.md).
-**UI kit follow-up:** [`docs/plans/ui-kit-followup.md`](../plans/ui-kit-followup.md).
+**Status:** current contract, reviewed 2026-12-29. This file records the
+implemented processor/node/parameter contract only; proposals, phase status and
+next work belong in `docs/plans/` and `docs/plans/backlog.md`.
+**Architecture/current state:** [`architecture.md`](architecture.md).
+**Format registry:** [`state-versions.md`](state-versions.md).
+**UI element lookup:** [`ui-elements.md`](ui-elements.md).
 
 ## Scope
 
@@ -159,24 +159,24 @@ underlying `svf`/`gain` composite for callers that want to own the topology.
 File-backed processors interpret their opaque state keys themselves; Galah only
 stores the key/value pairs.
 
-Adding a node type: register it in the lab (`src/GalahLab/LabRegistry.cpp`) and
-in the standard registry (`libs/galahhost`), add a row to this table, declare
-its parameters honestly (finite domain when known, `RequiresPrepare` when read
-in `Prepare`), give it a one-line description (the editor's info panel shows it
-with the parameter list, and every core type should have one), and cover it
-with a test in `tests/`.
+Adding a node type: register it in both lab registries (`src/GalahLab/` and
+`src/GalahStudio/`) and in the standard registry (`libs/galahhost`), add a row
+to this table, declare its parameters honestly (finite domain when known,
+`RequiresPrepare` when read in `Prepare`), give it a one-line description (the
+editor's info panel shows it with the parameter list, and every core type
+should have one), and cover it with a test in `tests/`. Exact registry
+responsibilities are in [`architecture.md`](architecture.md).
 
-## Pedal vocabulary contract extensions (Phase 0 decisions; Phase 1 implemented 2026-12-29)
+## Pedal vocabulary contract
 
-These decisions gate the pedal-vocabulary implementation phases. Phase 1 is
-implemented and reflected in the processor table above; the remaining
-decisions describe Phases 2-5 until those phases land.
+These are the implemented contract rules for modulation inputs, layout
+resolution, pitch/control/analysis nodes and product UI/schema behavior.
 
 - **Audio-rate modulation uses ordinary audio wires.** Sample-rate modulation
   travels on normal audio wires into explicit `Mod` input ports (port names
   from `InputPortName`); there is no new wire kind, port kind or serialized
   field. `controlWires` remain the block-rate layer for logic, macros, modes,
-  switches and tempo sync. Generators (`lfo`, `envelope_follower`, later
+  switches and tempo sync. Generators (`lfo`, `envelope_follower`,
   `oscillator`) output normal audio blocks. A flexible consumer derives its
   layout from all inputs, duplicates a mono modulation signal when needed, and
   reads the modulation input per sample; an unconnected `Mod` input reads as
@@ -257,23 +257,25 @@ decisions describe Phases 2-5 until those phases land.
   gain_reduction, `noise_gate` gain, `meter` levels) for meters, tuner displays
   and control wires; these are read on the next control pass after the audio
   block that wrote them.
-- **Pedal UI element mapping (Phase 3, 2026-12-29).** `UiElementType` adds
-  `selector` (discrete rotary selector on a stepped parameter) and `tuner`
-  (pitch display fed by `pitch_detector` output parameters), while existing
-  element types gain styles through `UiStyleName`/`UiStyleCount`: knob
-  Default/Ticks/Stepped/Bipolar, slider Default/Vertical/Bipolar/Bipolar
-  Vertical, label Body/Display/Caption/Body Left/Body Right/Caption Left/
-  Caption Right/Readout, footswitch Default/Action (an Action footswitch binds
-  `action` and calls `UiBinding::action`, so host built-ins such as
-  `tap-tempo` run without a parameter), and meter Default/Mono/Horizontal/
-  Compact. `UiElementFactory` remains the single mapping for host and Studio
-  preview; hosts feed `TunerControl` from graph store output values on idle.
-  The element JSON uses type names and style indices, so project JSON bumped
-  to v4 with v1-v3 rejected; the BinChicken archive was updated to v4.
-- **Pedal recipe conventions (fixtures implemented 2026-12-29).** Every pedal
-  family in the vocabulary plan is a graph of core nodes, with headless
-  compile/prepare/render fixtures in `tests/test_recipes.cpp` and worked
-  recipes in `examples/std-effects/README.md`. Because an external input feeds
+- **Pedal UI element mapping.** `UiElementType` includes `selector` (discrete
+  rotary selector on a stepped parameter) and `tuner` (pitch display fed by
+  `pitch_detector` output parameters), while element types expose styles
+  through `UiStyleName`/`UiStyleCount`: knob Default/Ticks/Stepped/Bipolar,
+  slider Default/Vertical/Bipolar/Bipolar Vertical, label Body/Display/Caption/
+  Body Left/Body Right/Caption Left/Caption Right/Readout, footswitch
+  Default/Action (an Action footswitch binds `action` and calls
+  `UiBinding::action`, so host built-ins such as `tap-tempo` run without a
+  parameter), and meter Default/Mono/Horizontal/Compact.
+  `UiElementFactory` is the single mapping for host and Studio preview; hosts
+  feed `TunerControl` from graph store output values on idle. The complete
+  element/style/default-size/validation lookup is
+  [`ui-elements.md`](ui-elements.md). Element JSON uses type names and style
+  indices; project format version and rejection rules are in
+  [`state-versions.md`](state-versions.md).
+- **Pedal recipe conventions.** Every pedal family in the vocabulary plan is a
+  graph of core nodes, with headless compile/prepare/render fixtures in
+  `tests/test_recipes.cpp` and worked recipes in
+  `examples/std-effects/README.md`. Because an external input feeds
   one node input, fan-out recipes start with a unity `gain` buffer and branch
   from its output; parallel paths sum through mixers and A/B bypass uses
   `router`. Expression and macro mappings are `exposed_value` ->
@@ -412,11 +414,9 @@ parameter input socket of another:
   (Dropbear keeps its DBLR chunk around it).
 
 Opaque per-node state is implemented (`NodeDesc::state`, for example an IR or
-NAM file path) and travels in the graph chunk/JSON. Remaining: a per-node
-state schema version so processors can migrate their own opaque payloads, and
-embedding a composite's own chunk - today a composite nests its children's
-parameter values through the parent node's parameter list, while the inner
-topology is rebuilt from the referenced lab/subgraph.
+NAM file path) and travels in the graph chunk/JSON. A per-node state schema
+version for processor-owned opaque payloads and embedded composite chunks
+remain deferred ideas in `docs/plans/backlog.md`.
 
 ## Graph description and runtime
 
@@ -519,7 +519,7 @@ Implemented by `RuntimeGraph::Prepare`:
 | 9 | State encoding | **Versioned binary chunk**, JSON only as a debug dump |
 | 10 | Parameter-to-UI mapping | **`galahiplug`**; `galah` never includes a UI header |
 
-## Framework note (resolved 2026-12-16; scope confirmed 2026-12-29)
+## Framework boundary
 
 `galah` does not depend on iPlug2; `galahiplug`, `galahhost`, the desktop tools
 (GalahLab, GalahStudio, Control Gallery) and the product apps bind to iPlug2.
@@ -531,16 +531,3 @@ The project stays on iPlug2:
   licence is bought.
 - `Sample` stays `double` in `galah` to match the product and the NAM core;
   the alias is the single place to change it if profiling ever favours float.
-
-## Next
-
-Current work is tracked by the active plans rather than this historical note:
-
-- `docs/plans/ui-kit-followup.md` - next: gallery prototypes for the footswitch
-  and Boolean toggle designs, then the control cleanup, numeric entry, meter
-  ranges and the in-place project v4 schema revision.
-- `docs/plans/galah-platform.md` - G11 final listening acceptance remains a
-  manual check; G12 is not started; G13's interactive canvas-editing check is
-  manual (GalahLab/GalahStudio/GalahHost split and formats are implemented).
-- `docs/plans/pedal-vocabulary.md` - Phases 0-5 are complete; deferred
-  buffer/specialty and larger DSP effects live in `docs/plans/backlog.md`.
