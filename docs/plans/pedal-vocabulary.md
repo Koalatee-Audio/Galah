@@ -40,8 +40,11 @@ Follow the existing design rules:
 
 ## Handoff - how to pick this up
 
-**Current state (2026-12-29):** Phases 0, 1 and 2 are complete; Phases 3-5
-remain open. Phase 2 added `is_mono`/`is_stereo` layout queries,
+**Current state (2026-12-29):** Phases 0, 1, 2 and the headless Phase 5
+recipe fixtures/docs are complete; Phases 3-4 (UI/Gallery/Studio and host
+UI/action checks) remain open. Phase 5 was completed ahead of Phase 3 at the
+user's request while waiting for interactive UI verification. Phase 2 added
+`is_mono`/`is_stereo` layout queries,
 `oscillator`/`bitcrusher`/`pitch_detector`/`pitch_shift`, the
 waveshaper/echo/reverb extensions, and the control/analysis additions
 (`compare`, `threshold`, `logic`, `lookup`, `remap`, `slew`, `latch`, `edge`,
@@ -52,9 +55,11 @@ release build of `galah_tests`, GalahLab and GalahStudio, `ctest --preset
 release`, ASan build of `galah_tests` and `ctest --preset asan` all passed;
 new coverage is in `tests/test_synthesis.cpp`, `test_pitch.cpp`,
 `test_logic.cpp`, `test_modulation.cpp`, `test_processors.cpp`,
-`test_waveshaper.cpp`, `test_echo.cpp` and `test_product_runtime.cpp`.
-Phase 3 is next and is UI/Gallery/Studio work that needs off-screen captures
-and real interaction checks, so pick it up in an interactive mode.
+`test_waveshaper.cpp`, `test_echo.cpp`, `test_recipes.cpp` and
+`test_product_runtime.cpp`. Phase 3 is next and is UI/Gallery/Studio work
+that needs off-screen captures and real interaction checks, so pick it up in
+an interactive mode; Phase 4's UI action/footswitch/tuner checks follow it,
+while its tap-tempo host behavior and validator pass still need to be done.
 Runtime NAM/IR file selection
 (`nam_loader`/
 `ir_loader`, `exposed_file`, `file_selector`), host-driven input layout and
@@ -822,17 +827,33 @@ one is unchecked unless its open item is explicitly deferred.
 
 ### Phase 5 - Composite recipes and acceptance matrix
 
-- [ ] Add small reusable composite labs/subgraphs (or test fixtures) proving
+- [x] Add small reusable composite labs/subgraphs (or test fixtures) proving
   each pedal family can be built without new combined node types: tuner,
   boost/buffer, overdrive/fuzz, amp/cab, compressor/gate, 3-band EQ/tone stack,
   wah/auto-wah, tremolo/pan, chorus, flanger, phaser, vibrato/rotary, digital/
   tape/ping-pong delay, spring/plate/hall/shimmer reverb, octave/harmonizer,
   synth/ring-mod, bitcrusher/glitch, parallel/bypass routing.
-- [ ] Add integration tests (compile + render) for the representative recipes,
+  - Implemented (2026-12-29, headless while waiting for the interactive UI
+    phases): all listed families exist as builder fixtures in
+    `tests/test_recipes.cpp`; each compiles from `MakeStandardRegistry()`, the
+    amp/cab fixture is included when NAM is built, and every fixture prepares
+    and renders finite, non-silent audio. The expression recipe maps an
+    `exposed_value` pedal through `scale_offset` to an SVF frequency.
+- [x] Add integration tests (compile + render) for the representative recipes,
   including a feedback/tail case, a stereo case and a tuner case.
-- [ ] Update `examples/std-effects/README.md` with the recommended primitive
+  - Implemented (2026-12-29): `tests/test_recipes.cpp` compiles/prepares/
+    renders every fixture in 512-frame chunks and specifically tests the tuner
+    (pitch_detector passthrough -> exposed outputs frequency/level/confidence),
+    expression mapping, tape-delay feedback tail, stereo rotary
+    (stereo_split/stereo_merge with phase-offset LFOs), ping-pong stereo
+    feedback routing, and bypass-router A/B switching.
+- [x] Update `examples/std-effects/README.md` with the recommended primitive
   recipes and any new conventions; update `docs/design/processor-contract.md`
   and `docs/plans/galah-platform.md` status/links.
+  - Implemented (2026-12-29): README adds the recipe table plus buffer/fan-out,
+    mixer/router, expression/control-wire, feedback-delay and analysis-output
+    conventions; contract and platform plan updated with the Phase 2 status and
+    recipe links.
 
 ## Risks and open questions
 

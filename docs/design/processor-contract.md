@@ -1,8 +1,8 @@
 # Processor contract
 
 **Status:** 2026-12-29. Reflects the implemented core (through feedback cycles,
-G6), the current processor vocabulary and the Phase 0 decisions and Phase 1
-implementation of the pedal vocabulary plan.
+G6), the current processor vocabulary and the Phase 0-2 implementation of the
+pedal vocabulary plan.
 **Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
 **Vocabulary plan:** [`docs/plans/pedal-vocabulary.md`](../plans/pedal-vocabulary.md).
 
@@ -256,6 +256,20 @@ decisions describe Phases 2-5 until those phases land.
   gain_reduction, `noise_gate` gain, `meter` levels) for meters, tuner displays
   and control wires; these are read on the next control pass after the audio
   block that wrote them.
+- **Pedal recipe conventions (fixtures implemented 2026-12-29).** Every pedal
+  family in the vocabulary plan is a graph of core nodes, with headless
+  compile/prepare/render fixtures in `tests/test_recipes.cpp` and worked
+  recipes in `examples/std-effects/README.md`. Because an external input feeds
+  one node input, fan-out recipes start with a unity `gain` buffer and branch
+  from its output; parallel paths sum through mixers and A/B bypass uses
+  `router`. Expression and macro mappings are `exposed_value` ->
+  `scale_offset`/`remap` -> control wire into a parameter, while audio-rate
+  modulation stays on normal audio wires into `Mod` ports. Analysis/dynamics
+  `Output` parameters drive `exposed_output` nodes through control wires
+  (with one control block of delay), and feedback cycles run through
+  delay-bearing/musical-delay nodes whose latency and feedback breaks feed
+  PDC and cycle breaking. Tuner, stereo, expression-mapped, feedback/tail and
+  parallel/bypass recipes are covered by the recipe integration tests.
 
 ## Decisions in this draft
 

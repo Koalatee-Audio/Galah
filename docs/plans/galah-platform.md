@@ -522,7 +522,12 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
 
 The processor, logic and UI vocabulary gaps for covering guitar/bass pedal
 families, with staged additions and acceptance, are planned in
-[`docs/plans/pedal-vocabulary.md`](pedal-vocabulary.md).
+[`docs/plans/pedal-vocabulary.md`](pedal-vocabulary.md). Phases 0-2 (core
+vocabulary, pitch/synthesis, control logic and analysis outputs) are
+implemented; the Phase 5 pedal-family recipe fixtures and conventions are in
+`tests/test_recipes.cpp` and `examples/std-effects/README.md` (2026-12-29).
+Phase 3 UI kit/Gallery/Studio and the remaining Phase 4 host UI/action checks
+are still open.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 

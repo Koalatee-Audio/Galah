@@ -31,6 +31,7 @@ void RunRoutingChecks();
 void RunProductPresetsChecks();
 void RunProductRuntimeChecks();
 void RunProductSettingsChecks();
+void RunRecipeChecks();
 void RunProductStateChecks();
 void RunStudioProjectChecks();
 void RunUiSpecChecks();
@@ -82,6 +83,7 @@ int main()
   RunProductRuntimeChecks();
   RunProductSettingsChecks();
   RunProductStateChecks();
+  RunRecipeChecks();
   RunStudioProjectChecks();
   RunUiSpecChecks();
 #endif
