@@ -1,10 +1,11 @@
 # Processor contract
 
 **Status:** 2026-12-29. Reflects the implemented core (through feedback cycles,
-G6), the current processor vocabulary and the Phase 0-2 implementation of the
-pedal vocabulary plan.
+G6), the current processor vocabulary and the completed pedal-vocabulary
+Phases 0-4 (UI follow-up refinements are tracked separately).
 **Plan:** [`docs/plans/galah-platform.md`](../plans/galah-platform.md).
 **Vocabulary plan:** [`docs/plans/pedal-vocabulary.md`](../plans/pedal-vocabulary.md).
+**UI kit follow-up:** [`docs/plans/ui-kit-followup.md`](../plans/ui-kit-followup.md).
 
 ## Scope
 

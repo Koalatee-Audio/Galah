@@ -8,9 +8,10 @@
 - The split formats are documented in `docs/design/state-versions.md`;
   `docs/plans/galah-platform.md` tracks the remaining phases,
   `docs/plans/pedal-vocabulary.md` covers the processor, logic and UI
-  vocabulary for guitar/bass pedals, and `docs/plans/backlog.md` holds
-  deferred work. `docs/design/processor-contract.md` is the processor/node
-  contract.
+  vocabulary for guitar/bass pedals, `docs/plans/ui-kit-followup.md` tracks
+  the follow-up UI kit refinements and v4 schema revision, and
+  `docs/plans/backlog.md` holds deferred work.
+  `docs/design/processor-contract.md` is the processor/node contract.
 - Update `docs/design/state-versions.md` whenever a version constant, chunk
   layout or preset format changes. Update docs/README/plans in the same change
   when behaviour, formats, tooling, UI or project vocabulary changes (also in

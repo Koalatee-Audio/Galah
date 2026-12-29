@@ -3,7 +3,7 @@
 Galah is the shared audio platform for Koalatee Audio: a reusable sound
 transformation graph plus a UI toolkit that products (Dropbear Loader first)
 are built on. These rules apply to every agent and every change in this
-repository: all tools (GalahLab, the planned GalahStudio and GalahHost), the
+repository: all tools (GalahLab, GalahStudio and GalahHost), the
 libraries, the Control Gallery and the tests share them. Workspace-specific
 operational constraints live in `.agent/AGENT_INSTRUCTIONS.md`; read it before
 starting.

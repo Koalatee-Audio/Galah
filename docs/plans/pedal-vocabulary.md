@@ -1,7 +1,9 @@
 # Pedal vocabulary plan: processors, logic, UI and host behavior
 
-**Status:** Phase 0 decisions and Phase 1 implemented; Phases 2-5 open.
-Buffer/specialty effects were moved to `docs/plans/backlog.md`.
+**Status:** complete (2026-12-29): Phases 0-5 implemented and verified.
+Buffer/specialty effects were moved to `docs/plans/backlog.md`. Follow-up UI
+kit refinements (control cleanup, numeric entry, meter ranges and the v4
+schema revision) are tracked in `docs/plans/ui-kit-followup.md`.
 **Created:** 2026-12-27.
 **Updated:** 2026-12-29.
 **Basis:** review of the current processor and logic vocabulary, `galahiplug`

@@ -50,7 +50,7 @@ documents and descriptors are not supported.
 | `examples/ControlGallery` | Visual reference gallery for the `galahiplug` control kit |
 | `examples/std-effects/BinChicken` | First Standard Line product: a pure lab graph plus a studio archive built as APP, VST3 and CLAP |
 | `tests` | Headless unit tests for the libraries, graph formats, studio projects and host runtime |
-| `docs/plans` | Platform plan, pedal vocabulary plan and backlog |
+| `docs/plans` | Platform plan, pedal vocabulary plan, UI kit follow-up plan and backlog |
 | `docs/design` | State formats (`state-versions.md`) and processor contract (`processor-contract.md`) |
 | `docs/working-notes` | Subject guides for working on Galah: build/tests, tools, capture, formats, host, iPlug2 and assets |
 | `installer` + `scripts` | Inno Setup script, capture/validation helpers and installer build script |
@@ -91,11 +91,12 @@ Only Windows has been built and run so far. Tests can also be run with the
 - **GalahLab document** (`.galahlab.json`, v11): pure graph, node positions,
   inline exposed-node/file config, file wires and relative subgraph
   references. No UI spec, theme, product metadata or resources.
-- **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v3):
+- **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v4):
   `project.galahstudio.json` (metadata including semantic `product.version`,
-  UI spec/theme and element bindings including `file_selector`),
-  `main.galahlab.json`, `labs/` for referenced lab files and `resources/` for
-  fonts/images. Project v3 is current; older project drafts are rejected.
+  UI spec/theme and element bindings including `file_selector`, `selector` and
+  `tuner`, plus the current control style sets), `main.galahlab.json`, `labs/`
+  for referenced lab files and `resources/` for fonts/images. Project v4 is
+  current; older v1-v3 project drafts are rejected.
 - **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2,
   embedding graph chunk/JSON v9 (v7/v8 upgrade through the graph codecs);
   selected file paths travel in the graph node state.
@@ -114,8 +115,9 @@ processor/node contract is in
 platform plan lives in
 [`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), the processor,
 logic and UI vocabulary plan for guitar/bass pedals in
-[`docs/plans/pedal-vocabulary.md`](docs/plans/pedal-vocabulary.md), and
-deferred ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md). Practical
+[`docs/plans/pedal-vocabulary.md`](docs/plans/pedal-vocabulary.md), UI kit
+refinements in [`docs/plans/ui-kit-followup.md`](docs/plans/ui-kit-followup.md),
+and deferred ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md). Practical
 build, tooling and iPlug2 notes are collected in
 [`docs/working-notes/README.md`](docs/working-notes/README.md).
 

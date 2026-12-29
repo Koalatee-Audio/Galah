@@ -5,7 +5,9 @@ split are implemented, with the split formats merged; runtime NAM/IR file
 selection, host-driven input layout and fit/scale resizable product windows
 are implemented and merged; pedal-vocabulary Phases 0-5 are complete,
 including the project v4 UI element/style set, tap tempo/action footswitches,
-tuner wiring and recipe fixtures; G8 has the pedal-board view deferred to G12;
+tuner wiring and recipe fixtures; the UI kit follow-up plan in
+`docs/plans/ui-kit-followup.md` is open to revise v4 controls/schema; G8 has
+the pedal-board view deferred to G12;
 G11 is the first product - P0-P8 done, final listening acceptance is still a
 manual check; G12 is not started; G13's only open item is a manual interactive
 canvas-editing check).
@@ -524,12 +526,12 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
 
 The processor, logic and UI vocabulary gaps for covering guitar/bass pedal
 families, with staged additions and acceptance, are planned in
-[`docs/plans/pedal-vocabulary.md`](pedal-vocabulary.md). Phases 0-2 (core
-vocabulary, pitch/synthesis, control logic and analysis outputs) are
-implemented; the Phase 5 pedal-family recipe fixtures and conventions are in
+[`docs/plans/pedal-vocabulary.md`](pedal-vocabulary.md); all of its Phases 0-5
+are complete, including the pedal-family recipe fixtures and conventions in
 `tests/test_recipes.cpp` and `examples/std-effects/README.md` (2026-12-29).
-Phase 3 UI kit/Gallery/Studio and the remaining Phase 4 host UI/action checks
-are still open.
+Follow-up UI kit cleanups, control redesigns, numeric entry, meter ranges and
+the in-place project v4 schema revision are planned in
+[`docs/plans/ui-kit-followup.md`](ui-kit-followup.md).
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
