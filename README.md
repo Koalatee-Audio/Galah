@@ -90,7 +90,7 @@ Only Windows has been built and run so far. Tests can also be run with the
 - **GalahLab document** (`.galahlab.json`, v11): pure graph, node positions,
   inline exposed-node/file config, file wires and relative subgraph
   references. No UI spec, theme, product metadata or resources.
-- **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v2):
+- **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v3):
   `project.galahstudio.json` (metadata including semantic `product.version`,
   UI spec/theme and element bindings including `file_selector`),
   `main.galahlab.json`, `labs/` for referenced lab files and `resources/` for

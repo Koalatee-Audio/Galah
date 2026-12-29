@@ -199,28 +199,35 @@ void RunStudioProjectChecks()
           error.find("truncated") != std::string::npos);
   }
 
-  // Project JSON writes version 2, rejects newer versions and upgrades v1
-  // projects (which had no product.version) to the default 0.1.0.
+  // Project JSON writes version 3 and rejects older or newer versions without
+  // migration.
   {
     galah::iplug::StudioProject project;
     std::string error;
     CHECK(!project.LoadProjectJson("{\"version\": 99}", error));
     CHECK(error.find("version") != std::string::npos);
 
-    CHECK(project.LoadProjectJson(
+    CHECK(!project.LoadProjectJson(
       "{\"version\": 1, \"product\": {\"name\": \"Old\", "
       "\"manufacturer\": \"Mfr\", \"uniqueId\": \"OldP\"}}",
       error));
-    CHECK_EQ(project.Product().name, std::string("Old"));
-    CHECK_EQ(project.Product().version, std::string("0.1.0"));
+    CHECK(project.Product().name.empty());
+
+    CHECK(!project.LoadProjectJson(
+      "{\"version\": 2, \"product\": {\"name\": \"Draft\", "
+      "\"manufacturer\": \"Mfr\", \"uniqueId\": \"DrfT\", "
+      "\"version\": \"0.1.0\"}}",
+      error));
+    CHECK(project.Product().name.empty());
 
     CHECK(project.LoadProjectJson(
-      "{\"version\": 2, \"product\": {\"name\": \"New\", "
+      "{\"version\": 3, \"product\": {\"name\": \"New\", "
       "\"manufacturer\": \"Mfr\", \"uniqueId\": \"NewP\", "
       "\"version\": \"2.4.6\"}}",
       error));
+    CHECK_EQ(project.Product().name, std::string("New"));
     CHECK_EQ(project.Product().version, std::string("2.4.6"));
-    CHECK(project.SaveProjectJson().find("\"version\": 2") != std::string::npos);
+    CHECK(project.SaveProjectJson().find("\"version\": 3") != std::string::npos);
     CHECK(project.SaveProjectJson().find("\"version\": \"2.4.6\"") !=
           std::string::npos);
   }

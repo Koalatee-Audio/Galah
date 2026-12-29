@@ -66,7 +66,8 @@ implement any Phase 0-6 item below. The plan and its links from `README.md`,
    are append-only vocabulary, while anything that changes persisted schema or
    an existing type's port surface must be versioned and listed in
    `docs/design/state-versions.md`. New product UI element types/styles bump
-   `StudioProject::kProjectVersion` (2 -> 3 in this plan).
+   `StudioProject::kProjectVersion` (currently 3; future element-type phases
+   bump it, e.g. 3 -> 4 in this plan).
 6. Before starting Phase 5, confirm with the user whether the buffer/specialty
    set (`looper`, `reverse_delay`, `vocoder`, `frequency_shifter`) is in scope.
 
@@ -478,10 +479,10 @@ larger algorithms; decide scope before implementing:
 ### Product UI/schema changes
 
 - New element types/style values are a `UiSpec`/project schema change:
-  bump `StudioProject::kProjectVersion` (currently 2, which already includes
-  the `file_selector` element from the runtime file-selection work) and record
-  it in `docs/design/state-versions.md`; older project versions upgrade to
-  defaults where possible and newer versions are rejected. Update
+  bump `StudioProject::kProjectVersion` (currently 3, which includes the
+  `file_selector` element from the runtime file-selection work) and record it
+  in `docs/design/state-versions.md`; older project versions are rejected
+  without migration and newer versions are rejected. Update
   `UiSpec.cpp` (`UiElementTypeName`, styles, default sizes, validation),
   `UiElementFactory.cpp`, `GalahStudio` element picker/icons/editor fields,
   `ProductRuntime`/tests, and `GalahHost` bindings if needed.
@@ -545,7 +546,7 @@ one is unchecked unless its open item is explicitly deferred.
   `reverse_delay`, `vocoder`/`frequency_shifter`) is in scope; if not, record it
   as backlog.
 - [ ] Record the UI project version bump plan (`StudioProject::kProjectVersion`
-  2 -> 3) and the new element names/styles.
+  3 -> 4) and the new element names/styles.
 
 ### Phase 1 - Model/IR stereo, routing and modulation primitives
 
@@ -612,8 +613,8 @@ one is unchecked unless its open item is explicitly deferred.
 - [ ] Extend `FootswitchControl` with momentary and action-bound behavior and
   add `TunerControl`; add gallery rows and live simulated examples for each.
 - [ ] Update `UiSpec`/`UiElementFactory`/GalahStudio element editor and icons
-  for new element types/styles/bindings; bump project version to v3, update
-  `docs/design/state-versions.md` and round-trip/migration/rejection tests.
+  for new element types/styles/bindings; bump project version to v4, update
+  `docs/design/state-versions.md` and round-trip/rejection tests.
 - [ ] Update the gallery row list and descriptions for every added component;
   build `ControlGallery-app` and capture the new rows in dark and light modes.
 
@@ -688,7 +689,7 @@ one is unchecked unless its open item is explicitly deferred.
   pretending a primitive covers them.
 - **UI schema/versioning:** adding element types/styles touches `UiSpec`,
   StudioProject project JSON and host/preview parity; keep the single mapping
-  and test v2 upgrades plus v3 rejection.
+  and test rejection of older project versions (no migration) and newer ones.
 - **Gallery layout:** every new row must derive height from preferred sizes
   and be captured in both themes; text clipping is a bug.
 - **Strict MIT compatibility:** all new DSP algorithms, fonts or assets must be

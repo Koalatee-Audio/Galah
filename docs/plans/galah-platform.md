@@ -504,7 +504,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
 - [ ] **G13 - GalahLab / GalahStudio / GalahHost split.** Implemented and
   merged (2026-12-27): split product authoring into a reusable pure-graph lab
   (`.galahlab.json`, v11 with graph chunk/JSON v9), a product UI studio
-  (`.galahstudio.zip`, archive v1 / project v2) and a host library that embeds
+  (`.galahstudio.zip`, archive v1 / project v3) and a host library that embeds
   the archive. Exposed parameters are explicit `exposed_value`/`exposed_output`
   graph nodes with inline typed configuration on `NodeDesc`; runtime file
   selection adds `exposed_file` nodes wired to loader file slots and

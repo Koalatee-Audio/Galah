@@ -216,7 +216,7 @@ are implemented. See `docs/design/state-versions.md` for the formats and
 - Current split formats (see `docs/design/state-versions.md`):
   `.galahlab.json` v11 (pure graph, positions, inline exposed-node config,
   `exposed_file` file wires and `subgraph` relative paths; graph chunk/JSON
-  v9); `.galahstudio.zip` archive v1, project JSON v2
+  v9); `.galahstudio.zip` archive v1, project JSON v3
   (`project.galahstudio.json` with metadata including `product.version`, UI
   spec/theme, `main.galahlab.json`, `labs/` dependency lab files and
   `resources/`); product state and `.galahpreset` v2 (outer layout embeds graph

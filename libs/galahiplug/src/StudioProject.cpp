@@ -404,8 +404,9 @@ bool StudioProject::LoadProjectJson(const std::string& json, std::string& error)
 
   const int version = versionIt->get<int>();
 
-  if (version < 1 || version > kProjectVersion)
-    return Fail(error, "unsupported project version " + std::to_string(version));
+  if (version != kProjectVersion)
+    return Fail(error, "unsupported project version " + std::to_string(version) +
+                           " (expected " + std::to_string(kProjectVersion) + ")");
 
   const auto mainIt = root.find("main");
 
