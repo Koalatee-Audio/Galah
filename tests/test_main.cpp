@@ -34,6 +34,7 @@ void RunProductSettingsChecks();
 void RunRecipeChecks();
 void RunProductStateChecks();
 void RunStudioProjectChecks();
+void RunTapTempoChecks();
 void RunUiSpecChecks();
 #endif
 
@@ -85,6 +86,7 @@ int main()
   RunProductStateChecks();
   RunRecipeChecks();
   RunStudioProjectChecks();
+  RunTapTempoChecks();
   RunUiSpecChecks();
 #endif
 

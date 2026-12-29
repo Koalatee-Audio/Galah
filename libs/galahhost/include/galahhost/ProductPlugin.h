@@ -21,6 +21,7 @@
 #include "galahhost/ProductEditor.h"
 #include "galahhost/ProductRuntime.h"
 #include "galahhost/ProductState.h"
+#include "galahhost/TapTempo.h"
 
 namespace galah::iplug
 {
@@ -72,7 +73,8 @@ protected:
   virtual ProcessorRegistry MakeRegistry() const;
 
   /** Runs a named UI action (a `button` element's action); a product
-   *  overrides this to handle its own actions. */
+   *  overrides this to handle its own actions. Built-in actions (for example
+   *  `tap-tempo`) are handled before the product override sees them. */
   virtual void OnUiAction(const std::string& /*action*/) {}
 
 #if defined(APP_API)
@@ -105,6 +107,13 @@ private:
   /** Input channel layout the host (or the standalone input mode) supplies to
    *  the graph. */
   galah::ChannelLayout HostInputLayout() const;
+
+  /** Handles a built-in product UI action; returns true when consumed. */
+  bool HandleBuiltInUiAction(const std::string& action);
+
+  /** Effective tempo for ProcessContext: host tempo when the host supplies one,
+   *  otherwise the standalone/tapped tempo. */
+  double CurrentTempo() const;
 
   /** Registers host parameters and finishes shared plugin setup after the
    *  project has been loaded. */
@@ -226,6 +235,8 @@ private:
   // Standalone input mode: true feeds both host input channels, false feeds
   // channel 1 only (duplicated for a stereo graph). Persisted per product.
   std::atomic<bool> mInputStereo{true};
+  // Standalone/tapped tempo used when the host supplies no valid tempo.
+  TapTempo mTapTempo;
   // Owned font names: Theme keeps pointers and the document supplies strings.
   std::string mBodyFont;
   std::string mDisplayFont;

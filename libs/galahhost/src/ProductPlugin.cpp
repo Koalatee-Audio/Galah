@@ -246,7 +246,11 @@ void ProductPlugin::AttachDocumentUi(::iplug::igraphics::IGraphics& graphics)
   };
   binding.storeIndex = [this](const std::string& id) { return mRuntime.StoreIndex(id); };
   binding.parameterActive = [this](const std::string& id) { return mRuntime.IsActive(id); };
-  binding.action = [this](const std::string& action) { OnUiAction(action); };
+  binding.action = [this](const std::string& action)
+  {
+    if (!HandleBuiltInUiAction(action))
+      OnUiAction(action);
+  };
   binding.bitmap = [this](const std::string& name)
   {
     const auto it = mBitmaps.find(name);
@@ -495,6 +499,29 @@ void ProductPlugin::ToggleInputStereo()
   mRuntime.RequestRebuild();
 }
 #endif // APP_API
+
+bool ProductPlugin::HandleBuiltInUiAction(const std::string& action)
+{
+  if (action == "tap-tempo")
+  {
+    const double nowSeconds = std::chrono::duration<double>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+    mTapTempo.Tap(nowSeconds);
+    return true;
+  }
+
+  return false;
+}
+
+double ProductPlugin::CurrentTempo() const
+{
+#if defined(APP_API)
+  return EffectiveTempo(0.0, mTapTempo.TempoBpm(), false);
+#else
+  return EffectiveTempo(GetTempo(), mTapTempo.TempoBpm(), true);
+#endif
+}
 
 galah::ChannelLayout ProductPlugin::HostInputLayout() const
 {
@@ -819,7 +846,8 @@ void ProductPlugin::ProcessBlock(::iplug::sample** inputs, ::iplug::sample** out
 
       galah::AudioBlock* inputPointers = mInputBlocks.data();
       galah::AudioBlock* outputPointers = mOutputBlocks.data();
-      graph->Process(galah::ProcessContext{chunk, GetTempo()}, &inputPointers, &outputPointers);
+      graph->Process(galah::ProcessContext{chunk, CurrentTempo()}, &inputPointers,
+                     &outputPointers);
 
       // A control node or control wire changed a RequiresPrepare parameter:
       // the main thread rebuilds the graph on its next idle.

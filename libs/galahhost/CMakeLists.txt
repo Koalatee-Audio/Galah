@@ -15,7 +15,8 @@ target_sources(galahhost INTERFACE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductSettings.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductState.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductStatus.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/StandardRegistry.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/StandardRegistry.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/TapTempo.cpp)
 
 target_link_libraries(galahhost INTERFACE Galah::galah Galah::galahiplug)
 

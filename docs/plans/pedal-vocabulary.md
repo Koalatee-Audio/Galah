@@ -58,8 +58,11 @@ new coverage is in `tests/test_synthesis.cpp`, `test_pitch.cpp`,
 `test_waveshaper.cpp`, `test_echo.cpp`, `test_recipes.cpp` and
 `test_product_runtime.cpp`. Phase 3 is next and is UI/Gallery/Studio work
 that needs off-screen captures and real interaction checks, so pick it up in
-an interactive mode; Phase 4's UI action/footswitch/tuner checks follow it,
-while its tap-tempo host behavior and validator pass still need to be done.
+an interactive mode; Phase 4's UI action/footswitch/tuner checks follow it.
+The Phase 4 tap-tempo helper/action wiring and effective-tempo fallback are
+implemented and unit-tested, but its UI-trigger interaction remains for an
+interactive pass; the validator/state-check pass also still needs to be run
+after the Phase 3 schema/UI changes.
 Runtime NAM/IR file selection
 (`nam_loader`/
 `ir_loader`, `exposed_file`, `file_selector`), host-driven input layout and
@@ -817,6 +820,16 @@ one is unchecked unless its open item is explicitly deferred.
 - [ ] Add built-in `tap-tempo` action and standalone tempo fallback in
   `ProductPlugin`; pass the effective tempo through `ProcessContext`; test
   tap averaging/clamping and host-tempo precedence.
+  - Implemented (2026-12-29, headless part done): `TapTempo` averages the last
+    4 tap intervals inside a 2 s timeout, clamps to 30..300 BPM and defaults
+    to 120; `ProductPlugin` consumes the built-in `tap-tempo` action before
+    product `OnUiAction` overrides, passes the effective tempo (host tempo in
+    plugin formats, tapped tempo in standalone) through `ProcessContext`.
+    `tests/test_tap_tempo.cpp` covers averaging, timeout reset, clamping,
+    reset and host-tempo precedence; release build of `BinChicken-app`
+    compiles the integration. Still open for UI interaction: invoke the action
+    from a bound footswitch/button once Phase 3 adds action-bound footswitches
+    and verify with a real click/capture.
 - [ ] Support action-bound footswitch elements through the existing
   `UiBinding::action` and GalahHost/GalahStudio previews; test parameter/action
   validation and UI captures.

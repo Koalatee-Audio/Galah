@@ -44,3 +44,11 @@
   UI state and must not create a host parameter.
 - Preset dropdown geometry and browser panel scale with the product theme;
   standalone footer controls must stay clear of the corner-resizer hit square.
+- Tap tempo (`galahhost/TapTempo.h`): `ProductPlugin` handles the built-in
+  `tap-tempo` UI action before calling the product's `OnUiAction` override.
+  Intervals inside a 2 s timeout are averaged over the last 4 taps and clamped
+  to 30..300 BPM; a longer gap starts a new tapping session without changing
+  the current tempo. Standalone (`APP_API`) always uses the tapped tempo
+  (default 120 BPM); plugin formats pass the host tempo when it is valid and
+  otherwise fall back to the tapped/standalone tempo. The effective tempo is
+  passed in every `ProcessContext` to `tempo_sync` and other control nodes.
