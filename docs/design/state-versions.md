@@ -24,7 +24,8 @@ documented step instead of a silent reinterpretation.
   work) keep the current graph chunk v9 / graph JSON v9 / GalahLab document
   v11. Phase 1 added `stereo_split`, `stereo_merge`, `pan`, `lfo`,
   `envelope_follower`, `vca` and `mod_delay` together with `svf`'s optional
-  `Mod` input and `mod_depth` parameter the same way. The Phase 1 stereo
+  `Mod` input and `mod_depth` parameter the same way. Phase 2's `is_mono` and
+  `is_stereo` nodes follow the same append-only rule. The Phase 1 stereo
   behavior of `nam_model`/`nam_loader`/`ir`/`ir_loader` also changes no stored
   fields: those nodes continue to decode unchanged and follow the host-supplied
   input layout at compile time (`ir`/`ir_loader` widen their output for a

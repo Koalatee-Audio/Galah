@@ -206,4 +206,42 @@ public:
 protected:
   void Evaluate(const ProcessContext& context) override;
 };
+
+/**
+ * Layout source: `out` is 1 when the containing graph's external input layout
+ * is mono and 0 when it is stereo. `Compile` delivers that layout through
+ * SetGraphInputLayout(); a composite subgraph reports the input layout it was
+ * compiled with.
+ */
+class IsMonoNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "is_mono"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void SetGraphInputLayout(ChannelLayout layout) override { mGraphInputLayout = layout; }
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  ChannelLayout mGraphInputLayout = ChannelLayout::Mono;
+};
+
+/**
+ * Layout source: `out` is 1 when the containing graph's external input layout
+ * is stereo and 0 when it is mono. Mutually exclusive with `is_mono`.
+ */
+class IsStereoNode final : public LogicNodeBase
+{
+public:
+  std::string_view TypeId() const override { return "is_stereo"; }
+  std::vector<ParameterDesc> GetParameterDescs() const override;
+  void SetGraphInputLayout(ChannelLayout layout) override { mGraphInputLayout = layout; }
+
+protected:
+  void Evaluate(const ProcessContext& context) override;
+
+private:
+  ChannelLayout mGraphInputLayout = ChannelLayout::Mono;
+};
 } // namespace galah

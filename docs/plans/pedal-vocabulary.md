@@ -41,7 +41,8 @@ Follow the existing design rules:
 ## Handoff - how to pick this up
 
 **Current state (2026-12-29):** Phase 0 decisions and Phase 1 are complete;
-Phases 2-5 remain open. Runtime NAM/IR file selection (`nam_loader`/
+Phase 2 is in progress (`is_mono`/`is_stereo` layout queries landed); Phases
+2-5 remain open. Runtime NAM/IR file selection (`nam_loader`/
 `ir_loader`, `exposed_file`, `file_selector`), host-driven input layout and
 fit/scale product windows landed separately on 2026-12-28. Phase 1 made
 `nam_model` share the layout-flexible per-channel `NamModelBank` with
@@ -56,8 +57,8 @@ canvas (verified by an off-screen capture and, on 2026-12-29 in Roam, with
 real mouse drags in GalahLab from the LFO output to the SVF and VCA `Mod`
 sockets; both wires connected on input port 1 and the preview stayed `ok`).
 GalahStudio's preview canvas shows product UI elements rather than graph
-ports; it runs the same compiled graph. The standard registry now registers 43
-type IDs; `LabTypes()` has 44 entries
+ports; it runs the same compiled graph. The standard registry now registers 45
+type IDs (`is_mono`/`is_stereo` added in Phase 2); `LabTypes()` has 46 entries
 including `subgraph`. Phase 1 verification: release build and
 `ctest --preset release`; ASan build of `galah_tests` and `ctest --preset
 asan` also passed. See `tests/test_nam.cpp`, `test_band_path.cpp`,
@@ -364,7 +365,7 @@ these additions fill its gaps. They are zero-audio-port logic nodes (unless
 noted) and must follow the existing one-incoming-control-wire-per-destination,
 domain snapping and control-cycle rules.
 
-**Layout queries (decided, pending implementation):**
+**Layout queries (decided, implemented 2026-12-29):**
 
 - `is_mono` and `is_stereo` are boolean logic sources for the **host-supplied
   external input layout of the graph they belong to**: the root graph reports
@@ -682,9 +683,17 @@ one is unchecked unless its open item is explicitly deferred.
 
 ### Phase 2 - Logic, pitch, synthesis, character and time-effect upgrades
 
-- [ ] Add `is_mono` and `is_stereo` logic nodes (decided semantics above) with
+- [x] Add `is_mono` and `is_stereo` logic nodes (decided semantics above) with
   compile-time layout context/output resolution and tests for root and
   subgraph graphs, Mono/Stereo input changes and control-wire use.
+  - Implemented (2026-12-29): `Processor::SetGraphInputLayout(ChannelLayout)`
+    called by `Compile` with the containing graph's external input layout
+    (widest of `GraphDesc::inputs`; nested composites keep their declared
+    layout). Nodes publish mutually exclusive Boolean `out` output parameters.
+    `tests/test_logic.cpp` covers metadata, direct evaluation, root Mono/Stereo
+    recompiles with a control wire, and subgraph declared Mono/Stereo layouts
+    inside a parent graph; registries and processor-contract/state-version
+    docs updated.
 - [ ] Add comparison/threshold (+ hysteresis), multi-way control
   lookup/selection, remap/curve and expanded math functions; add tests for
   domain snapping, non-finite inputs and stepped operators.

@@ -102,6 +102,10 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<UnitConversionNode>(); });
   registry.Register("select", [](const NodeDesc&)
                     { return std::make_unique<SelectNode>(); });
+  registry.Register("is_mono", [](const NodeDesc&)
+                    { return std::make_unique<IsMonoNode>(); });
+  registry.Register("is_stereo", [](const NodeDesc&)
+                    { return std::make_unique<IsStereoNode>(); });
 
   // File-backed nodes load from their opaque state. A failed load leaves the
   // node silent; the canvas shows the file name so a typo is visible.
@@ -250,6 +254,10 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "Converts a value between percent, linear, dB, Hz, kHz, samples and ms."},
     {"select", "", "", "Logic",
      "Picks A or B by its Select value."},
+    {"is_mono", "", "", "Logic",
+     "Reports 1 when the containing graph's external input is mono, 0 when it is stereo."},
+    {"is_stereo", "", "", "Logic",
+     "Reports 1 when the containing graph's external input is stereo, 0 when it is mono."},
     {"meter", "", "", "Utility",
      "Measures the signal's level without changing it; a product's UI can display it."},
     {"noise_gate", "", "", "Utility",

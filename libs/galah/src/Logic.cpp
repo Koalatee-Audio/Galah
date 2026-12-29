@@ -34,6 +34,15 @@ ParameterDesc MakeOutput(const char* id, const char* name, const char* descripti
                     std::numeric_limits<double>::infinity(), 0.0, unit, ParameterFlags::Output);
 }
 
+ParameterDesc MakeBooleanOutput(const char* id, const char* name, const char* description)
+{
+  ParameterDesc desc = MakeParam(id, name, description, 0.0, 1.0, 0.0, "",
+                                 ParameterFlags::Stepped | ParameterFlags::Boolean |
+                                   ParameterFlags::Output);
+  desc.valueLabels = {"No", "Yes"};
+  return desc;
+}
+
 double Param(const std::atomic<double>* values, int index)
 {
   return values != nullptr ? values[index].load(std::memory_order_relaxed) : 0.0;
@@ -323,5 +332,33 @@ void SelectNode::Evaluate(const ProcessContext& /*context*/)
 {
   const int select = static_cast<int>(std::lround(Param(mParameters, 0)));
   WriteOutput(3, select >= 1 ? Param(mParameters, 2) : Param(mParameters, 1));
+}
+
+// ---- IsMonoNode / IsStereoNode ----
+
+std::vector<ParameterDesc> IsMonoNode::GetParameterDescs() const
+{
+  return {MakeBooleanOutput(
+    "out", "Mono",
+    "1 when the containing graph's external input is mono, 0 when it is stereo. Use it to "
+    "switch a stereo-aware control or branch.")};
+}
+
+void IsMonoNode::Evaluate(const ProcessContext& /*context*/)
+{
+  WriteOutput(0, mGraphInputLayout == ChannelLayout::Mono ? 1.0 : 0.0);
+}
+
+std::vector<ParameterDesc> IsStereoNode::GetParameterDescs() const
+{
+  return {MakeBooleanOutput(
+    "out", "Stereo",
+    "1 when the containing graph's external input is stereo, 0 when it is mono. Use it to "
+    "switch a stereo-aware control or branch.")};
+}
+
+void IsStereoNode::Evaluate(const ProcessContext& /*context*/)
+{
+  WriteOutput(0, mGraphInputLayout == ChannelLayout::Stereo ? 1.0 : 0.0);
 }
 } // namespace galah

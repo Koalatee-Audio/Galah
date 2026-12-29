@@ -88,6 +88,8 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `TempoSyncNode` | `tempo_sync` | no audio ports | `division` (stepped 1/4..1/32), `out` (`Output`, ms) | turns a note division into ms from `ProcessContext::tempoBpm` |
 | `UnitConversionNode` | `unit_conversion` | no audio ports | `input`, `from`, `to`, `out` (`Output`) | percent/linear/dB/Hz/kHz/samples/ms conversions |
 | `SelectNode` | `select` | no audio ports | `select` (stepped A/B), `a`, `b`, `out` (`Output`) | chooses A or B |
+| `IsMonoNode` | `is_mono` | no audio ports | `out` (Boolean `Output`) | 1 when the containing graph's external input layout is mono, else 0; layout delivered by `Compile` via `SetGraphInputLayout` |
+| `IsStereoNode` | `is_stereo` | no audio ports | `out` (Boolean `Output`) | 1 when the containing graph's external input layout is stereo, else 0; mutually exclusive with `is_mono` |
 | `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor |
 
 **2026-12-27 split (implemented; legacy formats removed).** `value` remains an internal
@@ -192,16 +194,20 @@ decisions describe Phases 2-5 until those phases land.
   IR loading uses NAM's `nam::detail::load_wav_ir` channel-major kernels split
   into per-channel mono linear IR DSPs via `nam::get_dsp(dspData)`, without
   modifying third-party code.
-- **`is_mono` / `is_stereo` layout context.** These boolean logic sources
-  report the host-supplied external input layout of the containing graph: a
-  root graph reports the host application's input configuration (with the
-  lab/studio Mono/Stereo toggle as a test-only stand-in), and a subgraph
-  reports its declared external input layout. `Compile` delivers that layout
-  to the processor (for example `SetGraphInputLayout(ChannelLayout)`), and the
-  nodes publish mutually exclusive `Output` parameters `out` (1/0) in the
-  control pass. A layout change rebuilds/recompiles the graph and refreshes
-  those outputs through the normal rebuild lifecycle. Per-signal probing is
-  not part of these nodes.
+- **`is_mono` / `is_stereo` layout context (implemented 2026-12-29).** These
+  Boolean logic sources report the host-supplied external input layout of the
+  containing graph: a root graph reports the host application's input
+  configuration (with the lab/studio Mono/Stereo toggle as a test-only
+  stand-in), resolved by `Compile` as the widest layout on `GraphDesc::inputs`
+  (a graph with no external inputs defaults to mono). `Compile` delivers that
+  layout with `Processor::SetGraphInputLayout(ChannelLayout)` before
+  `Prepare()`, and the nodes publish mutually exclusive Boolean `Output`
+  parameters `out` (1/0) in the control pass. A nested `RuntimeGraph`
+  composite keeps the input layout it was compiled with (its declared
+  external input layout) and does not inherit the parent graph's layout. A
+  layout change rebuilds/recompiles the graph and refreshes those outputs
+  through the normal rebuild lifecycle. Per-signal probing is not part of
+  these nodes.
 - **Pitch shifter method/quality and detector.** `pitch_shift` exposes stepped
   `method` (`Time Domain` = dual delay-line crossfade; `Phase Vocoder` = STFT
   time-scale + resampling with phase propagation) and `quality`

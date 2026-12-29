@@ -67,6 +67,17 @@ public:
   virtual void SetChannelLayout(ChannelLayout /*layout*/) {}
 
   /**
+   * Compile-time layout context for logic sources that report the containing
+   * graph's external input layout (`is_mono`/`is_stereo`). Compile() calls
+   * this on each node with the layout resolved from this graph's external
+   * inputs; a graph with no external input defaults to mono. Nested
+   * RuntimeGraph composites keep the layout they were compiled with and do
+   * not forward a parent layout. Processors that do not query layout ignore
+   * it.
+   */
+  virtual void SetGraphInputLayout(ChannelLayout /*layout*/) {}
+
+  /**
    * Resolved layout of an output port once this processor's incoming layout
    * is known. Compile() uses this for wire validation, downstream layout
    * propagation, buffers and the graph's external outputs. Fixed-layout

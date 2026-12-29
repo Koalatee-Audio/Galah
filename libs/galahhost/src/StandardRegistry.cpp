@@ -110,6 +110,10 @@ ProcessorRegistry MakeStandardRegistry()
                     { return std::make_unique<UnitConversionNode>(); });
   registry.Register("select", [](const NodeDesc&)
                     { return std::make_unique<SelectNode>(); });
+  registry.Register("is_mono", [](const NodeDesc&)
+                    { return std::make_unique<IsMonoNode>(); });
+  registry.Register("is_stereo", [](const NodeDesc&)
+                    { return std::make_unique<IsStereoNode>(); });
 
 #ifdef GALAH_HAVE_NAM
   // File-backed nodes load from their opaque state; a failed load leaves the

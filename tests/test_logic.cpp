@@ -10,6 +10,7 @@
 #include "galah/GraphState.h"
 #include "galah/Logic.h"
 #include "galah/Mixer.h"
+#include "galah/Modulation.h"
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
 #include "test_harness.h"
@@ -85,6 +86,12 @@ galah::ProcessorRegistry MakeRegistry()
                     { return std::make_unique<galah::ExposedOutputNode>(); });
   registry.Register("scale_offset", [](const galah::NodeDesc&)
                     { return std::make_unique<galah::ScaleOffsetNode>(); });
+  registry.Register("is_mono", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::IsMonoNode>(); });
+  registry.Register("is_stereo", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::IsStereoNode>(); });
+  registry.Register("lfo", [](const galah::NodeDesc&)
+                    { return std::make_unique<galah::LfoProcessor>(); });
   return registry;
 }
 
@@ -472,5 +479,129 @@ void RunLogicChecks()
       compiled.graph->ProcessControl(galah::ProcessContext{0});
       CHECK_NEAR(compiled.graph->GetParameter(displayed), 0.25, 1e-12);
     }
+  }
+
+  // Layout query sources publish one Boolean Output parameter and read the
+  // graph layout delivered by Compile.
+  {
+    galah::IsMonoNode isMono;
+    galah::IsStereoNode isStereo;
+    CHECK_EQ(isMono.TypeId(), std::string_view("is_mono"));
+    CHECK_EQ(isStereo.TypeId(), std::string_view("is_stereo"));
+
+    const galah::LogicNodeBase* layoutNodes[2] = {&isMono, &isStereo};
+
+    for (const galah::LogicNodeBase* node : layoutNodes)
+    {
+      const std::vector<galah::ParameterDesc> descs = node->GetParameterDescs();
+      CHECK_EQ(descs.size(), std::size_t{1});
+      CHECK_EQ(descs[0].id, std::string("out"));
+      CHECK_EQ(descs[0].minValue, 0.0);
+      CHECK_EQ(descs[0].maxValue, 1.0);
+      CHECK_EQ(descs[0].defaultValue, 0.0);
+      CHECK(galah::HasFlag(descs[0].flags, galah::ParameterFlags::Output));
+      CHECK(galah::HasFlag(descs[0].flags, galah::ParameterFlags::Boolean));
+      CHECK_EQ(descs[0].valueLabels.size(), std::size_t{2});
+      CHECK(!descs[0].description.empty());
+    }
+
+    const auto evaluate = [](galah::LogicNodeBase& node, galah::ChannelLayout layout) {
+      galah::ParameterStore store;
+      store.Resize(1);
+      store.Set(0, 0.0);
+      node.SetParameterValues(store.Data(0));
+      node.SetOutputParameterValues(store.Data(0));
+      node.SetGraphInputLayout(layout);
+      node.Prepare({48000.0, 16});
+      node.ProcessControl(galah::ProcessContext{0});
+      return store.Get(0);
+    };
+
+    CHECK_EQ(evaluate(isMono, galah::ChannelLayout::Mono), 1.0);
+    CHECK_EQ(evaluate(isMono, galah::ChannelLayout::Stereo), 0.0);
+    CHECK_EQ(evaluate(isStereo, galah::ChannelLayout::Mono), 0.0);
+    CHECK_EQ(evaluate(isStereo, galah::ChannelLayout::Stereo), 1.0);
+  }
+
+  // Root graph queries follow the host-supplied external input layout, and a
+  // control wire can consume the Boolean output.
+  {
+    const auto checkRoot = [](galah::ChannelLayout layout, double expectedMono,
+                               double expectedStereo) {
+      galah::GraphDesc desc;
+      desc.nodes = {{.typeId = "is_mono"},
+                    {.typeId = "is_stereo"},
+                    {.typeId = "scale_offset", .parameters = {{"scale", 10.0}}},
+                    {.typeId = "mixer2", .parameters = {{"gain0", 1.0}, {"gain1", 0.0}}}};
+      desc.inputs = {{3, 0, layout}};
+      desc.outputs = {{3, 0}};
+      desc.controlWires = {{1, "out", 2, "input"}};
+
+      galah::CompileResult compiled = galah::Compile(desc, MakeRegistry());
+      CHECK(compiled.Succeeded());
+      if (!compiled.graph)
+        return;
+
+      compiled.graph->Prepare({48000.0, 4});
+      CHECK(!compiled.graph->ProcessControl(galah::ProcessContext{0}));
+      const int monoOut = FindPath(*compiled.graph, "n0/out");
+      const int stereoOut = FindPath(*compiled.graph, "n1/out");
+      const int scaledOut = FindPath(*compiled.graph, "n2/out");
+      CHECK(monoOut >= 0 && stereoOut >= 0 && scaledOut >= 0);
+      CHECK_EQ(compiled.graph->GetParameter(monoOut), expectedMono);
+      CHECK_EQ(compiled.graph->GetParameter(stereoOut), expectedStereo);
+      CHECK_EQ(compiled.graph->GetParameter(scaledOut), expectedStereo * 10.0);
+    };
+
+    checkRoot(galah::ChannelLayout::Mono, 1.0, 0.0);
+    checkRoot(galah::ChannelLayout::Stereo, 0.0, 1.0);
+  }
+
+  // A subgraph reports the external input layout it was compiled with (its
+  // declared layout), even when the containing parent graph has a different
+  // layout. The inner control pass wires is_stereo into an inner mixer gain;
+  // an inner LFO at 90 degrees produces 1.0 at frame 0.
+  {
+    const auto checkSubgraph = [&](galah::ChannelLayout innerLayout, double expectedOutput) {
+      galah::GraphDesc inner;
+      inner.nodes = {{.typeId = "is_stereo"},
+                     {.typeId = "lfo", .parameters = {{"waveform", 0.0}, {"rate", 1.0}, {"phase", 90.0}}},
+                     {.typeId = "mixer2", .parameters = {{"gain0", 1.0}, {"gain1", 0.0}}}};
+      inner.wires = {{1, 0, 2, 0}};
+      inner.inputs = {{2, 1, innerLayout}};
+      inner.outputs = {{2, 0}};
+      inner.controlWires = {{0, "out", 2, "gain0"}};
+
+      galah::ProcessorRegistry outerRegistry = MakeRegistry();
+      outerRegistry.Register("subgraph", [inner, base = MakeRegistry()](const galah::NodeDesc&) {
+        galah::CompileResult compiled = galah::Compile(inner, base);
+        return std::move(compiled.graph);
+      });
+
+      galah::GraphDesc outer;
+      outer.nodes = {{.typeId = "subgraph"}};
+      outer.outputs = {{0, 0}};
+
+      galah::CompileResult compiled = galah::Compile(outer, outerRegistry);
+      CHECK(compiled.Succeeded());
+      if (!compiled.graph)
+        return;
+
+      const galah::ChannelLayout outputLayout = compiled.graph->OutputLayout(0);
+      compiled.graph->Prepare({48000.0, 4});
+      const int channels = galah::ChannelCount(outputLayout);
+      double leftOut = 0.0;
+      double rightOut = 0.0;
+      double* outChannels[2] = {&leftOut, &rightOut};
+      galah::AudioBlock outBlock{outChannels, channels, 1};
+      galah::AudioBlock* outputs[1] = {&outBlock};
+      compiled.graph->Process(galah::ProcessContext{1}, nullptr, outputs);
+      CHECK_NEAR(leftOut, expectedOutput, 1e-9);
+      if (channels > 1)
+        CHECK_NEAR(rightOut, expectedOutput, 1e-9);
+    };
+
+    checkSubgraph(galah::ChannelLayout::Mono, 0.0);
+    checkSubgraph(galah::ChannelLayout::Stereo, 1.0);
   }
 }

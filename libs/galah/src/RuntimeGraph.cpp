@@ -718,6 +718,25 @@ public:
       }
     }
 
+    // Compile-time layout context for logic sources that report the containing
+    // graph's external input layout (is_mono/is_stereo). A graph with no
+    // external input defaults to mono. Nested RuntimeGraph composites keep the
+    // input layout they were compiled with (their declared external input
+    // layout) and do not forward the parent's layout.
+    ChannelLayout graphInputLayout = ChannelLayout::Mono;
+
+    for (const GraphEndpoint& endpoint : graph.inputs)
+    {
+      if (ChannelCount(endpoint.layout) > ChannelCount(graphInputLayout))
+        graphInputLayout = endpoint.layout;
+    }
+
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+    {
+      if (Processor* node = processors[static_cast<std::size_t>(nodeId)].get())
+        node->SetGraphInputLayout(graphInputLayout);
+    }
+
     // A node is structurally active when its own enabled flag is on and it is
     // not reachable only from an unselected output of a structural switch.
     // Start from the graph's external inputs, follow every wire except those
