@@ -51,10 +51,13 @@ DSPs), and removed `ir_stereo`/`StereoIrProcessor` (old graphs decode and fail
 compilation as an unknown type; no format bump, recorded in
 `docs/design/state-versions.md`). It added `stereo_split`, `stereo_merge`,
 `pan`, `lfo`, `envelope_follower`, `vca` and `mod_delay`, extended `svf` with
-`AllPass`/optional `Mod`/`mod_depth`, and styled `Mod` ports in the shared
-graph canvas (verified by an off-screen GalahLab capture; an actual mouse drag
-onto a Mod socket was not exercised in Den mode and remains a manual check).
-The standard registry now registers 43 type IDs; `LabTypes()` has 44 entries
+`AllPass`/optional `Mod`/`mod_depth`, and styled `Mod` ports in the graph
+canvas (verified by an off-screen capture and, on 2026-12-29 in Roam, with
+real mouse drags in GalahLab from the LFO output to the SVF and VCA `Mod`
+sockets; both wires connected on input port 1 and the preview stayed `ok`).
+GalahStudio's preview canvas shows product UI elements rather than graph
+ports; it runs the same compiled graph. The standard registry now registers 43
+type IDs; `LabTypes()` has 44 entries
 including `subgraph`. Phase 1 verification: release build and
 `ctest --preset release`; ASan build of `galah_tests` and `ctest --preset
 asan` also passed. See `tests/test_nam.cpp`, `test_band_path.cpp`,
@@ -664,10 +667,12 @@ one is unchecked unless its open item is explicitly deferred.
   unconnected mod inputs.
   - Implemented (2026-12-29): `GraphCanvasControl` draws `Mod` inputs as accent
     rounded squares with the port name; verified with an off-screen GalahLab
-    capture. `tests/test_routing.cpp`/`test_modulation.cpp`/`test_svf.cpp`
-    cover Compile validation and unconnected Mod reading silence. A live mouse
-    drag onto a Mod socket was not exercised in Den mode and remains a manual
-    check.
+    capture and a Roam-mode real-mouse drag check in GalahLab (LFO output to
+    SVF and VCA `Mod` sockets; both wires landed on input port 1 and the
+    preview stayed `ok`). `tests/test_routing.cpp`/`test_modulation.cpp`/
+    `test_svf.cpp` cover Compile validation and unconnected Mod reading
+    silence. GalahStudio's preview canvas shows UI elements rather than graph
+    ports and runs the same compiled graph.
 - [x] Register all new types and descriptions in the lab, studio and standard
   registries; update `docs/design/processor-contract.md` and any format docs.
   - Implemented (2026-12-29): all three registries updated (standard 43 type
