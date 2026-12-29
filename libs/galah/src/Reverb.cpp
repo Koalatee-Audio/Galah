@@ -18,6 +18,10 @@ constexpr int kNumAllpasses = 2;
 // Parameter order in the node's contiguous store range.
 constexpr int kParamMode = 0;
 constexpr int kParamReverb = 1;
+constexpr int kParamDecay = 2;
+constexpr int kParamDamping = 3;
+constexpr int kParamPreDelay = 4;
+constexpr int kParamLowCut = 5;
 
 struct Comb
 {
@@ -51,6 +55,8 @@ struct ReverbProcessor::ChannelState
     for (Allpass& allpass : mAllpasses)
       allpass.buf.assign(static_cast<std::size_t>(maxAp), 0.0);
 
+    mPreDelayCapacity = std::max(8, static_cast<int>(std::ceil(mSampleRate * 0.200)) + 2);
+    mPreDelayRing.assign(static_cast<std::size_t>(mPreDelayCapacity), 0.0);
     mMode = -1;
     Reset();
   }
@@ -69,6 +75,11 @@ struct ReverbProcessor::ChannelState
       std::fill(allpass.buf.begin(), allpass.buf.end(), 0.0);
       allpass.idx = 0;
     }
+
+    std::fill(mPreDelayRing.begin(), mPreDelayRing.end(), 0.0);
+    mPreDelayWrite = 0;
+    mLowCutPrevInput = 0.0;
+    mLowCutPrevOutput = 0.0;
   }
 
   void ApplyMode(int mode)
@@ -160,11 +171,12 @@ struct ReverbProcessor::ChannelState
       std::fill(allpass.buf.begin(), allpass.buf.begin() + allpass.size, 0.0);
     }
 
-    mFeedback = feedback;
-    mDamping = damping;
+    mBaseFeedback = feedback;
+    mBaseDamping = damping;
   }
 
-  void Process(Sample* buffer, int nFrames, int mode, double amount)
+  void Process(Sample* buffer, int nFrames, int mode, double amount, double decayPercent,
+               double dampingPercent, double preDelayMs, double lowCutHz)
   {
     if (mode != mMode)
       ApplyMode(mode);
@@ -172,9 +184,62 @@ struct ReverbProcessor::ChannelState
     if (amount <= 0.0001)
       return;
 
+    const double decayScale = std::clamp(decayPercent, 0.0, 100.0) / 50.0;
+    std::array<double, kNumCombs> feedback{};
+
+    for (int c = 0; c < kNumCombs; ++c)
+      feedback[static_cast<std::size_t>(c)] =
+        std::clamp(mBaseFeedback[static_cast<std::size_t>(c)] * decayScale, 0.0, 0.98);
+
+    // 50% damping keeps the selected mode's built-in character.
+    const double damping =
+      std::clamp(mBaseDamping + (std::clamp(dampingPercent, 0.0, 100.0) - 50.0) * 0.01, 0.0,
+                 0.98);
+
+    const double preDelaySamples =
+      std::clamp(preDelayMs, 0.0, 200.0) * 0.001 * mSampleRate;
+    const bool usePreDelay = preDelaySamples > 0.0;
+    const bool useLowCut = lowCutHz > 0.0;
+    double lowCutCoeff = 0.0;
+
+    if (useLowCut)
+    {
+      const double cutoff = std::clamp(lowCutHz, 1.0, 1000.0);
+      lowCutCoeff = std::exp(-2.0 * 3.14159265358979323846 * cutoff / mSampleRate);
+    }
+
     for (int i = 0; i < nFrames; ++i)
     {
       const double input = static_cast<double>(buffer[i]);
+      double wetInput = input;
+
+      if (usePreDelay)
+      {
+        mPreDelayRing[static_cast<std::size_t>(mPreDelayWrite)] = wetInput;
+        double position = static_cast<double>(mPreDelayWrite) - preDelaySamples;
+
+        while (position < 0.0)
+          position += static_cast<double>(mPreDelayCapacity);
+
+        while (position >= static_cast<double>(mPreDelayCapacity))
+          position -= static_cast<double>(mPreDelayCapacity);
+
+        const int base = static_cast<int>(position);
+        const double fraction = position - static_cast<double>(base);
+        const int next = (base + 1) % mPreDelayCapacity;
+        wetInput = mPreDelayRing[static_cast<std::size_t>(base)] * (1.0 - fraction) +
+                   mPreDelayRing[static_cast<std::size_t>(next)] * fraction;
+        mPreDelayWrite = (mPreDelayWrite + 1) % mPreDelayCapacity;
+      }
+
+      if (useLowCut)
+      {
+        const double high = lowCutCoeff * (mLowCutPrevOutput + wetInput - mLowCutPrevInput);
+        mLowCutPrevInput = wetInput;
+        mLowCutPrevOutput = dspmath::SanitizeState(high);
+        wetInput = mLowCutPrevOutput;
+      }
+
       double out = 0.0;
 
       for (int c = 0; c < kNumCombs; ++c)
@@ -182,11 +247,11 @@ struct ReverbProcessor::ChannelState
         Comb& comb = mCombs[static_cast<std::size_t>(c)];
         const double y =
           dspmath::SanitizeState(comb.buf[static_cast<std::size_t>(comb.idx)]);
-        comb.filterstore = dspmath::SanitizeState(y * (1.0 - mDamping) +
-                                                   comb.filterstore * mDamping);
+        comb.filterstore = dspmath::SanitizeState(y * (1.0 - damping) +
+                                                   comb.filterstore * damping);
         comb.buf[static_cast<std::size_t>(comb.idx)] =
-          dspmath::SanitizeState(input + comb.filterstore *
-                                            mFeedback[static_cast<std::size_t>(c)]);
+          dspmath::SanitizeState(wetInput + comb.filterstore *
+                                             feedback[static_cast<std::size_t>(c)]);
 
         if (++comb.idx >= comb.size)
           comb.idx = 0;
@@ -216,10 +281,15 @@ struct ReverbProcessor::ChannelState
 
   double mSampleRate = 48000.0;
   int mMode = -1;
-  double mDamping = 0.5;
-  std::array<double, kNumCombs> mFeedback = {0.8, 0.8, 0.8, 0.8};
+  double mBaseDamping = 0.5;
+  std::array<double, kNumCombs> mBaseFeedback = {0.8, 0.8, 0.8, 0.8};
   std::array<Comb, kNumCombs> mCombs;
   std::array<Allpass, kNumAllpasses> mAllpasses;
+  std::vector<double> mPreDelayRing;
+  int mPreDelayCapacity = 0;
+  int mPreDelayWrite = 0;
+  double mLowCutPrevInput = 0.0;
+  double mLowCutPrevOutput = 0.0;
 };
 
 ReverbProcessor::ReverbProcessor(ChannelLayout layout) : mLayout(layout) {}
@@ -247,7 +317,51 @@ std::vector<ParameterDesc> ReverbProcessor::GetParameterDescs() const
   reverb.defaultValue = 35.0;
   reverb.unit = "%";
 
-  return {mode, reverb};
+  ParameterDesc decay;
+  decay.id = "decay";
+  decay.name = "Decay";
+  decay.description =
+    "How long the reverb tail rings compared with the mode's built-in character. 50% keeps "
+    "the mode default; lower shortens the tail, higher lengthens it.";
+  decay.minValue = 0.0;
+  decay.maxValue = 100.0;
+  decay.defaultValue = 50.0;
+  decay.unit = "%";
+
+  ParameterDesc damping;
+  damping.id = "damping";
+  damping.name = "Damping";
+  damping.description =
+    "How quickly high frequencies fade in the tail. 50% keeps the mode default; lower is "
+    "brighter, higher is darker.";
+  damping.minValue = 0.0;
+  damping.maxValue = 100.0;
+  damping.defaultValue = 50.0;
+  damping.unit = "%";
+
+  ParameterDesc preDelay;
+  preDelay.id = "pre_delay";
+  preDelay.name = "Pre-Delay";
+  preDelay.description =
+    "A short gap in milliseconds before the reverb starts, separating the dry signal from "
+    "the tail.";
+  preDelay.minValue = 0.0;
+  preDelay.maxValue = 200.0;
+  preDelay.defaultValue = 0.0;
+  preDelay.unit = "ms";
+
+  ParameterDesc lowCut;
+  lowCut.id = "low_cut";
+  lowCut.name = "Low Cut";
+  lowCut.description =
+    "Removes low frequencies from the reverb input before the tail is built. 0 leaves the "
+    "low end untouched.";
+  lowCut.minValue = 0.0;
+  lowCut.maxValue = 1000.0;
+  lowCut.defaultValue = 0.0;
+  lowCut.unit = "Hz";
+
+  return {mode, reverb, decay, damping, preDelay, lowCut};
 }
 
 void ReverbProcessor::Prepare(const ProcessSetup& setup)
@@ -276,6 +390,10 @@ void ReverbProcessor::Process(const ProcessContext& context, AudioBlock* const* 
                 0, static_cast<int>(ReverbMode::Chamber));
   const double amount =
     std::clamp(mParameters[kParamReverb].load(std::memory_order_relaxed) * 0.01, 0.0, 1.0);
+  const double decay = mParameters[kParamDecay].load(std::memory_order_relaxed);
+  const double damping = mParameters[kParamDamping].load(std::memory_order_relaxed);
+  const double preDelay = mParameters[kParamPreDelay].load(std::memory_order_relaxed);
+  const double lowCut = mParameters[kParamLowCut].load(std::memory_order_relaxed);
 
   const int channels = ChannelCount(mLayout);
   const int frames = context.numFrames;
@@ -285,7 +403,8 @@ void ReverbProcessor::Process(const ProcessContext& context, AudioBlock* const* 
     Sample* output = outputs[0]->Channel(channel);
     const Sample* input = inputs[0]->Channel(channel);
     std::copy(input, input + frames, output);
-    mChannels[static_cast<std::size_t>(channel)].Process(output, frames, mode, amount);
+    mChannels[static_cast<std::size_t>(channel)].Process(output, frames, mode, amount, decay,
+                                                         damping, preDelay, lowCut);
   }
 }
 } // namespace galah

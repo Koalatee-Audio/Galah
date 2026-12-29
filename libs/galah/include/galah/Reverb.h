@@ -26,7 +26,12 @@ enum class ReverbMode : int
  * Four damped comb filters feed two allpass filters; the wet signal is added
  * to the dry one, so the dry level is never attenuated. `mode` picks the
  * character (Spring, Hall, Plate, Room, Chamber) and `reverb` is the wet
- * amount in percent. Zero latency, no allocation in Process().
+ * amount in percent. `decay` and `damping` (both 0..100, default 50) adjust
+ * the mode's built-in tail length and high-frequency damping around its
+ * default; `pre_delay` (0..200 ms) delays the wet path and `low_cut`
+ * (0..1000 Hz) removes lows from the reverb input. With the defaults the
+ * output matches the original mode character. Zero latency, no allocation in
+ * Process().
  */
 class ReverbProcessor final : public Processor
 {

@@ -206,9 +206,22 @@ void RunNewProcessorChecks()
   {
     galah::ReverbProcessor reverb;
     const std::vector<galah::ParameterDesc> descs = reverb.GetParameterDescs();
-    CHECK_EQ(descs.size(), std::size_t{2});
+    CHECK_EQ(descs.size(), std::size_t{6});
     CHECK_EQ(descs[0].id, std::string("mode"));
     CHECK_EQ(descs[1].id, std::string("reverb"));
+    CHECK_EQ(descs[2].id, std::string("decay"));
+    CHECK_EQ(descs[3].id, std::string("damping"));
+    CHECK_EQ(descs[4].id, std::string("pre_delay"));
+    CHECK_EQ(descs[5].id, std::string("low_cut"));
+    CHECK_EQ(descs[2].defaultValue, 50.0);
+    CHECK_EQ(descs[3].defaultValue, 50.0);
+    CHECK_EQ(descs[4].defaultValue, 0.0);
+    CHECK_EQ(descs[4].unit, std::string("ms"));
+    CHECK_EQ(descs[5].defaultValue, 0.0);
+    CHECK_EQ(descs[5].unit, std::string("Hz"));
+
+    for (const galah::ParameterDesc& desc : descs)
+      CHECK(!desc.description.empty());
 
     galah::ParameterStore store;
     FillStore(reverb, {{1, 0.0}}, store);
@@ -250,6 +263,109 @@ void RunNewProcessorChecks()
     const StereoBuffers outStereo = RunStereo(reverbStereo, stereoStore, left, right);
     CHECK_NEAR(MaxDifference(outStereo.left, outLeft), 0.0, 1e-12);
     CHECK_NEAR(MaxDifference(outStereo.right, outRight), 0.0, 1e-12);
+
+    const auto tailEnergy = [](const std::vector<double>& values, int first) {
+      double energy = 0.0;
+
+      for (int index = first; index < static_cast<int>(values.size()); ++index)
+        energy += std::abs(values[static_cast<std::size_t>(index)]);
+
+      return energy;
+    };
+
+    // Decay scales the tail length around the mode's default (50%).
+    {
+      galah::ReverbProcessor shortVerb;
+      galah::ReverbProcessor longVerb;
+      galah::ParameterStore shortStore;
+      galah::ParameterStore longStore;
+      FillStore(shortVerb, {{0, 1.0}, {1, 100.0}, {2, 10.0}}, shortStore);
+      FillStore(longVerb, {{0, 1.0}, {1, 100.0}, {2, 100.0}}, longStore);
+      const std::vector<double> shortTail = RunMono(shortVerb, shortStore, impulse);
+      const std::vector<double> longTail = RunMono(longVerb, longStore, impulse);
+      const double shortEnergy = tailEnergy(shortTail, 1024);
+      const double defaultEnergy = tailEnergy(tail, 1024);
+      const double longEnergy = tailEnergy(longTail, 1024);
+      CHECK(shortEnergy < defaultEnergy);
+      CHECK(defaultEnergy < longEnergy);
+      CHECK(longEnergy > shortEnergy * 1.5);
+    }
+
+    // Damping darkens the tail: a fully damped impulse response has less
+    // high-frequency energy (first-difference power) than a bright one.
+    {
+      galah::ReverbProcessor bright;
+      galah::ReverbProcessor dark;
+      galah::ParameterStore brightStore;
+      galah::ParameterStore darkStore;
+      FillStore(bright, {{0, 1.0}, {1, 100.0}, {3, 0.0}}, brightStore);
+      FillStore(dark, {{0, 1.0}, {1, 100.0}, {3, 100.0}}, darkStore);
+      const std::vector<double> brightOut = RunMono(bright, brightStore, impulse);
+      const std::vector<double> darkOut = RunMono(dark, darkStore, impulse);
+      double brightHighFrequency = 0.0;
+      double darkHighFrequency = 0.0;
+
+      for (int index = 1; index < static_cast<int>(impulse.size()); ++index)
+      {
+        const double brightDiff =
+          brightOut[static_cast<std::size_t>(index)] -
+          brightOut[static_cast<std::size_t>(index - 1)];
+        const double darkDiff =
+          darkOut[static_cast<std::size_t>(index)] -
+          darkOut[static_cast<std::size_t>(index - 1)];
+        brightHighFrequency += brightDiff * brightDiff;
+        darkHighFrequency += darkDiff * darkDiff;
+      }
+
+      CHECK(brightHighFrequency > darkHighFrequency);
+      CHECK(MaxDifference(brightOut, darkOut) > 1e-3);
+    }
+
+    // Pre-delay holds the wet onset back while the dry signal stays immediate.
+    {
+      galah::ReverbProcessor immediate;
+      galah::ReverbProcessor delayed;
+      galah::ParameterStore immediateStore;
+      galah::ParameterStore delayedStore;
+      FillStore(immediate, {{0, 3.0}, {1, 100.0}}, immediateStore); // Room
+      FillStore(delayed, {{0, 3.0}, {1, 100.0}, {4, 20.0}}, delayedStore);
+      const std::vector<double> immediateOut = RunMono(immediate, immediateStore, impulse);
+      const std::vector<double> delayedOut = RunMono(delayed, delayedStore, impulse);
+      CHECK_NEAR(immediateOut[0], 1.0, 1e-12);
+      CHECK_NEAR(delayedOut[0], 1.0, 1e-12);
+      // The first Room comb is 830 samples long; the 20 ms pre-delay moves
+      // the wet onset past that first echo.
+      CHECK(std::abs(immediateOut[830]) > 1e-6);
+      CHECK_NEAR(delayedOut[830], 0.0, 1e-12);
+      CHECK(MaxDifference(immediateOut, delayedOut) > 1e-3);
+    }
+
+    // Low cut removes low-frequency content from the reverb input.
+    {
+      galah::ReverbProcessor full;
+      galah::ReverbProcessor cut;
+      galah::ParameterStore fullStore;
+      galah::ParameterStore cutStore;
+      FillStore(full, {{0, 1.0}, {1, 100.0}, {5, 0.0}}, fullStore);
+      FillStore(cut, {{0, 1.0}, {1, 100.0}, {5, 500.0}}, cutStore);
+      const std::vector<double> fullOut =
+        RunMono(full, fullStore, std::vector<double>(4096, 1.0));
+      const std::vector<double> cutOut =
+        RunMono(cut, cutStore, std::vector<double>(4096, 1.0));
+      double fullMean = 0.0;
+      double cutMean = 0.0;
+
+      for (int index = 3072; index < 4096; ++index)
+      {
+        fullMean += fullOut[static_cast<std::size_t>(index)];
+        cutMean += cutOut[static_cast<std::size_t>(index)];
+      }
+
+      fullMean /= 1024.0;
+      cutMean /= 1024.0;
+      CHECK(fullMean > cutMean + 0.05);
+      CHECK(cutMean >= 1.0); // dry DC stays untouched
+    }
   }
 
   // ---- Band splitter composite node ----

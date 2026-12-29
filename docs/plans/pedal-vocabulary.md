@@ -715,8 +715,14 @@ one is unchecked unless its open item is explicitly deferred.
     Soft/Hard/Cubic/Fold tests and renders are unchanged;
     `tests/test_waveshaper.cpp` covers labels, indices, curves and
     oversampled settling.
-- [ ] Extend `reverb` with `decay`, `damping`/`tone` and `pre_delay` (and
+- [x] Extend `reverb` with `decay`, `damping`/`tone` and `pre_delay` (and
   optional low cut) with sane defaults; update golden tests and descriptions.
+  - Implemented (2026-12-29): appended `decay` and `damping` (0..100%,
+    default 50 = each mode's existing character), `pre_delay` (0..200 ms,
+    default 0) and `low_cut` (0..1000 Hz, default 0). Defaults preserve the
+    existing mode renders exactly; `tests/test_processors.cpp` covers the
+    metadata plus decay length, high-frequency damping, pre-delay onset and
+    low-cut behavior.
 - [x] Extend `echo` repeat damping/max-time policy and tests; verify PDC and
   tempo-sync behavior.
   - Implemented (2026-12-29): appended `damping` (0..100%, default 0 =

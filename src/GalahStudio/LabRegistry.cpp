@@ -276,7 +276,8 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"compressor", "", "", "Dynamics",
      "Reduces loud peaks so the signal sounds more even; amount, attack, release, ratio and mix."},
     {"reverb", "", "", "Reverb",
-     "Adds room-like reflections: Spring, Hall, Plate, Room or Chamber character."},
+     "Adds room-like reflections: Spring, Hall, Plate, Room or Chamber character, with decay, "
+     "damping, pre-delay and low cut."},
     {"nam_model", "model", "nam", "Models",
      "A neural amp model: emulates an amp or pedal from a trained model."},
     {"nam_loader", "file", "nam", "Models",

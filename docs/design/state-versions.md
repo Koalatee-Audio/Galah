@@ -26,8 +26,9 @@ documented step instead of a silent reinterpretation.
   `envelope_follower`, `vca` and `mod_delay` together with `svf`'s optional
   `Mod` input and `mod_depth` parameter the same way. Phase 2's `is_mono`,
   `is_stereo`, `oscillator` and `bitcrusher` nodes and the appended
-  `waveshaper` `Diode`/`Tube`/`Rectify` modes follow the same append-only
-  rule. The Phase 1 stereo
+  `waveshaper` `Diode`/`Tube`/`Rectify` modes plus the appended `echo`
+  `damping` and `reverb` `decay`/`damping`/`pre_delay`/`low_cut` parameters
+  follow the same append-only rule. The Phase 1 stereo
   behavior of `nam_model`/`nam_loader`/`ir`/`ir_loader` also changes no stored
   fields: those nodes continue to decode unchanged and follow the host-supplied
   input layout at compile time (`ir`/`ir_loader` widen their output for a
