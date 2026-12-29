@@ -707,8 +707,14 @@ one is unchecked unless its open item is explicitly deferred.
   (YIN), `oscillator` and `bitcrusher` with parameter/description metadata,
   latency and output-parameter tests; verify method/quality rebuilds update
   latency/PDC and no allocations occur in `Process()` (and ASan if available).
-- [ ] Append `Diode`, `Tube` (if kept) and `Rectify` modes to `waveshaper`;
+- [x] Append `Diode`, `Tube` (if kept) and `Rectify` modes to `waveshaper`;
   preserve existing mode indices and golden curves; add tests.
+  - Implemented (2026-12-29): appended `Diode` (asymmetric exponential),
+    `Tube` (smooth algebraic saturation, kept because it is distinct from
+    Soft/Bias) and `Rectify` (full-wave rectification) at indices 4-6. Existing
+    Soft/Hard/Cubic/Fold tests and renders are unchanged;
+    `tests/test_waveshaper.cpp` covers labels, indices, curves and
+    oversampled settling.
 - [ ] Extend `reverb` with `decay`, `damping`/`tone` and `pre_delay` (and
   optional low cut) with sane defaults; update golden tests and descriptions.
 - [ ] Extend `echo` repeat damping/max-time policy and tests; verify PDC and

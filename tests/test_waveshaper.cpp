@@ -60,10 +60,23 @@ void RunWaveshaperChecks()
     CHECK_EQ(descs.size(), std::size_t{2});
     CHECK_EQ(descs[0].id, std::string("mode"));
     CHECK(galah::HasFlag(descs[0].flags, galah::ParameterFlags::Stepped));
-    CHECK_EQ(descs[0].valueLabels.size(), std::size_t{4});
+    CHECK_EQ(descs[0].valueLabels.size(), std::size_t{7});
+    CHECK_EQ(descs[0].valueLabels[0], std::string("Soft"));
+    CHECK_EQ(descs[0].valueLabels[3], std::string("Fold"));
+    CHECK_EQ(descs[0].valueLabels[4], std::string("Diode"));
+    CHECK_EQ(descs[0].valueLabels[5], std::string("Tube"));
+    CHECK_EQ(descs[0].valueLabels[6], std::string("Rectify"));
+    CHECK_EQ(descs[0].maxValue, 6.0);
     CHECK_EQ(descs[1].id, std::string("oversample"));
     CHECK(galah::HasFlag(descs[1].flags, galah::ParameterFlags::RequiresPrepare));
     CHECK_EQ(descs[1].valueLabels.size(), std::size_t{3});
+    CHECK_EQ(static_cast<int>(galah::WaveshaperProcessor::Mode::Soft), 0);
+    CHECK_EQ(static_cast<int>(galah::WaveshaperProcessor::Mode::Hard), 1);
+    CHECK_EQ(static_cast<int>(galah::WaveshaperProcessor::Mode::Cubic), 2);
+    CHECK_EQ(static_cast<int>(galah::WaveshaperProcessor::Mode::Fold), 3);
+    CHECK_EQ(static_cast<int>(galah::WaveshaperProcessor::Mode::Diode), 4);
+    CHECK_EQ(static_cast<int>(galah::WaveshaperProcessor::Mode::Tube), 5);
+    CHECK_EQ(static_cast<int>(galah::WaveshaperProcessor::Mode::Rectify), 6);
   }
 
   // The oversampling factor sets the latency; 1x is a plain curve.
@@ -117,6 +130,45 @@ void RunWaveshaperChecks()
     // The fold stays bounded however hot the input is.
     const std::vector<double> hot = fold.Process(std::vector<double>(2048, 10.0));
     CHECK_NEAR(hot.back(), 0.0, 1e-9);
+  }
+
+  // Appended curves: asymmetric exponential diode, smooth algebraic tube and
+  // full-wave rectification. Existing curve indices above are unchanged.
+  {
+    Runner diode(4.0, 0.0);
+    const std::vector<double> diodeOut = diode.Process({0.0, 1.0, 2.0, -1.0, -2.0});
+    CHECK_NEAR(diodeOut[0], 0.0, 1e-12);
+    CHECK_NEAR(diodeOut[1], 1.0 - std::exp(-1.0), 1e-12);
+    CHECK_NEAR(diodeOut[2], 1.0 - std::exp(-2.0), 1e-12);
+    CHECK_NEAR(diodeOut[3], -(1.0 - std::exp(-1.5)) / 1.5, 1e-12);
+    CHECK_NEAR(diodeOut[4], -(1.0 - std::exp(-3.0)) / 1.5, 1e-12);
+    CHECK(diodeOut[1] > 0.0 && diodeOut[2] < 1.0);
+    CHECK(diodeOut[3] < 0.0 && diodeOut[4] > -2.0 / 3.0);
+
+    // The diode curve is asymmetric: equal positive/negative inputs do not
+    // produce equal magnitudes.
+    CHECK(std::fabs(diodeOut[1]) > std::fabs(diodeOut[3]));
+
+    Runner tube(5.0, 0.0);
+    const std::vector<double> tubeOut = tube.Process({0.0, 1.0, -2.0, 4.0});
+    CHECK_NEAR(tubeOut[0], 0.0, 1e-12);
+    CHECK_NEAR(tubeOut[1], 1.0 / std::sqrt(2.0), 1e-12);
+    CHECK_NEAR(tubeOut[2], -2.0 / std::sqrt(5.0), 1e-12);
+    CHECK_NEAR(tubeOut[3], 4.0 / std::sqrt(17.0), 1e-12);
+    CHECK(tubeOut[1] < std::tanh(1.0));
+
+    Runner rectify(6.0, 0.0);
+    const std::vector<double> rectifyOut = rectify.Process({0.5, -0.5, -2.0, 0.0});
+    CHECK_NEAR(rectifyOut[0], 0.5, 1e-12);
+    CHECK_NEAR(rectifyOut[1], 0.5, 1e-12);
+    CHECK_NEAR(rectifyOut[2], 2.0, 1e-12);
+    CHECK_NEAR(rectifyOut[3], 0.0, 1e-12);
+
+    // Oversampling still settles to the new curves on a constant input.
+    Runner oversampledDiode(4.0, 2.0);
+    const std::vector<double> settled =
+      oversampledDiode.Process(std::vector<double>(2048, 1.0));
+    CHECK_NEAR(settled.back(), 1.0 - std::exp(-1.0), 1e-6);
   }
 
   // A small low-frequency sine passes almost unchanged, delayed by exactly the

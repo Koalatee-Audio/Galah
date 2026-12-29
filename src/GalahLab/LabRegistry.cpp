@@ -204,7 +204,8 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"band_splitter", "", "", "Filters",
      "Splits one input into low, mid and high bands with BW2, LR2 or LR4 crossovers; each band has its own output."},
     {"waveshaper", "", "", "Distortion",
-     "Distorts the signal with a nonlinear curve. Oversampling reduces aliasing."},
+     "Distorts the signal with a soft, hard, cubic, fold, diode, tube or rectify curve; "
+     "oversampling reduces aliasing."},
     {"mixer2", "", "", "Routing", "Sums two inputs, each with its own level."},
     {"mixer3", "", "", "Routing", "Sums three inputs, each with its own level."},
     {"mixer4", "", "", "Routing", "Sums four inputs, each with its own level."},

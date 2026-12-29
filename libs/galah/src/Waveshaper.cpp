@@ -107,6 +107,22 @@ double WaveshaperProcessor::Shape(double sample, Mode mode)
       const double shifted = (sample + 1.0) / 4.0;
       return 4.0 * std::fabs(shifted - std::floor(shifted + 0.5)) - 1.0;
     }
+    case Mode::Diode:
+    {
+      // Asymmetric exponential clipping: the negative side saturates sooner
+      // (slope 1 at 0, limiting at -2/3) for diode-like even harmonics.
+      if (sample >= 0.0)
+        return 1.0 - std::exp(-sample);
+
+      return -(1.0 - std::exp(1.5 * sample)) / 1.5;
+    }
+    case Mode::Tube:
+    {
+      // Smooth algebraic saturation, gentler than tanh around the knee.
+      return sample / std::sqrt(1.0 + sample * sample);
+    }
+    case Mode::Rectify:
+      return std::fabs(sample);
   }
 
   return sample;
@@ -118,11 +134,14 @@ std::vector<ParameterDesc> WaveshaperProcessor::GetParameterDescs() const
   mode.id = "mode";
   mode.name = "Mode";
   mode.minValue = 0.0;
-  mode.maxValue = static_cast<double>(Mode::Fold);
+  mode.maxValue = static_cast<double>(Mode::Rectify);
   mode.defaultValue = static_cast<double>(Mode::Soft);
   mode.flags = ParameterFlags::Stepped;
-  mode.valueLabels = {"Soft", "Hard", "Cubic", "Fold"};
-  mode.description = "The distortion curve: soft rounds, hard clips, cubic is gentler, fold wraps.";
+  mode.valueLabels = {"Soft", "Hard", "Cubic", "Fold", "Diode", "Tube", "Rectify"};
+  mode.description =
+    "The distortion curve: Soft rounds gently, Hard clips, Cubic is a milder polynomial, Fold "
+    "wraps, Diode clips asymmetrically like diodes, Tube saturates smoothly, and Rectify flips "
+    "negative peaks up for octave-up fuzz.";
 
   // Read in Prepare(): the factor sizes the buffers and sets the latency.
   ParameterDesc oversample;
@@ -196,7 +215,7 @@ void WaveshaperProcessor::Process(const ProcessContext& context, AudioBlock* con
   const int frames = context.numFrames;
   const int rawMode =
     static_cast<int>(std::lround(mParameters[0].load(std::memory_order_relaxed)));
-  const Mode mode = static_cast<Mode>(std::clamp(rawMode, 0, static_cast<int>(Mode::Fold)));
+  const Mode mode = static_cast<Mode>(std::clamp(rawMode, 0, static_cast<int>(Mode::Rectify)));
 
   const int channels = ChannelCount(mLayout);
 

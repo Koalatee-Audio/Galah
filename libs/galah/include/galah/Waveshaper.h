@@ -27,10 +27,13 @@ class WaveshaperProcessor final : public Processor
 public:
   enum class Mode : int
   {
-    Soft = 0,  // tanh saturation
-    Hard = 1,  // clip at +/- 1
-    Cubic = 2, // x - x^3/3, normalized to +/- 1
-    Fold = 3   // fold back at +/- 1
+    Soft = 0,    // tanh saturation
+    Hard = 1,    // clip at +/- 1
+    Cubic = 2,   // x - x^3/3, normalized to +/- 1
+    Fold = 3,    // fold back at +/- 1
+    Diode = 4,   // asymmetric exponential diode clipping
+    Tube = 5,    // smooth algebraic saturation
+    Rectify = 6  // full-wave rectification (|x|)
   };
 
   explicit WaveshaperProcessor(ChannelLayout layout = ChannelLayout::Mono);
