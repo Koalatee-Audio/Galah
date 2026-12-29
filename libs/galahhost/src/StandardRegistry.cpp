@@ -5,6 +5,7 @@
 
 #include "galah/BandSplitter.h"
 #include "galah/Bias.h"
+#include "galah/Bitcrusher.h"
 #include "galah/Compressor.h"
 #include "galah/DcBlocker.h"
 #include "galah/Delay.h"
@@ -15,6 +16,7 @@
 #include "galah/Mixer.h"
 #include "galah/Modulation.h"
 #include "galah/NoiseGate.h"
+#include "galah/Oscillator.h"
 #include "galah/Reverb.h"
 #include "galah/Routing.h"
 #include "galah/SvfProcessor.h"
@@ -77,6 +79,10 @@ ProcessorRegistry MakeStandardRegistry()
                     { return std::make_unique<VcaProcessor>(); });
   registry.Register("mod_delay", [](const NodeDesc&)
                     { return std::make_unique<ModDelayProcessor>(); });
+  registry.Register("oscillator", [](const NodeDesc&)
+                    { return std::make_unique<OscillatorProcessor>(); });
+  registry.Register("bitcrusher", [](const NodeDesc&)
+                    { return std::make_unique<BitcrusherProcessor>(); });
   registry.Register("switch", [](const NodeDesc& node)
                     { return std::make_unique<SwitchProcessor>(
                         SwitchOutputsFromNode(node), false, SwitchSelectFromNode(node)); });

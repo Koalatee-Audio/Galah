@@ -38,6 +38,7 @@ void RunStereoChecks();
 void RunStructuralSwitchChecks();
 void RunSwitchChecks();
 void RunSvfChecks();
+void RunSynthesisChecks();
 void RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM
@@ -85,6 +86,7 @@ int main()
   RunStructuralSwitchChecks();
   RunSwitchChecks();
   RunSvfChecks();
+  RunSynthesisChecks();
   RunWaveshaperChecks();
 
 #ifdef GALAH_TESTS_HAVE_NAM

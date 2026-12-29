@@ -29,6 +29,7 @@ set(GALAH_TEST_SOURCES
   test_structural_switch.cpp
   test_switch.cpp
   test_svf.cpp
+  test_synthesis.cpp
   test_waveshaper.cpp)
 
 if(TARGET galah_nam_runtime)

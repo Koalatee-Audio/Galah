@@ -6,6 +6,7 @@
 add_library(galah_core STATIC
   src/BandSplitter.cpp
   src/Bias.cpp
+  src/Bitcrusher.cpp
   src/Chain.cpp
   src/Compressor.cpp
   src/DcBlocker.cpp
@@ -21,6 +22,7 @@ add_library(galah_core STATIC
   src/Mixer.cpp
   src/Modulation.cpp
   src/NoiseGate.cpp
+  src/Oscillator.cpp
   src/Product.cpp
   src/Reverb.cpp
   src/Routing.cpp

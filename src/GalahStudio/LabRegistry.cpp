@@ -5,6 +5,7 @@
 
 #include "galah/BandSplitter.h"
 #include "galah/Bias.h"
+#include "galah/Bitcrusher.h"
 #include "galah/Channels.h"
 #include "galah/Compressor.h"
 #include "galah/DcBlocker.h"
@@ -16,6 +17,7 @@
 #include "galah/Mixer.h"
 #include "galah/Modulation.h"
 #include "galah/NoiseGate.h"
+#include "galah/Oscillator.h"
 #include "galah/Reverb.h"
 #include "galah/Routing.h"
 #include "galah/SvfProcessor.h"
@@ -63,6 +65,10 @@ ProcessorRegistry MakeLabRegistry()
   registry.Register("vca", [](const NodeDesc&) { return std::make_unique<VcaProcessor>(); });
   registry.Register("mod_delay", [](const NodeDesc&)
                     { return std::make_unique<ModDelayProcessor>(); });
+  registry.Register("oscillator", [](const NodeDesc&)
+                    { return std::make_unique<OscillatorProcessor>(); });
+  registry.Register("bitcrusher", [](const NodeDesc&)
+                    { return std::make_unique<BitcrusherProcessor>(); });
   registry.Register("switch", [](const NodeDesc& node)
                     { return std::make_unique<SwitchProcessor>(
                         SwitchOutputsFromNode(node), false, SwitchSelectFromNode(node)); });
@@ -220,6 +226,10 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "Controls the signal's volume with a sample-rate control signal from the Mod input."},
     {"mod_delay", "", "", "Modulation",
      "A finely modulated delay for chorus, flanger, vibrato and tape-style wobble."},
+    {"oscillator", "", "", "Synth",
+     "A tone generator: sine, triangle, saw, square or pulse, with optional pitch modulation."},
+    {"bitcrusher", "", "", "Distortion",
+     "Lo-fi bit-depth reduction and sample hold for gritty digital distortion."},
     {"switch", "", "", "Routing",
      "Gates one input into one of N outputs, like a selector switch: exactly one output "
      "is open."},

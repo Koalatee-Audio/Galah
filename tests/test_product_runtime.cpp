@@ -446,6 +446,8 @@ void RunProductRuntimeChecks()
     CHECK(standard.Contains("mod_delay"));
     CHECK(standard.Contains("is_mono"));
     CHECK(standard.Contains("is_stereo"));
+    CHECK(standard.Contains("oscillator"));
+    CHECK(standard.Contains("bitcrusher"));
     CHECK(standard.Contains("exposed_value"));
     CHECK(standard.Contains("exposed_output"));
 #ifdef GALAH_HAVE_NAM
