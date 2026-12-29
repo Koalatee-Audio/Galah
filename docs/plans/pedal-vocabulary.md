@@ -39,12 +39,15 @@ Follow the existing design rules:
 ## Handoff - how to pick this up
 
 **Current state (2026-12-29):** the vocabulary review is complete and this
-plan is proposed; no processor, UI or format work from it has started. Runtime
-NAM/IR file selection (`nam_loader`/`ir_loader`, `exposed_file`, `file_selector`),
-host-driven input layout and fit/scale product windows landed separately on
-2026-12-28; GalahStudio project JSON is now v3 (`file_selector` was its last
-schema addition). None of these implement a Phase 0-6 item below. The plan and
-its links from `README.md`, `AGENTS.md`, `docs/plans/galah-platform.md` and
+plan is proposed. Runtime NAM/IR file selection (`nam_loader`/`ir_loader`,
+`exposed_file`, `file_selector`), host-driven input layout and fit/scale
+product windows landed separately on 2026-12-28; GalahStudio project JSON is
+now v3 (`file_selector` was its last schema addition). The `nam_loader` /
+`ir_loader` nodes already provide layout-flexible mono/stereo NAM and IR
+loading with one model instance per channel, which is groundwork for Phase 1,
+but the fixed `nam_model` / `ir` nodes are still mono, `ir_stereo` remains and
+no Phase 0-6 item below is complete or ticked yet. The plan and its links from
+`README.md`, `AGENTS.md`, `docs/plans/galah-platform.md` and
 `docs/design/processor-contract.md` are the only related changes.
 
 1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md` (if present),
@@ -101,7 +104,7 @@ Where the code lives:
 ### Processor types
 
 The core (`libs/galah` plus the `galahnam` nodes when NAM is built) currently
-registers 35 type IDs:
+registers 37 type IDs:
 
 | Area | Type IDs | Current capability |
 |---|---|---|
@@ -110,9 +113,9 @@ registers 35 type IDs:
 | Distortion | `waveshaper` | Soft, Hard, Cubic and Fold curves, bias before it, DC blocker after it, 1x/2x/4x oversampling. |
 | Dynamics | `compressor`, `noise_gate` | Feed-forward RMS compressor (amount, attack, release, ratio, mix); downward-expander gate (threshold, attack, close fade, detection smoothing, hold, hysteresis). |
 | Time/reverb | `echo`, `reverb` | Echo up to 1000 ms with feedback/mix and time-change crossfade; Spring/Hall/Plate/Room/Chamber reverb with one wet-amount control. |
-| Models/IR | `nam_model`, `ir`, `ir_stereo` | Currently fixed mono: mono NAM model, mono in/out IR, and a separate `ir_stereo` node for mono in -> two mono outputs (L/R). The plan changes this: NAM and IR handle stereo internally and `ir_stereo` is removed (see below). |
+| Models/IR | `nam_model`, `ir`, `ir_stereo`, `nam_loader`, `ir_loader` | Fixed nodes are still mono (mono NAM model, mono in/out IR, and `ir_stereo` for mono in -> two mono outputs L/R). The runtime-selectable `nam_loader`/`ir_loader` nodes added for file selection are already layout-flexible: stereo runs one model/IR instance per channel. The plan still changes `nam_model`/`ir` to handle stereo internally and removes `ir_stereo` (see below). |
 | Routing | `mixer2`, `mixer3`, `mixer4`, `downmix`, `upmix`, `switch`, `switch_structural`, `router` | Summing mixers with per-input gain (gains are unbounded, so negative/inverted mixes work), averaging downmix, duplicating upmix, 1->N switches and N->1 routers (2..8 ports). |
-| Control/logic | `value`, `exposed_value`, `exposed_output`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select` | Block-rate control pass; arithmetic, clamping, note-division-to-ms, unit conversion, A/B selection. |
+| Control/logic | `value`, `exposed_value`, `exposed_output`, `exposed_file`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select` | Block-rate control pass; arithmetic, clamping, note-division-to-ms, unit conversion, A/B selection, and file-exposure markers wired to loader file slots. |
 | Structure | `subgraph` | Reusable `.galahlab.json` component with derived ports and explode. |
 
 What the current set already does well:
@@ -166,7 +169,8 @@ What the current set already does well:
 `IconButtonControl`, `DialKnobControl`, `FootswitchControl`, `LedControl`,
 `GainMeterControl`, `OuterRoundedTabSwitchControl`, `SegmentStripControl`,
 `ChoiceStripControl`, `ToggleSwitchControl`, `SplitButtonControl`,
-`ListControl`, `ModalPopupControl`/`ModalStack`, `ConfirmModal`, `InfoModal`,
+`FileSelectorControl`, `ListControl`, `ModalPopupControl`/`ModalStack`,
+`ConfirmModal`, `InfoModal`,
 `ThemeModal`, `PresetDropdownControl`/`PresetMenuModal`, `ProductChrome`
 geometry/placeholders, GraphCanvasControl and `UiPlaceholderControl`.
 
@@ -211,9 +215,10 @@ Gaps in the kit and gallery for guitar/bass pedals:
   asks for them.
 
 Product UI element types today are: knob, slider, button, toggle, meter,
-label, panel, tab, footswitch, led and image. Any new element type or style
-must be added to `UiSpec`, `UiElementFactory`, GalahStudio's type picker/icons/
-editor fields, GalahHost's binding and the Control Gallery together.
+label, panel, tab, footswitch, led, image and file selector. Any new element
+type or style must be added to `UiSpec`, `UiElementFactory`, GalahStudio's
+type picker/icons/editor fields, GalahHost's binding and the Control Gallery
+together.
 
 ## Gap matrix by pedal family
 
@@ -555,11 +560,19 @@ one is unchecked unless its open item is explicitly deferred.
   channel (mono: one instance; stereo: two independent instances of the same
   model file), keep `lite`/latency behavior, and add mono/stereo tests
   including independent per-channel state.
+  - Partial groundwork (2026-12-28): `NamLoaderProcessor` (`nam_loader`) already
+    implements layout-flexible mono/per-channel-stereo loading and is covered
+    by `tests/test_nam.cpp`; `nam_model` itself is still fixed mono, so this
+    item remains open.
 - [ ] Remove `ir_stereo`/`StereoIrProcessor`; make `ir` follow the incoming
   wire and IR file rules above (all four mono/stereo combinations), implement
   the output-widening layout hook for mono wire + stereo IR, update the BandPath
   and registry tests/docs, and record the vocabulary removal/version decision
   in `docs/design/state-versions.md`.
+  - Partial groundwork (2026-12-28): `IrLoaderProcessor` (`ir_loader`) already
+    runs layout-flexible mono/per-channel stereo convolution for runtime file
+    selection; it does not yet implement stereo-wire + stereo-IR handling or
+    remove `ir_stereo`, so this item remains open.
 - [ ] Add `stereo_split`, `stereo_merge` and `pan` to `galah` with honest fixed
   ports/layout validation, parameter descriptions, tests (independent L/R,
   mono/stereo errors, pan law) and registry entries.
