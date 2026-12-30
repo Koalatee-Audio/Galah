@@ -40,6 +40,7 @@ public:
   , mEllipsize(ellipsize)
   , mCorners(corners)
   {
+    mDblAsSingleClick = true;
     mText = textStyle;
     mText.mVAlign = ::iplug::igraphics::EVAlign::Middle;
     mLabel.Set(label);

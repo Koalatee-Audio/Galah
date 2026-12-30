@@ -614,6 +614,12 @@ ControlGallery::ControlGallery(const InstanceInfo& info)
   GetParam(kKnobGain)->InitDouble("Gain", 0.0, -60.0, 12.0, 0.1, "dB");
   GetParam(kKnobMix)->InitDouble("Mix", 50.0, 0.0, 100.0, 1.0, "%");
   GetParam(kKnobTone)->InitDouble("Tone", 0.0, -12.0, 12.0, 0.1, "dB");
+  GetParam(kKnobFill)->InitDouble("Gain", 0.0, -60.0, 12.0, 0.1, "dB");
+  GetParam(kSliderGain)->InitDouble("Gain", 0.0, -60.0, 12.0, 0.1, "dB");
+  GetParam(kSliderBipolar)->InitDouble("Tone", 0.0, -12.0, 12.0, 0.1, "dB");
+  GetParam(kSliderVertical)->InitDouble("Mix", 50.0, 0.0, 100.0, 1.0, "%");
+  GetParam(kSliderBipolarVertical)->InitDouble("Tone", 0.0, -12.0, 12.0, 0.1, "dB");
+  GetParam(kSliderDisabled)->InitDouble("Gain", 0.0, -60.0, 12.0, 0.1, "dB");
   GetParam(kFootswitch)->InitBool("Footswitch", false);
   GetParam(kChoice)->InitDouble("Choice", 0.0, 0.0, 2.0, 1.0, "");
   GetParam(kKnobStepped)->InitEnum("Mode", 1, 4);
@@ -1173,19 +1179,19 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     const IRECT bipolarVerticalRect(verticalRect.R + 8.f, area.T,
                                     verticalRect.R + 8.f + verticalWidth, area.B);
     pViewport->AddChild(
-      new galah::iplug::SliderControl(defaultRect, kKnobGain, "Gain", theme,
+      new galah::iplug::SliderControl(defaultRect, kSliderGain, "Gain", theme,
                                       galah::iplug::SliderControl::kDefaultStyle),
       defaultRect);
     pViewport->AddChild(
-      new galah::iplug::SliderControl(bipolarRect, kKnobTone, "Tone", theme,
+      new galah::iplug::SliderControl(bipolarRect, kSliderBipolar, "Tone", theme,
                                       galah::iplug::SliderControl::kBipolarStyle),
       bipolarRect);
     pViewport->AddChild(
-      new galah::iplug::SliderControl(verticalRect, kKnobMix, "Mix", theme,
+      new galah::iplug::SliderControl(verticalRect, kSliderVertical, "Mix", theme,
                                       galah::iplug::SliderControl::kVerticalStyle),
       verticalRect);
     pViewport->AddChild(
-      new galah::iplug::SliderControl(bipolarVerticalRect, kKnobTone, "Tone", theme,
+      new galah::iplug::SliderControl(bipolarVerticalRect, kSliderBipolarVertical, "Tone", theme,
                                       galah::iplug::SliderControl::kBipolarVerticalStyle),
       bipolarVerticalRect);
   }
@@ -1274,7 +1280,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     row2 = row2.GetReducedFromLeft(248.f);
     const IRECT entryOffRect = row2.GetFromLeft(240.f);
 
-    auto* pSliderOff = new galah::iplug::SliderControl(sliderOffRect, kKnobGain, "Gain", theme);
+    auto* pSliderOff =
+      new galah::iplug::SliderControl(sliderOffRect, kSliderDisabled, "Gain", theme);
     pSliderOff->SetDisabled(true);
     pViewport->AddChild(pSliderOff, sliderOffRect);
     auto* pEntryOff = new galah::iplug::TextEntryControl(entryOffRect, "", theme, "disabled");
@@ -1410,7 +1417,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                         false, EDirection::Vertical, 3, false),
       knobTone);
     pViewport->AddChild(
-      new galah::iplug::DialKnobControl(knobFill, kKnobGain, theme, "Filled", knobStyle, false,
+      new galah::iplug::DialKnobControl(knobFill, kKnobFill, theme, "Filled", knobStyle, false,
                                         false, EDirection::Vertical, 0, true),
       knobFill);
   }
@@ -1430,11 +1437,11 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     const IVStyle meterStyle = DEFAULT_STYLE.WithShowValue(false).WithLabelText(
       IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody));
     const IRECT defaultRect(area.L, area.T, area.L + 72.f, area.T + 150.f);
-    const IRECT monoRect(area.L + 84.f, area.T, area.L + 132.f, area.T + 150.f);
-    const IRECT horizontalRect(area.L + 144.f, area.T, area.L + 300.f, area.T + 54.f);
-    const IRECT compactRect(area.L + 144.f, area.T + 66.f, area.L + 300.f, area.T + 90.f);
-    const IRECT tunerRect(area.L + 316.f, area.T, std::min(area.L + 516.f, area.R), area.B);
-    const IRECT customRect(area.L + 532.f, area.T, std::min(area.L + 604.f, area.R), area.T + 150.f);
+    const IRECT monoRect(area.L + 84.f, area.T, area.L + 164.f, area.T + 150.f);
+    const IRECT horizontalRect(area.L + 176.f, area.T, area.L + 376.f, area.T + 96.f);
+    const IRECT compactRect(area.L + 176.f, area.T + 108.f, area.L + 376.f, area.T + 132.f);
+    const IRECT tunerRect(area.L + 392.f, area.T, std::min(area.L + 592.f, area.R), area.B);
+    const IRECT customRect(area.L + 608.f, area.T, std::min(area.L + 680.f, area.R), area.T + 150.f);
 
     auto* defaultMeter =
       new galah::iplug::GainMeterControl(defaultRect, "OUT", meterStyle, theme);

@@ -50,6 +50,7 @@ public:
   , mShowLed(showLed)
   , mHasLabel(label != nullptr && *label != '\0')
   {
+    mDblAsSingleClick = true;
     mLabel.Set(mHasLabel ? label : "");
   }
 
@@ -64,6 +65,9 @@ public:
   , mShowLed(showLed)
   , mHasLabel(label != nullptr && *label != '\0')
   {
+    // Rapid taps arrive as WM_LBUTTONDBLCLK on Windows; treat them as ordinary
+    // clicks so a tap burst never drops presses.
+    mDblAsSingleClick = true;
     mLabel.Set(mHasLabel ? label : "");
   }
 

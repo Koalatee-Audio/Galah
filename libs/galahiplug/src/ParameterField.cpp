@@ -42,10 +42,9 @@ bool ParameterField::IsEnumerated() const
 
 IRECT ParameterField::ValueBounds(const IRECT& bounds) const
 {
-  const bool enumerated = IsEnumerated();
-  const float maxWidth = enumerated ? 140.f : 96.f;
-  const float fraction = enumerated ? 0.64f : 0.6f;
-  return bounds.GetFromRight(std::min(maxWidth, bounds.W() * fraction))
+  // Same field width for continuous and dropdown values so switching a
+  // parameter between kinds never jumps the layout.
+  return bounds.GetFromRight(std::min(96.f, bounds.W() * 0.6f))
     .GetPadded(0.f, -3.f, 0.f, -3.f);
 }
 

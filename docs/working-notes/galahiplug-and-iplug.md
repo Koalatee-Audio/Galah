@@ -20,6 +20,13 @@
   check `mRECT.Contains(x, y)` on release, like `ActionButtonControl` and
   `IconButtonControl`. (`PresetDropdownControl` had this bug and was unclickable
   until fixed.)
+- Rapid clicks on Windows arrive as `WM_LBUTTONDBLCLK` and iPlug routes those
+  to `OnMouseDblClick()` instead of `OnMouseDown()` unless the control sets
+  `mDblAsSingleClick = true`. Set it on press-toggle/tap controls (footswitches,
+  `ToggleControl`, action buttons) so fast bursts never drop clicks.
+- A control that opens numeric text entry from its value readout while
+  `valueIsEditable` is false must override `IsHit()`: `IVKnobControl::IsHit`
+  excludes the value bounds when the prompt is disabled.
 - In a CLAP build the unqualified name `Plugin` resolves to
   `clap::helpers::Plugin`'s injected class name, not the `iplug::Plugin` alias,
   so a product must write `iplug::Plugin` in its constructor initializer and

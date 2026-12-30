@@ -126,6 +126,7 @@ public:
   , mStyle(style)
   , mIconFont(iconFont)
   {
+    mDblAsSingleClick = true;
     SetStrings(label, offIcon, onIcon);
   }
 
@@ -143,6 +144,7 @@ public:
   , mOn(initialOn)
   , mOnToggle(std::move(onToggle))
   {
+    mDblAsSingleClick = true;
     SetStrings(label, offIcon, onIcon);
   }
 

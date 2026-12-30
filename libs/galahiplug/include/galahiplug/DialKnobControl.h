@@ -84,11 +84,31 @@ public:
     SetDirty(false);
   }
 
+  // iPlug's knob hit test skips the value readout when the prompt is disabled
+  // (the gallery/factory pass valueIsEditable = false), so include the styled
+  // value bounds explicitly; clicking it opens our numeric entry.
+  bool IsHit(float x, float y) const override
+  {
+    if (!mRECT.Contains(x, y))
+      return false;
+
+    if (mStyle.showValue && mValueBounds.Contains(x, y))
+      return true;
+
+    return mWidgetBounds.Contains(x, y);
+  }
+
   // PromptUserInput() would use IControl::mText, which is not the styled value
   // readout below the dial. Open the editor with the value style directly so
   // the field matches the rest of the UI.
   void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
   {
+    if (IsDisabled())
+    {
+      SetDirty(false);
+      return;
+    }
+
     if (mStyle.showValue && mValueBounds.Contains(x, y))
     {
       ::iplug::igraphics::IGraphics* pGraphics = GetUI();

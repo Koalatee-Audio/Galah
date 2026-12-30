@@ -225,8 +225,10 @@ private:
                  target.MH(), pBlend, 2.f);
   }
 
-  /** Panel background, ideal/clip zones, level bodies, peaks and labels shared
-   *  by the Mono, Horizontal and Compact adaptations. */
+  /** Compact, Mono and Horizontal adaptations of the Default meter language:
+   *  same zones, target line, body fill, peak line and dB scale. Compact keeps
+   *  a small framed strip; Mono is a single-channel vertical meter with scale;
+   *  Horizontal is a stacked two-bar meter with a bottom scale. */
   void DrawStyled(::iplug::igraphics::IGraphics& g)
   {
     using namespace ::iplug::igraphics;
@@ -242,12 +244,11 @@ private:
     const bool clipping = IsClipActive();
     const float labelHeight = LabelHeight();
 
-    // Shared frame: a recessed panel with the clip border signal.
-    g.FillRoundRect(mTheme.panel, mRECT, 3.f, pBlend);
-    g.DrawRoundRect(clipping ? mTheme.danger : mTheme.panelBorder, mRECT, 3.f, pBlend, 1.f);
-
     if (mMeterStyle == kCompactStyle)
     {
+      g.FillRoundRect(mTheme.panel, mRECT, 3.f, pBlend);
+      g.DrawRoundRect(clipping ? mTheme.danger : mTheme.panelBorder, mRECT, 3.f, pBlend, 1.f);
+
       const IRECT inner = mRECT.GetPadded(-2.f, -2.f, -2.f, -2.f);
       const float top = inner.T + labelHeight;
       const IRECT field(inner.L, top, inner.R, inner.B);
@@ -282,50 +283,32 @@ private:
 
     if (mMeterStyle == kHorizontalStyle)
     {
-      const IRECT inner = mRECT.GetPadded(-3.f, -3.f, -3.f, -3.f);
-      const float top = inner.T + labelHeight;
-      const IRECT field(inner.L, top, inner.R, inner.B);
-
-      if (field.W() <= 0.f || field.H() <= 0.f)
-        return;
-
-      DrawClipZone(g, field, true, pBlend);
-      DrawIdealBand(g, field, true, pBlend);
-
-      const float gap = std::max(2.f, field.H() * 0.14f);
-      const float barHeight = std::max(2.f, (field.H() - gap) * 0.5f);
-
-      for (int channel = 0; channel < 2; ++channel)
-      {
-        const float topEdge =
-          channel == 0 ? field.T : field.T + barHeight + gap;
-        const IRECT bar(field.L, topEdge, field.R, topEdge + barHeight);
-        const float value = channel == 0 ? left : right;
-        const float peak = mPeakValues[static_cast<std::size_t>(channel)];
-
-        if (value > 0.001f)
-        {
-          const IRECT fill(bar.L, bar.T + 1.f, bar.L + bar.W() * value, bar.B - 1.f);
-          g.FillRect(value >= 0.999f ? mTheme.danger : mTheme.dimText, fill, pBlend);
-        }
-
-        if (peak > 0.0001f)
-        {
-          const float x = bar.L + bar.W() * std::clamp(peak, 0.f, 1.f);
-          g.DrawLine(mTheme.text, x, bar.T, x, bar.B, pBlend, 2.5f);
-        }
-      }
-
-      DrawStyledLabel(g, labelHeight, clipping, pBlend);
-      if (clipping)
-        SetDirty(false);
+      DrawHorizontalStyled(g, left, right, clipping, pBlend);
       return;
     }
 
-    // Mono: one vertical bar centred in the same visual language.
-    const IRECT inner = mRECT.GetPadded(-3.f, -3.f, -3.f, -3.f);
-    const float top = inner.T + labelHeight;
-    const IRECT field(inner.L, top, inner.R, inner.B);
+    DrawMonoStyled(g, left, clipping, pBlend);
+  }
+
+  void DrawMonoStyled(::iplug::igraphics::IGraphics& g, float level, bool clipping,
+                      const ::iplug::igraphics::IBlend* pBlend)
+  {
+    using namespace ::iplug::igraphics;
+    const float labelHeight = LabelHeight();
+    const float labelBottom = labelHeight > 0.f ? mRECT.T + 2.f + labelHeight : mRECT.T;
+    const bool showScale = mRECT.W() >= 64.f;
+    const float scaleWidth = showScale ? std::min(30.f, mRECT.W() * 0.38f) : 0.f;
+    IRECT body = mRECT;
+
+    if (showScale)
+    {
+      if (mScaleSide == MeterScaleSide::Left)
+        body.L += scaleWidth;
+      else
+        body.R -= scaleWidth;
+    }
+
+    const IRECT field(body.L, labelBottom, body.R, mRECT.B);
 
     if (field.W() <= 0.f || field.H() <= 0.f)
       return;
@@ -333,24 +316,147 @@ private:
     DrawClipZone(g, field, false, pBlend);
     DrawIdealBand(g, field, false, pBlend);
 
-    const float barWidth = std::clamp(field.W() * 0.45f, 6.f, 24.f);
+    const float barWidth = std::clamp(field.W() * 0.44f, 6.f, 22.f);
     const IRECT bar(field.MW() - barWidth * 0.5f, field.T + 1.f, field.MW() + barWidth * 0.5f,
                     field.B - 1.f);
-    const float height = bar.H() * left;
+    const float height = bar.H() * level;
 
     if (height > 0.5f)
     {
-      g.FillRect(left >= 0.999f ? mTheme.danger : mTheme.dimText,
+      g.FillRect(level >= 0.999f ? mTheme.danger : mTheme.dimText,
                  IRECT(bar.L, bar.B - height, bar.R, bar.B), pBlend);
     }
 
     if (mPeakValues[0] > 0.0001f)
     {
       const float y = bar.B - bar.H() * std::clamp(mPeakValues[0], 0.f, 1.f);
-      g.DrawLine(mTheme.text, bar.L - 3.f, y, bar.R + 3.f, y, pBlend, 2.5f);
+      g.DrawLine(mTheme.text, bar.L - 4.f, y, bar.R + 4.f, y, pBlend, 2.5f);
+    }
+
+    if (showScale)
+    {
+      static const int kMarkers[] = {0, -6, -12, -18, -24, -36, -48};
+
+      for (int db : kMarkers)
+      {
+        if (db > mHighRangeDB || db < mLowRangeDB)
+          continue;
+
+        const float y = field.B - field.H() * PosForDb(static_cast<float>(db));
+        const IColor color =
+          db == 0 ? mTheme.text.WithOpacity(0.8f) : mTheme.dimText.WithOpacity(0.6f);
+        g.DrawLine(color, field.L + 1.f, y, field.R - 1.f, y, pBlend, db == 0 ? 2.f : 1.f);
+      }
+
+      static const int kLabels[] = {0, -12, -24, -36};
+
+      for (int db : kLabels)
+      {
+        if (db > mHighRangeDB || db < mLowRangeDB)
+          continue;
+
+        const float y = field.B - field.H() * PosForDb(static_cast<float>(db));
+        WDL_String str;
+        str.SetFormatted(16, "%d", db);
+        const IRECT labelRect =
+          mScaleSide == MeterScaleSide::Left
+            ? IRECT(mRECT.L, y - 7.f, body.L - 3.f, y + 7.f)
+            : IRECT(body.R + 3.f, y - 7.f, mRECT.R, y + 7.f);
+        const IText scaleText =
+          IText(mTheme.textSmall,
+                mScaleSide == MeterScaleSide::Left ? EAlign::Far : EAlign::Near,
+                db == 0 ? mTheme.text : mTheme.dimText.WithOpacity(0.85f))
+            .WithFont(mTheme.fontBody);
+        g.DrawText(scaleText, str.Get(), labelRect, pBlend);
+      }
+    }
+
+    DrawStyledLabel(g, labelHeight, clipping, pBlend, body);
+
+    if (clipping)
+      SetDirty(false);
+  }
+
+  void DrawHorizontalStyled(::iplug::igraphics::IGraphics& g, float left, float right,
+                            bool clipping, const ::iplug::igraphics::IBlend* pBlend)
+  {
+    using namespace ::iplug::igraphics;
+    const float labelHeight = LabelHeight();
+    const float labelBottom = labelHeight > 0.f ? mRECT.T + 2.f + labelHeight : mRECT.T;
+    const bool showScale = mRECT.H() >= 64.f;
+    const float scaleHeight = showScale ? std::min(mTheme.textSmall + 4.f, mRECT.H() * 0.22f) : 0.f;
+    const IRECT field(mRECT.L, labelBottom, mRECT.R, mRECT.B - scaleHeight);
+
+    if (field.W() <= 0.f || field.H() <= 0.f)
+      return;
+
+    DrawClipZone(g, field, true, pBlend);
+    DrawIdealBand(g, field, true, pBlend);
+
+    const float gap = std::clamp(field.H() * 0.12f, 3.f, 6.f);
+    const float barHeight = std::clamp((field.H() - gap) * 0.34f, 4.f, 14.f);
+    const float totalHeight = barHeight * 2.f + gap;
+    const float barsTop = field.MH() - totalHeight * 0.5f;
+
+    for (int channel = 0; channel < 2; ++channel)
+    {
+      const float top = barsTop + static_cast<float>(channel) * (barHeight + gap);
+      const IRECT bar(field.L, top, field.R, top + barHeight);
+      const float value = channel == 0 ? left : right;
+      const float peak = mPeakValues[static_cast<std::size_t>(channel)];
+
+      if (value > 0.001f)
+      {
+        const IRECT fill(bar.L, bar.T + 1.f, bar.L + bar.W() * value, bar.B - 1.f);
+        g.FillRect(value >= 0.999f ? mTheme.danger : mTheme.dimText, fill, pBlend);
+      }
+
+      if (peak > 0.0001f)
+      {
+        const float x = bar.L + bar.W() * std::clamp(peak, 0.f, 1.f);
+        g.DrawLine(mTheme.text, x, bar.T - 1.f, x, bar.B + 1.f, pBlend, 2.5f);
+      }
+    }
+
+    if (showScale)
+    {
+      static const int kMarkers[] = {0, -6, -12, -18, -24, -36, -48};
+
+      for (int db : kMarkers)
+      {
+        if (db > mHighRangeDB || db < mLowRangeDB)
+          continue;
+
+        const float x = field.L + field.W() * PosForDb(static_cast<float>(db));
+        const IColor color =
+          db == 0 ? mTheme.text.WithOpacity(0.8f) : mTheme.dimText.WithOpacity(0.6f);
+        g.DrawLine(color, x, field.T + 1.f, x, field.B - 1.f, pBlend, db == 0 ? 2.f : 1.f);
+      }
+
+      static const int kLabels[] = {0, -12, -24, -36};
+      const float fontSize =
+        std::min(mTheme.textSmall, std::max(8.f, scaleHeight - 2.f));
+      const float boxWidth = std::max(fontSize * 2.2f, 28.f);
+
+      for (int db : kLabels)
+      {
+        if (db > mHighRangeDB || db < mLowRangeDB)
+          continue;
+
+        const float x = field.L + field.W() * PosForDb(static_cast<float>(db));
+        WDL_String str;
+        str.SetFormatted(16, "%d", db);
+        const float boxLeft = std::clamp(x - boxWidth * 0.5f, mRECT.L, mRECT.R - boxWidth);
+        const IRECT labelRect(boxLeft, mRECT.B - scaleHeight, boxLeft + boxWidth, mRECT.B);
+        const IText labelText =
+          IText(fontSize, EAlign::Center, db == 0 ? mTheme.text : mTheme.dimText.WithOpacity(0.85f))
+            .WithFont(mTheme.fontBody);
+        g.DrawText(labelText, str.Get(), labelRect, pBlend);
+      }
     }
 
     DrawStyledLabel(g, labelHeight, clipping, pBlend);
+
     if (clipping)
       SetDirty(false);
   }
@@ -370,15 +476,15 @@ private:
   }
 
   void DrawStyledLabel(::iplug::igraphics::IGraphics& g, float labelHeight, bool clipping,
-                       const ::iplug::igraphics::IBlend* pBlend) const
+                       const ::iplug::igraphics::IBlend* pBlend,
+                       const ::iplug::igraphics::IRECT& area) const
   {
     using namespace ::iplug::igraphics;
 
     if (!HasStyledLabel() || labelHeight <= 0.f)
       return;
 
-    const IRECT labelRow(mRECT.L + 3.f, mRECT.T + 2.f, mRECT.R - 3.f,
-                         mRECT.T + 2.f + labelHeight);
+    const IRECT labelRow(area.L, mRECT.T + 2.f, area.R, mRECT.T + 2.f + labelHeight);
 
     if (clipping)
       g.FillRect(mTheme.danger, labelRow, pBlend);
@@ -387,6 +493,12 @@ private:
       IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody);
     g.DrawText(labelText, FitText(g, GetLabelStr(), labelText, labelRow.W()).Get(), labelRow,
                pBlend);
+  }
+
+  void DrawStyledLabel(::iplug::igraphics::IGraphics& g, float labelHeight, bool clipping,
+                       const ::iplug::igraphics::IBlend* pBlend) const
+  {
+    DrawStyledLabel(g, labelHeight, clipping, pBlend, mRECT);
   }
 
   void ClearStaleMeter()
