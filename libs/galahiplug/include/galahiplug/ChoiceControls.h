@@ -6,38 +6,132 @@
 #include <utility>
 #include <vector>
 
-#include "galahiplug/SegmentStripControl.h"
+#include "galahiplug/DrawHelpers.h"
 #include "galahiplug/Theme.h"
 
 namespace galah::iplug
 {
 /**
- * A row of mutually exclusive choices bound to one stepped parameter.
- * SegmentStripControl supplies the geometry; the labels come from the caller
- * ("Clean"/"Dirty"), so a product is never stuck with "A/B". An empty strip
- * label leaves the row with segments only.
+ * A row of mutually exclusive choices bound to one stepped parameter: an
+ * optional strip label followed by joined segments with rounded outer corners.
+ * The labels come from the caller ("Clean"/"Dirty"), so a product is never
+ * stuck with "A/B"; an empty strip label leaves just the segments.
  */
-class ChoiceStripControl final : public SegmentStripControl
+class ChoiceStripControl final : public ::iplug::igraphics::IControl
 {
 public:
   ChoiceStripControl(const ::iplug::igraphics::IRECT& bounds, int paramIdx,
                      const ::iplug::igraphics::IText& textStyle, const Theme& theme,
                      std::vector<std::string> labels, std::string stripLabel = {})
-  : SegmentStripControl(bounds, {paramIdx}, textStyle, theme, theme.accent, theme.panel)
+  : ::iplug::igraphics::IControl(bounds, paramIdx)
+  , mTheme(theme)
+  , mOnColor(theme.accent)
+  , mOffColor(theme.panel)
   , mLabels(std::move(labels))
   , mStripLabel(std::move(stripLabel))
   {
+    mText = textStyle;
+    mText.mAlign = ::iplug::igraphics::EAlign::Center;
+    mText.mVAlign = ::iplug::igraphics::EVAlign::Middle;
+
+    mLabelText = textStyle;
+    mLabelText.mAlign = ::iplug::igraphics::EAlign::Near;
+    mLabelText.mFGColor = theme.text;
   }
 
-protected:
-  int NumSegments() const override
+  void Draw(::iplug::igraphics::IGraphics& g) override
+  {
+    constexpr float kRadius = 4.f;
+    const ::iplug::igraphics::IBlend* pBlend = IsDisabled() ? &mBlend : nullptr;
+    const int segments = NumSegments();
+
+    UpdateSizes(g);
+    g.DrawText(mLabelText, mStripLabel.c_str(), LabelRect(), pBlend);
+
+    for (int i = 0; i < segments; i++)
+    {
+      const ::iplug::igraphics::IRECT r = SegmentRect(i);
+      float tl = 0.f;
+      float tr = 0.f;
+      float bl = 0.f;
+      float br = 0.f;
+
+      if (i == 0)
+      {
+        tl = kRadius;
+        bl = kRadius;
+      }
+      if (i == segments - 1)
+      {
+        tr = kRadius;
+        br = kRadius;
+      }
+
+      g.FillRoundRect(IsSegmentActive(i) ? mOnColor : mOffColor, r, tl, tr, bl, br, pBlend);
+
+      if (i > 0)
+        g.DrawLine(mTheme.panelBorder, r.L, mRECT.T + 2.f, r.L, mRECT.B - 2.f, pBlend, 1.f);
+
+      g.DrawText(mText, SegmentLabel(i), r, pBlend);
+    }
+
+    g.DrawRoundRect(mTheme.panelBorder, FramedButtonRect(StripRect()), kRadius, pBlend, 1.f);
+  }
+
+  void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
+  {
+    mPressedSegment = -1;
+
+    if (!mod.L || IsDisabled() || !mRECT.Contains(x, y))
+      return;
+
+    const int segment = GetSegmentForPoint(x, y);
+
+    if (segment >= 0) // the label is not a button
+      mPressedSegment = segment;
+
+    SetDirty(false);
+  }
+
+  void OnMouseUp(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
+  {
+    (void)mod;
+    const int pressed = mPressedSegment;
+    mPressedSegment = -1;
+
+    if (pressed < 0)
+      return;
+
+    if (!mRECT.Contains(x, y) || IsDisabled() || GetSegmentForPoint(x, y) != pressed)
+    {
+      SetDirty(false);
+      return;
+    }
+
+    ActivateSegment(pressed);
+  }
+
+  void OnMouseOut() override
+  {
+    ::iplug::igraphics::IControl::OnMouseOut();
+    mPressedSegment = -1;
+  }
+
+  int GetValIdxForPos(float x, float y) const override
+  {
+    return GetSegmentForPoint(x, y);
+  }
+
+private:
+  static constexpr float kLabelPadding = 6.f;
+  static constexpr float kSegmentTextPadding = 6.f;
+
+  int NumSegments() const
   {
     return std::max(1, static_cast<int>(mLabels.size()));
   }
 
-  const char* StripLabel() const override { return mStripLabel.c_str(); }
-
-  const char* SegmentLabel(int segment) const override
+  const char* SegmentLabel(int segment) const
   {
     if (segment < 0 || segment >= static_cast<int>(mLabels.size()))
       return "";
@@ -45,7 +139,7 @@ protected:
     return mLabels[static_cast<std::size_t>(segment)].c_str();
   }
 
-  bool IsSegmentActive(int segment) const override
+  bool IsSegmentActive(int segment) const
   {
     const ::iplug::IParam* param = GetParam();
     const double min = param != nullptr ? param->GetMin() : 0.0;
@@ -53,7 +147,7 @@ protected:
     return segment == static_cast<int>(std::lround(value - min));
   }
 
-  void ActivateSegment(int segment) override
+  void ActivateSegment(int segment)
   {
     const ::iplug::IParam* param = GetParam();
     const double min = param != nullptr ? param->GetMin() : 0.0;
@@ -63,142 +157,68 @@ protected:
     SetDirty(false);
   }
 
-private:
-  std::vector<std::string> mLabels;
-  std::string mStripLabel;
-};
-
-/**
- * A physical multi-position toggle bound to one stepped parameter: a chrome
- * bezel with a bat lever that rests at the active position, and a label per
- * position beside it. Clicking a label selects it; clicking the bezel advances
- * to the next position. This is the amp/pedal-style switch, as opposed to the
- * flat ChoiceStripControl.
- */
-class ToggleSwitchControl final : public ::iplug::igraphics::IControl
-{
-public:
-  ToggleSwitchControl(const ::iplug::igraphics::IRECT& bounds, int paramIdx, const Theme& theme,
-                      std::vector<std::string> labels)
-  : ::iplug::igraphics::IControl(bounds, paramIdx)
-  , mTheme(theme)
-  , mLabels(std::move(labels))
+  void UpdateSizes(::iplug::igraphics::IGraphics& g)
   {
-  }
+    ::iplug::igraphics::IRECT measured;
+    g.MeasureText(mLabelText, mStripLabel.c_str(), measured);
+    mLabelWidth = measured.W() + kLabelPadding;
 
-  void Draw(::iplug::igraphics::IGraphics& g) override
-  {
-    const ::iplug::igraphics::IBlend* pBlend = IsDisabled() ? &mBlend : nullptr;
-    const ::iplug::igraphics::IRECT bezel = BezelBounds();
-    const float radius = 0.5f * std::min(bezel.W(), bezel.H()) * 0.9f;
-    const float cx = bezel.MW();
-    const float cy = bezel.MH();
+    float maxLabelWidth = 0.f;
 
-    // Metal bezel, then the cap the lever sits in.
-    g.FillCircle(mTheme.panelBorder, cx, cy, radius, pBlend);
-    g.FillCircle(mTheme.header, cx, cy, radius * 0.86f, pBlend);
-    g.DrawCircle(mTheme.dimText, cx, cy, radius * 0.86f, pBlend, 1.f);
-
-    const int count = NumPositions();
-    const int active = ActivePosition();
-    const float angle = count > 1 ? -kMaxAngle + 2.f * kMaxAngle * static_cast<float>(active) /
-                                                  static_cast<float>(count - 1)
-                                : 0.f;
-    const float length = radius * 0.95f;
-    const float tipX = cx + std::sin(angle) * length;
-    const float tipY = cy - std::cos(angle) * length;
-
-    g.DrawLine(mTheme.text, cx, cy, tipX, tipY, pBlend, 5.f);
-    g.FillCircle(mTheme.text, tipX, tipY, 3.5f, pBlend);
-    g.FillCircle(mTheme.dimText, cx, cy, 4.f, pBlend);
-
-    const ::iplug::igraphics::IText text =
-      ::iplug::igraphics::IText(mTheme.textSmall, ::iplug::igraphics::EAlign::Near, mTheme.dimText)
-        .WithFont(mTheme.fontBody);
-
-    for (int position = 0; position < count; ++position)
+    for (int i = 0; i < NumSegments(); i++)
     {
-      g.DrawText(
-        position == active ? text.WithFGColor(mTheme.text) : text, PositionLabel(position).c_str(),
-        LabelBounds(position), pBlend);
-    }
-  }
-
-  void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
-  {
-    if (!mod.L || IsDisabled())
-      return;
-
-    for (int position = 0; position < NumPositions(); ++position)
-    {
-      if (LabelBounds(position).Contains(x, y))
-      {
-        Select(position);
-        return;
-      }
+      measured = ::iplug::igraphics::IRECT(0.f, 0.f, 0.f, 0.f);
+      g.MeasureText(mText, SegmentLabel(i), measured);
+      maxLabelWidth = std::max(maxLabelWidth, measured.W());
     }
 
-    if (BezelBounds().Contains(x, y))
-      Select((ActivePosition() + 1) % NumPositions());
+    mStripWidth =
+      (maxLabelWidth + kSegmentTextPadding * 2.f) * static_cast<float>(NumSegments());
   }
 
-private:
-  static constexpr float kMaxAngle = 0.6f; // Radians either side of vertical.
+  float LabelWidth() const { return std::min(mLabelWidth, mRECT.W() * 0.5f); }
 
-  ::iplug::igraphics::IRECT BezelBounds() const
+  ::iplug::igraphics::IRECT LabelRect() const
   {
-    return ::iplug::igraphics::IRECT(mRECT.L, mRECT.T, mRECT.L + mRECT.H(), mRECT.B);
+    return ::iplug::igraphics::IRECT(mRECT.L, mRECT.T, mRECT.L + LabelWidth(), mRECT.B);
   }
 
-  ::iplug::igraphics::IRECT LabelBounds(int position) const
+  ::iplug::igraphics::IRECT StripRect() const
   {
-    const ::iplug::igraphics::IRECT bezel = BezelBounds();
-    const int count = NumPositions();
-    const float height = mRECT.H() / static_cast<float>(count);
-    return ::iplug::igraphics::IRECT(bezel.R + 6.f,
-                                     mRECT.T + height * static_cast<float>(position),
-                                     mRECT.R, mRECT.T + height * static_cast<float>(position + 1));
+    const float left = mRECT.L + LabelWidth();
+    return ::iplug::igraphics::IRECT(left, mRECT.T, std::min(mRECT.R, left + mStripWidth),
+                                     mRECT.B);
   }
 
-  int NumPositions() const
+  ::iplug::igraphics::IRECT SegmentRect(int segment) const
   {
-    const ::iplug::IParam* param = GetParam();
-
-    if (!mLabels.empty())
-      return static_cast<int>(mLabels.size());
-
-    return param != nullptr ? std::max(1, static_cast<int>(std::lround(param->GetMax() -
-                                                                       param->GetMin())) + 1)
-                            : 1;
+    const ::iplug::igraphics::IRECT strip = StripRect();
+    const float width = strip.W() / static_cast<float>(NumSegments());
+    const float left = strip.L + static_cast<float>(segment) * width;
+    return ::iplug::igraphics::IRECT(left, strip.T, left + width, strip.B);
   }
 
-  int ActivePosition() const
+  int GetSegmentForPoint(float x, float y) const
   {
-    const ::iplug::IParam* param = GetParam();
-    const double min = param != nullptr ? param->GetMin() : 0.0;
-    const double value = param != nullptr ? param->FromNormalized(GetValue()) : GetValue();
-    return std::clamp(static_cast<int>(std::lround(value - min)), 0, NumPositions() - 1);
-  }
+    (void)y;
+    const ::iplug::igraphics::IRECT strip = StripRect();
 
-  std::string PositionLabel(int position) const
-  {
-    if (position >= 0 && position < static_cast<int>(mLabels.size()))
-      return mLabels[static_cast<std::size_t>(position)];
+    if (x < strip.L)
+      return -1;
 
-    return std::to_string(position);
-  }
-
-  void Select(int position)
-  {
-    const ::iplug::IParam* param = GetParam();
-    const double min = param != nullptr ? param->GetMin() : 0.0;
-    const double value = min + static_cast<double>(position);
-    // Control values are normalized; the parameter converts to real units.
-    SetValueFromUserInput(param != nullptr ? param->ToNormalized(value) : value);
-    SetDirty(false);
+    const float width = strip.W() / static_cast<float>(NumSegments());
+    return std::clamp(static_cast<int>((x - strip.L) / width), 0, NumSegments() - 1);
   }
 
   const Theme& mTheme;
+  ::iplug::igraphics::IColor mOnColor;
+  ::iplug::igraphics::IColor mOffColor;
+  ::iplug::igraphics::IText mText;
+  ::iplug::igraphics::IText mLabelText;
   std::vector<std::string> mLabels;
+  std::string mStripLabel;
+  float mLabelWidth = 0.f;
+  float mStripWidth = 0.f;
+  int mPressedSegment = -1;
 };
 } // namespace galah::iplug

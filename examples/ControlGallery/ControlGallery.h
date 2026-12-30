@@ -27,7 +27,6 @@ enum EParams
   kFootswitch,
   kChoice,
   kKnobStepped,
-  kSelector,
   kNumParams
 };
 

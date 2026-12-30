@@ -93,8 +93,9 @@ Only Windows has been built and run so far. Tests can also be run with the
   references. No UI spec, theme, product metadata or resources.
 - **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v4):
   `project.galahstudio.json` (metadata including semantic `product.version`,
-  UI spec/theme and element bindings including `file_selector`, `selector` and
-  `tuner`, plus the current control style sets), `main.galahlab.json`, `labs/`
+  UI spec/theme and element bindings including `file_selector`, `icon_toggle`,
+  Boolean `toggle` styles and `tuner`, plus the current control style sets and
+  optional design/centre-fill/icon/meter fields), `main.galahlab.json`, `labs/`
   for referenced lab files and `resources/` for fonts/images. Project v4 is
   current; older v1-v3 project drafts are rejected.
 - **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2,

@@ -25,7 +25,9 @@
 
 namespace galah::iplug
 {
+class ConfirmModal;
 class IconButtonControl;
+class IconToggleControl;
 class PresetDropdownControl;
 class PresetMenuModal;
 } // namespace galah::iplug
@@ -210,6 +212,7 @@ private:
   ProductState mDefaultState;
   galah::iplug::PresetDropdownControl* mPresetDropdown = nullptr;
   galah::iplug::PresetMenuModal* mPresetModal = nullptr;
+  galah::iplug::ConfirmModal* mConfirm = nullptr;
   galah::iplug::ModalStack mPresetModalStack;
   // Embedded UI assets: bitmaps by asset name, and the meters fed from the
   // graph store in OnIdle. mAssetsGraphics remembers which editor loaded them.
@@ -224,7 +227,7 @@ private:
   std::vector<galah::iplug::AttachedUiElement> mAttachedUi;
   bool mRefreshUiActive = true;
   void RefreshInputButton();
-  galah::iplug::IconButtonControl* mInputButton = nullptr;
+  galah::iplug::IconToggleControl* mInputButton = nullptr;
   // Fit/scale layout for the current editor bounds: the designed product
   // canvas maps into mProductFrame, with theme metrics scaled by
   // mProductScale. Controls keep references to mScaledTheme for their

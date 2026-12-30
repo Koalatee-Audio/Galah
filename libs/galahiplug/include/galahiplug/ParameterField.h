@@ -48,13 +48,6 @@ public:
   /** Opens the right editor: a menu for enums, text entry otherwise. */
   void OpenEditor(::iplug::igraphics::IControl& control, const ::iplug::igraphics::IRECT& bounds);
 
-  /**
-   * For a stepped parameter with value labels the value is drawn as segments
-   * (A|B|C). A click at x picks the segment and returns true; false means the
-   * field is not a segment strip and the caller should open the editor.
-   */
-  bool ClickSegment(float x, const ::iplug::igraphics::IRECT& bounds);
-
   /** Handles the text entry result: parses, clamps and rounds. */
   bool CompleteText(const char* str);
 
@@ -65,12 +58,8 @@ public:
 
 private:
   std::string Format() const;
-  /** True when the value could be drawn as a row of labelled segments. */
-  bool IsSegmentField() const;
-  /** IsSegmentField() and every label fits its segment at this width. */
-  bool SegmentsFit(const ::iplug::igraphics::IRECT& bounds) const;
-  /** Number of segments (and labels) shown for the current value. */
-  int SegmentCount() const;
+  /** Stepped or Boolean parameters always present as a dropdown field. */
+  bool IsEnumerated() const;
 
   galah::ParameterDesc mDesc;
   std::string mLabel;

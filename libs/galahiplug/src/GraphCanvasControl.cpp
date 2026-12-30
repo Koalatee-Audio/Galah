@@ -2652,12 +2652,8 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
       const IRECT row = ParameterRowBounds(hit.node, hit.parameter)
                           .GetTranslated(mRECT.L - mPanX, mRECT.T - mPanY);
 
-      // A labelled enum is a segment strip: the click picks the value.
-      if (!field->ClickSegment(x, row))
-      {
-        mActiveField = field;
-        field->OpenEditor(*this, row);
-      }
+      mActiveField = field;
+      field->OpenEditor(*this, row);
     }
 
     SetDirty(false);

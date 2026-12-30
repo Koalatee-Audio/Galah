@@ -27,6 +27,7 @@ class ConfirmModal;
 class ElementEditorModal;
 class GainMeterControl;
 class IconButtonControl;
+class IconToggleControl;
 class ListControl;
 class NewProjectModal;
 class ThemeModal;
@@ -165,7 +166,7 @@ private:
   // Owned by IGraphics; the element list of the designer sidebar.
   galah::iplug::ListControl* mUiElementList = nullptr;
   // Owned by IGraphics; recreated on every layout.
-  galah::iplug::IconButtonControl* mInputButton = nullptr;
+  galah::iplug::IconToggleControl* mInputButton = nullptr;
   // Element list scroll offset, kept across the layout rebuilds a selection
   // triggers so the selected row stays visible.
   float mUiElementListScroll = 0.f;

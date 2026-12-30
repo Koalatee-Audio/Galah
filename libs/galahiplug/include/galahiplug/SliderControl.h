@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "galahiplug/DrawHelpers.h"
+#include "galahiplug/NumericEntry.h"
 #include "galahiplug/TextHelpers.h"
 #include "galahiplug/Theme.h"
 
@@ -12,7 +14,8 @@ namespace galah::iplug
  * Parameter slider in the Galah control language: the parameter label and its
  * display value above a flat rounded track with an accent fill and thumb.
  * Styles are Default (horizontal), Vertical, Bipolar and Bipolar Vertical;
- * bipolar fills outward from the centre. Drag anywhere on the track.
+ * bipolar fills outward from the centre. Drag anywhere on the track; clicking
+ * a continuous value readout opens numeric entry.
  */
 class SliderControl final : public ::iplug::igraphics::IControl
 {
@@ -37,27 +40,33 @@ public:
     const ::iplug::IParam* pParam = GetParam(0);
     const double normalized =
       pParam != nullptr ? pParam->ToNormalized(pParam->Value()) : GetValue();
-    const ::iplug::igraphics::IText labelText(
-      mTheme.textSmall, ::iplug::igraphics::EAlign::Near, mTheme.text);
-    const ::iplug::igraphics::IText valueText(
-      mTheme.textSmall, ::iplug::igraphics::EAlign::Far, mTheme.dimText);
+    const float textHeight = TextRowHeight();
+    const bool vertical = IsVertical();
+    const ::iplug::igraphics::EAlign labelAlign =
+      vertical ? ::iplug::igraphics::EAlign::Center : ::iplug::igraphics::EAlign::Near;
+    const ::iplug::igraphics::EAlign valueAlign =
+      vertical ? ::iplug::igraphics::EAlign::Center : ::iplug::igraphics::EAlign::Far;
+    const ::iplug::igraphics::IText labelText(mTheme.textSmall, labelAlign, mTheme.text);
+    const ::iplug::igraphics::IText valueText(mTheme.textSmall, valueAlign, mTheme.dimText);
 
-    if (mSliderStyle == kVerticalStyle || mSliderStyle == kBipolarVerticalStyle)
+    if (vertical)
     {
-      const float textHeight = std::min(16.f, mRECT.H() * 0.25f);
       const ::iplug::igraphics::IRECT topRow(mRECT.L, mRECT.T, mRECT.R, mRECT.T + textHeight);
       const ::iplug::igraphics::IRECT bottomRow(mRECT.L, mRECT.B - textHeight, mRECT.R, mRECT.B);
-      g.DrawText(labelText.WithFont(mTheme.fontBody), mLabel.Get(),
-                 topRow.GetPadded(-mTheme.padding * 0.5f, 0.f, -mTheme.padding * 0.5f, 0.f),
+      const ::iplug::igraphics::IRECT topInset =
+        topRow.GetPadded(-mTheme.padding * 0.5f, 0.f, -mTheme.padding * 0.5f, 0.f);
+      const ::iplug::igraphics::IRECT bottomInset =
+        bottomRow.GetPadded(-mTheme.padding * 0.5f, 0.f, -mTheme.padding * 0.5f, 0.f);
+      const ::iplug::igraphics::IText labelStyle = labelText.WithFont(mTheme.fontBody);
+      g.DrawText(labelStyle, FitText(g, mLabel.Get(), labelStyle, topInset.W()).Get(), topInset,
                  pBlend);
 
       if (pParam != nullptr)
       {
         WDL_String display;
         pParam->GetDisplay(display, true);
-        g.DrawText(valueText.WithFont(mTheme.fontBody), FitText(g, display.Get(),
-                                                                valueText, mRECT.W()).Get(),
-                   bottomRow.GetPadded(-mTheme.padding * 0.5f, 0.f, -mTheme.padding * 0.5f, 0.f),
+        g.DrawText(valueText.WithFont(mTheme.fontBody),
+                   FitText(g, display.Get(), valueText, bottomInset.W()).Get(), bottomInset,
                    pBlend);
       }
 
@@ -79,11 +88,11 @@ public:
       }
 
       if (bipolar)
-        g.DrawLine(mTheme.dimText, track.L - 5.f, track.MH(), track.R + 5.f, track.MH(), pBlend,
+        g.DrawLine(mTheme.dimText, track.L - 3.f, track.MH(), track.R + 3.f, track.MH(), pBlend,
                    1.f);
 
-      const float thumbWidth = std::min(std::max(track.W() * 2.4f, 18.f), mRECT.W());
-      const float thumbHeight = 10.f;
+      const float thumbWidth = std::min(std::max(track.W() * 2.5f, 12.f), mRECT.W());
+      const float thumbHeight = 6.f;
       const float thumbCenterY =
         std::clamp(valueY, track.T + thumbHeight * 0.5f, track.B - thumbHeight * 0.5f);
       g.FillRoundRect(mTheme.text,
@@ -95,7 +104,7 @@ public:
       return;
     }
 
-    const ::iplug::igraphics::IRECT textRow(mRECT.L, mRECT.T, mRECT.R, mRECT.T + 16.f);
+    const ::iplug::igraphics::IRECT textRow(mRECT.L, mRECT.T, mRECT.R, mRECT.T + textHeight);
     g.DrawText(labelText.WithFont(mTheme.fontBody), mLabel.Get(), textRow, pBlend);
 
     if (pParam != nullptr)
@@ -121,7 +130,7 @@ public:
                         ::iplug::igraphics::IRECT(fillLeft, track.T, fillRight, track.B), 2.f,
                         pBlend);
 
-      g.DrawLine(mTheme.dimText, track.MH(), track.T - 4.f, track.MH(), track.B + 4.f, pBlend,
+      g.DrawLine(mTheme.dimText, track.MH(), track.T - 3.f, track.MH(), track.B + 3.f, pBlend,
                  1.f);
     }
     else
@@ -140,7 +149,18 @@ public:
   void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod& mod) override
   {
     if (mod.L && !IsDisabled())
-      SetFromMouse(x, y);
+    {
+      const ::iplug::IParam* pParam = GetParam(0);
+
+      if (IsContinuousParameter(pParam) && ValueBounds().Contains(x, y))
+      {
+        OpenNumericEntry(pParam);
+      }
+      else
+      {
+        SetFromMouse(x, y);
+      }
+    }
 
     SetDirty(false);
   }
@@ -153,25 +173,38 @@ public:
     SetDirty(false);
   }
 
+  void OnTextEntryCompletion(const char* str, int valIdx) override
+  {
+    CommitParameterNumericEntry(*this, valIdx, str);
+    SetDirty(false);
+  }
+
 private:
   bool IsVertical() const
   {
     return mSliderStyle == kVerticalStyle || mSliderStyle == kBipolarVerticalStyle;
   }
 
+  float TextRowHeight() const
+  {
+    return std::max(16.f, mTheme.textSmall + 2.f);
+  }
+
   ::iplug::igraphics::IRECT TrackRect() const
   {
     // The label/value row takes the top, the track is centered in what is left.
-    const float top = mRECT.T + 18.f;
+    const float top = mRECT.T + TextRowHeight() + 2.f;
     const float center = top + 0.5f * (mRECT.B - top);
-    return ::iplug::igraphics::IRECT(mRECT.L, center - 2.f, mRECT.R, center + 2.f);
+    const float half = mSliderStyle == kBipolarStyle ? 1.5f : 2.f;
+    return ::iplug::igraphics::IRECT(mRECT.L, center - half, mRECT.R, center + half);
   }
 
   ::iplug::igraphics::IRECT VerticalTrackRect(float textHeight) const
   {
     const float top = mRECT.T + textHeight + 4.f;
     const float bottom = mRECT.B - textHeight - 4.f;
-    const float width = std::min(std::max(mRECT.W() * 0.18f, 4.f), 14.f);
+    // Thin track for the vertical (and bipolar vertical) variants.
+    const float width = std::clamp(mRECT.W() * 0.08f, 3.f, 6.f);
     return ::iplug::igraphics::IRECT(mRECT.MW() - width * 0.5f, top, mRECT.MW() + width * 0.5f,
                                      std::max(top + 2.f, bottom));
   }
@@ -180,13 +213,40 @@ private:
   {
     const ::iplug::igraphics::IRECT track = TrackRect();
     const float position = track.L + track.W() * static_cast<float>(std::clamp(normalized, 0.0, 1.0));
-    const float center = std::clamp(position, track.L + 5.f, track.R - 5.f);
-    // Centered on the track and kept inside the control bounds.
-    constexpr float kHalfHeight = 6.f;
+    const bool bipolar = mSliderStyle == kBipolarStyle;
+    const float halfWidth = bipolar ? 3.f : 5.f;
+    const float halfHeight = bipolar ? 5.f : 6.f;
+    const float center = std::clamp(position, track.L + halfWidth, track.R - halfWidth);
     const float centerY =
-      std::clamp(track.MH(), mRECT.T + kHalfHeight, mRECT.B - kHalfHeight);
-    return ::iplug::igraphics::IRECT(center - 5.f, centerY - kHalfHeight, center + 5.f,
-                                     centerY + kHalfHeight);
+      std::clamp(track.MH(), mRECT.T + halfHeight, mRECT.B - halfHeight);
+    return ::iplug::igraphics::IRECT(center - halfWidth, centerY - halfHeight, center + halfWidth,
+                                     centerY + halfHeight);
+  }
+
+  ::iplug::igraphics::IRECT ValueBounds() const
+  {
+    const float textHeight = TextRowHeight();
+
+    if (IsVertical())
+      return ::iplug::igraphics::IRECT(mRECT.L, mRECT.B - textHeight, mRECT.R, mRECT.B);
+
+    return ::iplug::igraphics::IRECT(mRECT.L + mRECT.W() * 0.5f, mRECT.T, mRECT.R,
+                                     mRECT.T + textHeight);
+  }
+
+  void OpenNumericEntry(const ::iplug::IParam* pParam)
+  {
+    char currentText[64];
+    FormatNumericEntryValue(pParam->FromNormalized(GetValue()), currentText, sizeof(currentText));
+    const ::iplug::igraphics::IText entryText =
+      WithTextEntryColors(::iplug::igraphics::IText(mTheme.textSmall,
+                                                     ::iplug::igraphics::EAlign::Center,
+                                                     mTheme.text),
+                          mTheme)
+        .WithFont(mTheme.fontBody)
+        .WithVAlign(::iplug::igraphics::EVAlign::Middle);
+    OpenNumericTextEntry(*this, entryText, InsetTextEntryRect(ValueBounds(), 2.f, 0.f),
+                         currentText);
   }
 
   void SetFromMouse(float x, float y)
@@ -195,8 +255,7 @@ private:
 
     if (IsVertical())
     {
-      const float textHeight = std::min(16.f, mRECT.H() * 0.25f);
-      const ::iplug::igraphics::IRECT track = VerticalTrackRect(textHeight);
+      const ::iplug::igraphics::IRECT track = VerticalTrackRect(TextRowHeight());
       position = 1.f - std::clamp((y - track.T) / std::max(1.f, track.H()), 0.f, 1.f);
     }
     else

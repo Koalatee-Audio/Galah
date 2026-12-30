@@ -1,4 +1,4 @@
-#include "ControlGallery.h"
+﻿#include "ControlGallery.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +28,6 @@
 #include "galahiplug/ProductChrome.h"
 #include "galahiplug/ThemeModal.h"
 #include "galahiplug/WindowChrome.h"
-#include "PrototypeControls.h"
 
 namespace
 {
@@ -535,38 +534,6 @@ private:
   galah::iplug::ParameterField* mActive = nullptr;
 };
 
-/** A three-segment strip with an internal selection, no host parameter. */
-class DemoSegmentStrip final : public galah::iplug::SegmentStripControl
-{
-public:
-  DemoSegmentStrip(const ::iplug::igraphics::IRECT& bounds, const galah::iplug::Theme& theme,
-                   const ::iplug::igraphics::IText& textStyle)
-  : SegmentStripControl(bounds, {kNoParameter}, textStyle, theme, theme.accent, theme.panel)
-  {
-  }
-
-protected:
-  int NumSegments() const override { return 3; }
-  const char* StripLabel() const override { return "band"; }
-
-  const char* SegmentLabel(int segment) const override
-  {
-    static const char* kLabels[] = {"LP", "BP", "HP"};
-    return kLabels[std::clamp(segment, 0, 2)];
-  }
-
-  bool IsSegmentActive(int segment) const override { return segment == mSelected; }
-
-  void ActivateSegment(int segment) override
-  {
-    mSelected = segment;
-    SetDirty(false);
-  }
-
-private:
-  int mSelected = 0;
-};
-
 /** A modal with a title, a body line and a close button on the shared stack. */
 class GalleryModalControl final : public galah::iplug::ModalPopupControl
 {
@@ -650,13 +617,11 @@ ControlGallery::ControlGallery(const InstanceInfo& info)
   GetParam(kFootswitch)->InitBool("Footswitch", false);
   GetParam(kChoice)->InitDouble("Choice", 0.0, 0.0, 2.0, 1.0, "");
   GetParam(kKnobStepped)->InitEnum("Mode", 1, 4);
-  GetParam(kSelector)->InitEnum("Selector", 0, 4);
 
   for (int index = 0; index < 4; ++index)
   {
     const char* label = index == 0 ? "Clean" : index == 1 ? "Crunch" : index == 2 ? "Dirty" : "Fuzz";
     GetParam(kKnobStepped)->SetDisplayText(index, label);
-    GetParam(kSelector)->SetDisplayText(index, label);
   }
 
   mDemoCatalog = std::make_unique<galah::iplug::NodeCatalog>(MakeDemoRegistry(), DemoTypes());
@@ -832,23 +797,23 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     pViewport->AddChild(new PaletteControl(area, theme), area);
   }
 
-  // Phase A prototypes: footswitch designs and Boolean toggle candidates.
+  // Footswitch designs: cap + collar (default), rounded stomp pad and threaded nut.
   {
     const IRECT area = nextRow(
-      206.f, "Prototype: footswitch designs",
-      "Phase A candidates for docs/plans/ui-kit-followup.md, left off / right on. A: round "
-      "stomp cap with a metal collar and travel; B: rounded rectangular stomp pad; C: hex "
-      "threaded-nut silhouette. Each carries an optional label and optional LED whose on-state "
-      "hotspot stays white in both modes.");
+      206.f, "galah::iplug::FootswitchControl",
+      "(bounds, paramIdx or action, theme, design = 0, label = \"\", showLed = false). Three "
+      "silhouettes: 0 Cap Collar (default), 1 Stomp Pad, 2 Threaded Nut; the switch itself "
+      "communicates engaged state. Optional label text and optional LED indicator are supported; "
+      "the LED hotspot uses the fixed white Theme::highlight in both modes.");
     struct DesignSpec
     {
       const char* caption;
-      galah::gallery::FootswitchPrototype::Design design;
+      int design;
     };
     const DesignSpec designs[] = {
-      {"A - stomp cap + collar", galah::gallery::FootswitchPrototype::Design::CapCollar},
-      {"B - rounded stomp pad", galah::gallery::FootswitchPrototype::Design::StompPad},
-      {"C - threaded nut", galah::gallery::FootswitchPrototype::Design::ThreadedNut},
+      {"design 0 - cap + collar", 0},
+      {"design 1 - rounded stomp pad", 1},
+      {"design 2 - threaded nut", 2},
     };
     const float groupWidth = std::min(240.f, area.W() / 3.f);
     const float switchWidth = 96.f;
@@ -873,70 +838,63 @@ void ControlGallery::Layout(IGraphics* pGraphics)
         IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody);
       pViewport->AddChild(new ITextControl(offCaption, "off", stateText), offCaption);
       pViewport->AddChild(new ITextControl(onCaption, "on", stateText), onCaption);
-      pViewport->AddChild(new galah::gallery::FootswitchPrototype(
-                            offRect, designs[index].design, theme, "Bypass", true, false),
-                          offRect);
-      pViewport->AddChild(new galah::gallery::FootswitchPrototype(
-                            onRect, designs[index].design, theme, "Bypass", true, true),
-                          onRect);
+      auto* offSwitch = new galah::iplug::FootswitchControl(
+        offRect, kNoParameter, theme, designs[index].design, "Bypass", true);
+      offSwitch->SetValue(0.0);
+      auto* onSwitch = new galah::iplug::FootswitchControl(
+        onRect, kNoParameter, theme, designs[index].design, "Bypass", true);
+      onSwitch->SetValue(1.0);
+      pViewport->AddChild(offSwitch, offRect);
+      pViewport->AddChild(onSwitch, onRect);
     }
   }
 
-  // Phase A prototypes: optional label/LED variants on the cap + collar design.
+  // Action footswitch plus the standalone LED.
   {
     const IRECT area = nextRow(
-      168.f, "Prototype: footswitch options",
-      "Optional label and LED variants on the cap + collar design: bare, label only, LED only "
-      "and label + LED. The switch itself shows engaged state with an accent ring; the LED is "
-      "an optional extra indicator.");
-    struct VariantSpec
-    {
-      const char* caption;
-      bool label;
-      bool led;
-    };
-    const VariantSpec variants[] = {
-      {"bare", false, false},
-      {"label only", true, false},
-      {"LED only", false, true},
-      {"label + LED", true, true},
-    };
-    const float cellWidth = std::min(180.f, area.W() / 4.f);
-    const float switchWidth = 96.f;
-    const float switchHeight = 118.f;
-
-    for (int index = 0; index < 4; ++index)
-    {
-      const float cellLeft = area.L + static_cast<float>(index) * cellWidth;
-      const IRECT captionRect(cellLeft, area.T, cellLeft + cellWidth - 8.f, area.T + 18.f);
-      pViewport->AddChild(new ITextControl(captionRect, variants[index].caption,
-                                           IText(theme.textSmall, EAlign::Near, theme.dimText)
-                                             .WithFont(theme.fontBody)),
-                          captionRect);
-      const IRECT switchRect(cellLeft, area.T + 22.f, cellLeft + switchWidth,
-                             area.T + 22.f + switchHeight);
-      pViewport->AddChild(
-        new galah::gallery::FootswitchPrototype(
-          switchRect, galah::gallery::FootswitchPrototype::Design::CapCollar, theme,
-          variants[index].label ? "Bypass" : "", variants[index].led, index == 3),
-        switchRect);
-    }
+      150.f, "galah::iplug::FootswitchControl (action) / LedControl",
+      "The action overload (bounds, action, theme, design, label, showLed) is momentary and "
+      "fires on press; the Parameter style latches. LedControl(bounds, paramIdx, theme, "
+      "invert = false) lights while on and gets a fixed white hotspot in both modes; invert "
+      "flips it for a bypass parameter. Both footswitches support optional labels.");
+    const IRECT actionRect(area.L, area.T, area.L + 96.f, area.T + 108.f);
+    const IRECT ledRect(area.L + 128.f, area.T + 28.f, area.L + 168.f, area.T + 68.f);
+    const IRECT captionRect(area.L, area.T + 112.f, area.R, area.B);
+    auto* caption = new ITextControl(captionRect, "action footswitch: click to tap tempo",
+                                     IText(theme.textSmall, EAlign::Near, theme.dimText)
+                                       .WithFont(theme.fontBody));
+    auto taps = std::make_shared<int>(0);
+    pViewport->AddChild(
+      new galah::iplug::FootswitchControl(
+        actionRect,
+        [caption, taps]()
+        {
+          ++(*taps);
+          const std::string text = "tap action fired " + std::to_string(*taps) + " time(s)";
+          caption->SetStr(text.c_str());
+          caption->SetDirty(false);
+        },
+        theme, 0, "TAP"),
+      actionRect);
+    pViewport->AddChild(new galah::iplug::LedControl(ledRect, kFootswitch, theme), ledRect);
+    pViewport->AddChild(caption, captionRect);
   }
 
-  // Phase A prototypes: Boolean toggle candidates.
+  // Final Boolean toggle controls: pill (default), checkbox and icon styles.
   {
     const IRECT area = nextRow(
-      196.f, "Prototype: Boolean toggle candidates",
-      "Phase A candidates for the default Boolean control, off / on. Pill switch: compact "
-      "track with a sliding white knob (leading candidate for the toggle element). "
-      "Checkbox/tick: rounded box with a check glyph. IconToggle: configurable on/off glyphs "
-      "with optional label, also planned as icon_toggle and the footer Mono/Stereo control. "
-      "Clicks hit the whole control bounds.");
+      196.f, "galah::iplug::ToggleControl / IconToggleControl",
+      "ToggleControl(bounds, paramIdx, theme, style = 0, label = \"\", offIcon, onIcon): "
+      "style 0 Pill (default), 1 Checkbox/tick, 2 Icon; clicks hit the whole control bounds "
+      "and toggle on mouse-down so rapid clicks never get lost. IconToggleControl is the "
+      "reusable icon-only form (parameter-bound or external state callback) used for the "
+      "standalone/tool footer Mono/Stereo toggle and product toggles such as phase invert.");
     const float columnWidth = std::min(240.f, area.W() / 3.f);
     const float controlWidth = 208.f;
     const float rowHeight = 32.f;
     const IText stateText =
       IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody);
+    const std::function<void(bool)> noCallback = [](bool) {};
 
     const auto addColumnTitle = [&](float left, const char* title)
     {
@@ -952,10 +910,10 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       pViewport->AddChild(new ITextControl(rect, text, stateText), rect);
     };
 
-    // Pill switch.
+    // Pill switch (default style).
     {
       const float left = area.L;
-      addColumnTitle(left, "Pill switch");
+      addColumnTitle(left, "Pill (default)");
       const float top = area.T + 24.f;
       addStateLabel(left, top, "off");
       addStateLabel(left, top + rowHeight + 10.f, "on");
@@ -963,9 +921,13 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       const IRECT onRect(left + 36.f, top + rowHeight + 10.f, left + 36.f + controlWidth,
                          top + 2.f * rowHeight + 10.f);
       pViewport->AddChild(
-        new galah::gallery::PillTogglePrototype(offRect, theme, "Bypass", false), offRect);
+        new galah::iplug::ToggleControl(offRect, false, noCallback, theme,
+                                        galah::iplug::ToggleControl::kPillStyle, "Bypass"),
+        offRect);
       pViewport->AddChild(
-        new galah::gallery::PillTogglePrototype(onRect, theme, "Bypass", true), onRect);
+        new galah::iplug::ToggleControl(onRect, true, noCallback, theme,
+                                        galah::iplug::ToggleControl::kPillStyle, "Bypass"),
+        onRect);
     }
 
     // Checkbox/tick.
@@ -979,12 +941,16 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       const IRECT onRect(left + 36.f, top + rowHeight + 10.f, left + 36.f + controlWidth,
                          top + 2.f * rowHeight + 10.f);
       pViewport->AddChild(
-        new galah::gallery::CheckTogglePrototype(offRect, theme, "Bypass", false), offRect);
+        new galah::iplug::ToggleControl(offRect, false, noCallback, theme,
+                                        galah::iplug::ToggleControl::kCheckboxStyle, "Bypass"),
+        offRect);
       pViewport->AddChild(
-        new galah::gallery::CheckTogglePrototype(onRect, theme, "Bypass", true), onRect);
+        new galah::iplug::ToggleControl(onRect, true, noCallback, theme,
+                                        galah::iplug::ToggleControl::kCheckboxStyle, "Bypass"),
+        onRect);
     }
 
-    // IconToggle (with label and a compact footer-style pair).
+    // IconToggle (labelled phase invert plus compact footer Mono/Stereo pair).
     {
       const float left = area.L + 2.f * columnWidth;
       addColumnTitle(left, "IconToggle");
@@ -994,13 +960,13 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       const IRECT offRect(left + 36.f, top, left + 36.f + controlWidth, top + rowHeight);
       const IRECT onRect(left + 36.f, top + rowHeight + 10.f, left + 36.f + controlWidth,
                          top + 2.f * rowHeight + 10.f);
-      pViewport->AddChild(new galah::gallery::IconTogglePrototype(
-                            offRect, theme, galah::iplug::kIconFauPhase,
-                            galah::iplug::kIconFauPhase, "Phase Invert", false),
+      pViewport->AddChild(new galah::iplug::IconToggleControl(
+                            offRect, false, noCallback, theme, galah::iplug::kIconFauPhase,
+                            galah::iplug::kIconFauPhase, "Phase Invert"),
                           offRect);
-      pViewport->AddChild(new galah::gallery::IconTogglePrototype(
-                            onRect, theme, galah::iplug::kIconFauPhase,
-                            galah::iplug::kIconFauPhase, "Phase Invert", true),
+      pViewport->AddChild(new galah::iplug::IconToggleControl(
+                            onRect, true, noCallback, theme, galah::iplug::kIconFauPhase,
+                            galah::iplug::kIconFauPhase, "Phase Invert"),
                           onRect);
 
       const float compactTop = top + 2.f * rowHeight + 24.f;
@@ -1011,17 +977,16 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                           compactCaption);
       const IRECT monoRect(left + 122.f, compactTop, left + 170.f, compactTop + 26.f);
       const IRECT stereoRect(left + 178.f, compactTop, left + 226.f, compactTop + 26.f);
-      pViewport->AddChild(new galah::gallery::IconTogglePrototype(
-                            monoRect, theme, galah::iplug::kIconFauMono,
-                            galah::iplug::kIconFauStereo, "", false),
+      pViewport->AddChild(new galah::iplug::IconToggleControl(
+                            monoRect, false, noCallback, theme, galah::iplug::kIconFauMono,
+                            galah::iplug::kIconFauStereo),
                           monoRect);
-      pViewport->AddChild(new galah::gallery::IconTogglePrototype(
-                            stereoRect, theme, galah::iplug::kIconFauMono,
-                            galah::iplug::kIconFauStereo, "", true),
+      pViewport->AddChild(new galah::iplug::IconToggleControl(
+                            stereoRect, true, noCallback, theme, galah::iplug::kIconFauMono,
+                            galah::iplug::kIconFauStereo),
                           stereoRect);
     }
   }
-
   // Product chrome placeholder (header/footer geometry shared by the host).
   {
     const IRECT area = nextRow(
@@ -1041,8 +1006,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     const IRECT area = nextRow(
       130.f, "galah::iplug::PresetDropdownControl / PresetMenuModal",
       "(bounds, theme); SetName(name); OnOpen. PresetMenuModal(bounds, panelBounds, theme): "
-      "SetPresets(entries, current); OnLoad/OnSave/OnDelete. The header field opens the "
-      "searchable preset browser with save, delete and close actions.");
+      "SetPresets(entries, current); OnLoad/OnSave/OnDelete; SetConfirmModal(confirm). The "
+      "header field opens the searchable preset browser with save, delete and close actions; "
+      "DELETE opens the shared ConfirmModal and cancelling returns to the browser.");
     const IRECT dropdownRect(area.L, area.T, std::min(area.L + 260.f, area.R), area.T + 26.f);
     const IRECT captionRect(area.L, dropdownRect.B + 10.f, area.R, dropdownRect.B + 30.f);
     auto* caption = new ITextControl(captionRect, "click the preset field to browse",
@@ -1055,6 +1021,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       if (mPresetModal == nullptr)
         return;
 
+      mPresetModal->SetPresets(
+        {{"Default", false}, {"Glass Clean", true}, {"Crunch", true}, {"Lead", true}},
+        mPresetDropdown->Name());
       mPresetModal->ResetForOpen();
       mModalStack.Open(mPresetModal);
       caption->SetStr("preset browser opened");
@@ -1080,8 +1049,10 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     const IRECT area = nextRow(
       180.f, "galah::iplug::ParameterField",
       "(ParameterDesc desc, const Theme& theme). Draw(g, bounds); ValueBounds(bounds); "
-      "OpenEditor(IControl& owner, bounds) opens a text entry or an enum menu; "
-      "CompleteText(str) and CompleteMenu(menu) handle the result; OnChange callback.");
+      "OpenEditor(IControl& owner, bounds) opens a text entry for continuous values or a "
+      "popup menu for enums/Booleans; enums and Booleans always draw as a dropdown field "
+      "(current label + chevron). CompleteText(str) and CompleteMenu(menu) handle the result "
+      "and reject invalid/non-finite text; OnChange callback.");
     std::vector<galah::ParameterDesc> descs;
 
     galah::ParameterDesc gain;
@@ -1235,37 +1206,6 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       buttonRect);
   }
 
-  // Flag button.
-  {
-    const IRECT area = nextRow(
-      90.f, "galah::iplug::FlagButtonControl",
-      "(bounds, paramIdx, label, theme, onColor, offColor, textStyle). Parameter-bound toggle "
-      "drawn as a filled rounded flag; kNoParameter makes it toggle itself.");
-    const IRECT buttonRect = area.GetFromTop(34.f).GetFromLeft(std::min(220.f, area.W()));
-    pViewport->AddChild(
-      new galah::iplug::FlagButtonControl(
-        buttonRect, kNoParameter, "flag", theme, theme.accent, theme.panel,
-        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody)),
-      buttonRect);
-  }
-
-  // Mode toggle.
-  {
-    const IRECT area = nextRow(
-      90.f, "galah::iplug::ModeToggleControl",
-      "(bounds, paramIdx, offIcon, onIcon, offLabel, onLabel, theme, onColor, offColor, "
-      "textStyle, iconStyle). A toggle where the icon and the label both switch with the "
-      "state.");
-    const IRECT buttonRect = area.GetFromTop(34.f).GetFromLeft(std::min(220.f, area.W()));
-    pViewport->AddChild(
-      new galah::iplug::ModeToggleControl(
-        buttonRect, kNoParameter, "M", "S", "MONO", "STEREO", theme, theme.accent,
-        theme.panel,
-        IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody),
-        IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody)),
-      buttonRect);
-  }
-
   // Icon button.
   {
     const IRECT area = nextRow(
@@ -1307,8 +1247,8 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     row = row.GetReducedFromLeft(138.f);
     const IRECT actionOffRect = row.GetFromLeft(130.f);
     row = row.GetReducedFromLeft(138.f);
-    const IRECT flagOffRect = row.GetFromLeft(130.f);
-    row = row.GetReducedFromLeft(138.f);
+    const IRECT toggleOffRect = row.GetFromLeft(110.f);
+    row = row.GetReducedFromLeft(118.f);
     const IRECT iconOffRect = row.GetFromLeft(28.f);
 
     pViewport->AddChild(
@@ -1319,10 +1259,11 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       actionOffRect, [](IControl*) {}, "disabled", theme, theme.accent, buttonText);
     pActionOff->SetDisabled(true);
     pViewport->AddChild(pActionOff, actionOffRect);
-    auto* pFlagOff = new galah::iplug::FlagButtonControl(
-      flagOffRect, kNoParameter, "flag", theme, theme.accent, theme.panel, buttonText);
-    pFlagOff->SetDisabled(true);
-    pViewport->AddChild(pFlagOff, flagOffRect);
+    auto* pToggleOff = new galah::iplug::ToggleControl(
+      toggleOffRect, false, [](bool) {}, theme, galah::iplug::ToggleControl::kPillStyle,
+      "disabled");
+    pToggleOff->SetDisabled(true);
+    pViewport->AddChild(pToggleOff, toggleOffRect);
     auto* pIconOff = new galah::iplug::IconButtonControl(
       iconOffRect, [](IControl*) {}, galah::iplug::kIconRiSettings3Line, iconText, theme.text);
     pIconOff->SetDisabled(true);
@@ -1431,9 +1372,11 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     const IRECT area = nextRow(
       150.f, "galah::iplug::DialKnobControl",
       "(bounds, paramIdx, theme, label = \"\", style = DEFAULT_STYLE, valueIsEditable = "
-      "false, valueInWidget = false, direction = Vertical, knobStyle = Default). Knob styles: "
-      "Default, Ticks (radial marks), Stepped (value labels around the dial) and Bipolar "
-      "(zero-centred arc); an action-based overload takes an IActionFunction.");
+      "false, valueInWidget = false, direction = Vertical, knobStyle = Default, centerFill = "
+      "false). Styles: Default, Ticks (radial marks), Stepped (value labels outside the ring) "
+      "and Bipolar (zero-centred arc). The top label has breathing room, stepped labels derive "
+      "their margins from the theme text sizes, centerFill fills the disk with the theme "
+      "background, and clicking a continuous value readout opens numeric entry.");
     const IVStyle knobStyle = DEFAULT_STYLE.WithShowLabel(true)
                                 .WithShowValue(true)
                                 .WithLabelText(IText(theme.textSmall, EAlign::Center,
@@ -1444,84 +1387,46 @@ void ControlGallery::Layout(IGraphics* pGraphics)
                                                  .WithFont(theme.fontBody))
                                 .WithColor(kX1, theme.dimText);
 
-    const float width = area.W() / 4.f;
+    const float width = area.W() / 5.f;
     const IRECT knobGain(area.L, area.T, area.L + width, area.B);
     const IRECT knobMix(area.L + width, area.T, area.L + 2.f * width, area.B);
     const IRECT knobMode(area.L + 2.f * width, area.T, area.L + 3.f * width, area.B);
-    const IRECT knobTone(area.L + 3.f * width, area.T, area.R, area.B);
+    const IRECT knobTone(area.L + 3.f * width, area.T, area.L + 4.f * width, area.B);
+    const IRECT knobFill(area.L + 4.f * width, area.T, area.R, area.B);
     pViewport->AddChild(
       new galah::iplug::DialKnobControl(knobGain, kKnobGain, theme, "Gain", knobStyle, false,
-                                        false, EDirection::Vertical, 0),
+                                        false, EDirection::Vertical, 0, false),
       knobGain);
     pViewport->AddChild(
       new galah::iplug::DialKnobControl(knobMix, kKnobMix, theme, "Mix", knobStyle, false, false,
-                                        EDirection::Vertical, 1),
+                                        EDirection::Vertical, 1, false),
       knobMix);
     pViewport->AddChild(
       new galah::iplug::DialKnobControl(knobMode, kKnobStepped, theme, "Mode", knobStyle, false,
-                                        false, EDirection::Vertical, 2),
+                                        false, EDirection::Vertical, 2, false),
       knobMode);
     pViewport->AddChild(
       new galah::iplug::DialKnobControl(knobTone, kKnobTone, theme, "Tone", knobStyle, false,
-                                        false, EDirection::Vertical, 3),
+                                        false, EDirection::Vertical, 3, false),
       knobTone);
-  }
-
-  // Rotary selector.
-  {
-    const IRECT area = nextRow(
-      170.f, "galah::iplug::RotarySelectorControl",
-      "(bounds, paramIdx, theme, labels). Discrete stepped rotary selector with detent marks "
-      "and a label per position; clicking a label or dragging around the dial snaps to the "
-      "nearest position. Element type selector.");
-    const IRECT selectorRect(area.L, area.T, area.L + 170.f, area.B);
     pViewport->AddChild(
-      new galah::iplug::RotarySelectorControl(
-        selectorRect, kSelector, theme, {"Clean", "Crunch", "Dirty", "Fuzz"}),
-      selectorRect);
-  }
-
-  // Pedal footswitch (latching and action-bound) and LED.
-  {
-    const IRECT area = nextRow(
-      150.f, "galah::iplug::FootswitchControl / LedControl",
-      "(bounds, paramIdx, theme) toggles its parameter on click; (bounds, action, theme) is the "
-      "momentary Action style for host actions such as tap tempo. LedControl(bounds, paramIdx, "
-      "theme, invert = false) lights while on; invert flips it for a bypass parameter.");
-    const IRECT switchRect(area.L, area.T, area.L + 90.f, area.T + 90.f);
-    const IRECT actionRect(area.L + 112.f, area.T, area.L + 202.f, area.T + 90.f);
-    const IRECT ledRect(area.L + 224.f, area.T + 25.f, area.L + 264.f, area.T + 65.f);
-    const IRECT captionRect(area.L, area.T + 98.f, area.R, area.B);
-    auto* caption = new ITextControl(captionRect, "action footswitch: click to tap tempo",
-                                     IText(theme.textSmall, EAlign::Near, theme.dimText)
-                                       .WithFont(theme.fontBody));
-    auto taps = std::make_shared<int>(0);
-    pViewport->AddChild(new galah::iplug::FootswitchControl(switchRect, kFootswitch, theme),
-                       switchRect);
-    pViewport->AddChild(
-      new galah::iplug::FootswitchControl(
-        actionRect,
-        [caption, taps]()
-        {
-          ++(*taps);
-          const std::string text = "tap action fired " + std::to_string(*taps) + " time(s)";
-          caption->SetStr(text.c_str());
-          caption->SetDirty(false);
-        },
-        theme),
-      actionRect);
-    pViewport->AddChild(new galah::iplug::LedControl(ledRect, kFootswitch, theme), ledRect);
-    pViewport->AddChild(caption, captionRect);
+      new galah::iplug::DialKnobControl(knobFill, kKnobGain, theme, "Filled", knobStyle, false,
+                                        false, EDirection::Vertical, 0, true),
+      knobFill);
   }
 
   // Gain meter styles and tuner display.
   {
     const IRECT area = nextRow(
       160.f, "galah::iplug::GainMeterControl / TunerControl",
-      "(bounds, label, style, theme, ..., meterStyle = Default): Default stereo vertical, Mono, "
-      "Horizontal and Compact styles. TunerControl(bounds, theme, label): SetPitch(frequencyHz, "
-      "level) draws the nearest note, a centre-zero cents needle and an in-tune indicator; a "
-      "product feeds it from pitch_detector output parameters.");
+      "(bounds, label, style, theme, scaleSide, lowDb, highDb, idealLowDb, idealHighDb, "
+      "meterStyle = Default): Default stereo vertical baseline plus Mono, Horizontal and "
+      "Compact adaptations; every style draws the desired/optimal band and target line, with "
+      "settings resolved from element override -> UiSpec product defaults -> built-in meter "
+      "math. TunerControl(bounds, theme, label): SetPitch(frequencyHz, level) draws the nearest "
+      "note, a centre-zero cents needle and an in-tune indicator; a product feeds it from "
+      "pitch_detector output parameters. The CUSTOM example uses a narrower scale and desired "
+      "band to show per-instance range settings.");
     const IVStyle meterStyle = DEFAULT_STYLE.WithShowValue(false).WithLabelText(
       IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody));
     const IRECT defaultRect(area.L, area.T, area.L + 72.f, area.T + 150.f);
@@ -1529,6 +1434,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     const IRECT horizontalRect(area.L + 144.f, area.T, area.L + 300.f, area.T + 54.f);
     const IRECT compactRect(area.L + 144.f, area.T + 66.f, area.L + 300.f, area.T + 90.f);
     const IRECT tunerRect(area.L + 316.f, area.T, std::min(area.L + 516.f, area.R), area.B);
+    const IRECT customRect(area.L + 532.f, area.T, std::min(area.L + 604.f, area.R), area.T + 150.f);
 
     auto* defaultMeter =
       new galah::iplug::GainMeterControl(defaultRect, "OUT", meterStyle, theme);
@@ -1553,11 +1459,15 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       static_cast<float>(galah::iplug::meter::kIdealLowDb),
       static_cast<float>(galah::iplug::meter::kIdealHighDb),
       galah::iplug::GainMeterControl::kCompactStyle);
-    mMeters = {defaultMeter, monoMeter, horizontalMeter, compactMeter};
+    auto* customMeter = new galah::iplug::GainMeterControl(
+      customRect, "CUSTOM", meterStyle, theme, galah::iplug::MeterScaleSide::Left, -60.f, 0.f,
+      -30.f, -18.f, galah::iplug::GainMeterControl::kDefaultStyle);
+    mMeters = {defaultMeter, monoMeter, horizontalMeter, compactMeter, customMeter};
     pViewport->AddChild(defaultMeter, defaultRect);
     pViewport->AddChild(monoMeter, monoRect);
     pViewport->AddChild(horizontalMeter, horizontalRect);
     pViewport->AddChild(compactMeter, compactRect);
+    pViewport->AddChild(customMeter, customRect);
     mTuner = new galah::iplug::TunerControl(tunerRect, theme, "TUNER");
     pViewport->AddChild(mTuner, tunerRect);
   }
@@ -1600,28 +1510,13 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       tabRow);
   }
 
-  // Segment strip.
-  {
-    const IRECT area = nextRow(
-      80.f, "galah::iplug::SegmentStripControl",
-      "(bounds, paramIdx, textStyle, theme, onColor, offColor). Abstract base: a label plus "
-      "joined segments. Subclass it and provide NumSegments, StripLabel, SegmentLabel, "
-      "IsSegmentActive and ActivateSegment.");
-    const IRECT stripRect = area.GetFromTop(30.f).GetFromLeft(std::min(260.f, area.W()));
-    pViewport->AddChild(
-      new DemoSegmentStrip(stripRect, theme,
-                           IText(theme.textSmall, EAlign::Center, theme.text)
-                             .WithFont(theme.fontBody)),
-      stripRect);
-  }
-
   // Choice strip: segments bound to a stepped parameter, custom labels.
   {
     const IRECT area = nextRow(
       80.f, "galah::iplug::ChoiceStripControl",
-      "(bounds, paramIdx, textStyle, theme, labels, stripLabel = {}). A concrete "
-      "SegmentStripControl bound to one stepped parameter; the labels are the caller's, so "
-      "\"A/B\" can read \"Clean/Dirty\".");
+      "(bounds, paramIdx, textStyle, theme, labels, stripLabel = {}). A row of mutually "
+      "exclusive choices bound to one stepped parameter; the labels are the caller's, so "
+      "\"A/B\" can read \"Clean/Dirty\". The strip owns its geometry and drawing.");
     const IRECT stripRect = area.GetFromTop(30.f).GetFromLeft(std::min(260.f, area.W()));
     pViewport->AddChild(
       new galah::iplug::ChoiceStripControl(
@@ -1629,36 +1524,6 @@ void ControlGallery::Layout(IGraphics* pGraphics)
         IText(theme.textSmall, EAlign::Center, theme.text).WithFont(theme.fontBody), theme,
         {"Clean", "Crunch", "Dirty"}, "mode"),
       stripRect);
-  }
-
-  // Toggle switch: the physical multi-position toggle.
-  {
-    const IRECT area = nextRow(
-      80.f, "galah::iplug::ToggleSwitchControl",
-      "(bounds, paramIdx, theme, labels). A chrome bezel and bat lever bound to one stepped "
-      "parameter: the lever rests at the active position, clicking a label selects it and "
-      "clicking the bezel advances.");
-    const IRECT switchRect = area.GetFromTop(56.f).GetFromLeft(std::min(220.f, area.W()));
-    pViewport->AddChild(
-      new galah::iplug::ToggleSwitchControl(switchRect, kChoice, theme, {"Low", "Mid", "High"}),
-      switchRect);
-  }
-
-  // Split button.
-  {
-    const IRECT area = nextRow(
-      80.f, "galah::iplug::SplitButtonControl",
-      "(bounds, paramIdx, label, theme, onColor, offColor, textStyle, iconStyle, editIcon, "
-      "settingsFunc, toggleFunc = nullptr). A label half plus a narrow edit half; the edit "
-      "half opens the settings.");
-    const IRECT splitRect = area.GetFromTop(30.f).GetFromLeft(std::min(320.f, area.W()));
-    pViewport->AddChild(
-      new galah::iplug::SplitButtonControl(
-        splitRect, kNoParameter, "split", theme, theme.accent, theme.panel,
-        IText(theme.textSmall, EAlign::Near, theme.text).WithFont(theme.fontBody),
-        IText(theme.textNormal, EAlign::Center, theme.text).WithFont(theme.fontBody), "E",
-        [this](IControl*) { mModalStack.Open(mModal); }),
-      splitRect);
   }
 
   // List control.
@@ -1883,6 +1748,7 @@ void ControlGallery::Layout(IGraphics* pGraphics)
   mPresetModal->OnDelete = [](const std::string&) {};
   pGraphics->AttachControl(mPresetModal);
   mPresetModal->SetModalStack(&mModalStack);
+  mPresetModal->SetConfirmModal(mConfirm);
   mPresetModal->Hide(true);
 
   // The row list knows its height only once every row is built.

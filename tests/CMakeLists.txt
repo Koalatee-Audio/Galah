@@ -78,7 +78,8 @@ if(TARGET galahhost)
 endif()
 target_compile_definitions(galah_tests PRIVATE
   GALAH_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
-  GALAH_DOCS_DIR="${CMAKE_SOURCE_DIR}/docs")
+  GALAH_DOCS_DIR="${CMAKE_SOURCE_DIR}/docs"
+  GALAH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # The galah aggregate already carries the NAM runtime when it exists.
 if(TARGET galah_nam_runtime)

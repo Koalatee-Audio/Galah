@@ -46,6 +46,7 @@ public:
 
   /** The stack that owns this popup's show/hide ordering. */
   void SetModalStack(ModalStack* stack) { mStack = stack; }
+  ModalStack* GetModalStack() const { return mStack; }
 
   /** Returns true when this modal consumed the key. */
   bool HandleKey(const ::iplug::IKeyPress& key)

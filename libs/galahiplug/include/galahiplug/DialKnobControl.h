@@ -1,9 +1,12 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
+#include <memory>
 #include <utility>
 
 #include "galahiplug/DrawHelpers.h"
+#include "galahiplug/NumericEntry.h"
 #include "galahiplug/TextHelpers.h"
 
 namespace galah::iplug
@@ -22,12 +25,13 @@ public:
                   bool valueIsEditable = false, bool valueInWidget = false,
                   ::iplug::igraphics::EDirection direction =
                     ::iplug::igraphics::EDirection::Vertical,
-                  int knobStyle = 0)
+                  int knobStyle = 0, bool centerFill = false)
   : ::iplug::igraphics::IVKnobControl(bounds, paramIdx, label, ThemedStyle(theme, style),
                                      valueIsEditable, valueInWidget, -135.f, 135.f,
                                      AnchorAngle(knobStyle), direction)
   , mTheme(theme)
   , mKnobStyle(knobStyle)
+  , mCenterFill(centerFill)
   {
   }
 
@@ -38,12 +42,13 @@ public:
                   bool valueIsEditable = false, bool valueInWidget = false,
                   ::iplug::igraphics::EDirection direction =
                     ::iplug::igraphics::EDirection::Vertical,
-                  int knobStyle = 0)
+                  int knobStyle = 0, bool centerFill = false)
   : ::iplug::igraphics::IVKnobControl(bounds, std::move(action), label,
                                      ThemedStyle(theme, style), valueIsEditable, valueInWidget,
                                      -135.f, 135.f, AnchorAngle(knobStyle), direction)
   , mTheme(theme)
   , mKnobStyle(knobStyle)
+  , mCenterFill(centerFill)
   {
   }
 
@@ -58,6 +63,27 @@ public:
       DrawZeroMark(g, mTheme.text);
   }
 
+  void OnResize() override
+  {
+    ::iplug::igraphics::IVKnobControl::OnResize();
+
+    // Add breathing room between the top label and the dial; derive every
+    // margin from the theme's text sizes so custom type scales scale with it.
+    const float labelGap = std::max(2.f, mTheme.textSmall * 0.35f);
+    mWidgetBounds = mWidgetBounds.GetReducedFromTop(labelGap);
+
+    if (mKnobStyle == 2)
+    {
+      // Stepped labels sit outside the ring, so reserve their margin inside
+      // the control bounds to keep them from clipping at default sizes.
+      const float fontSize = StepLabelFontSize();
+      const float margin = fontSize + 2.f + std::max(2.f, mTheme.textSmall * 0.35f) + 2.f;
+      mWidgetBounds = mWidgetBounds.GetPadded(-margin, -margin, -margin, -margin);
+    }
+
+    SetDirty(false);
+  }
+
   // PromptUserInput() would use IControl::mText, which is not the styled value
   // readout below the dial. Open the editor with the value style directly so
   // the field matches the rest of the UI.
@@ -70,21 +96,25 @@ public:
 
       if (pGraphics != nullptr && pParam != nullptr)
       {
-        WDL_String currentText;
-        pParam->GetDisplay(currentText, false);
-
-        if (GetPromptShowsParamLabel())
+        if (IsContinuousParameter(pParam))
         {
-          currentText.Append(" ");
-          currentText.Append(pParam->GetLabel());
+          char currentText[64];
+          FormatNumericEntryValue(pParam->FromNormalized(GetValue()), currentText,
+                                  sizeof(currentText));
+          const ::iplug::igraphics::IText entryText =
+            WithTextEntryColors(::iplug::igraphics::IText(mTheme.textSmall,
+                                                           ::iplug::igraphics::EAlign::Center,
+                                                           mTheme.text),
+                                mTheme)
+              .WithFont(mTheme.fontBody)
+              .WithVAlign(::iplug::igraphics::EVAlign::Middle);
+          OpenNumericTextEntry(*this, entryText,
+                               InsetTextEntryRect(mValueBounds, 2.f, 0.f), currentText);
         }
-
-        // Keep the full readout height so the entry text is not clipped.
-        const ::iplug::igraphics::IText entryText =
-          WithTextEntryColors(mStyle.valueText, mTheme)
-            .WithVAlign(::iplug::igraphics::EVAlign::Middle);
-        pGraphics->CreateTextEntry(*this, entryText, InsetTextEntryRect(mValueBounds, 2.f, 0.f),
-                                   currentText.Get(), 0);
+        else
+        {
+          OpenChoiceMenu(pParam);
+        }
       }
     }
     else
@@ -95,9 +125,42 @@ public:
     SetDirty(false);
   }
 
+  void OnTextEntryCompletion(const char* str, int valIdx) override
+  {
+    CommitParameterNumericEntry(*this, valIdx, str);
+    SetDirty(false);
+  }
+
+  void OnPopupMenuSelection(::iplug::igraphics::IPopupMenu* pSelectedMenu, int) override
+  {
+    const ::iplug::IParam* pParam = GetParam(0);
+
+    if (pSelectedMenu == nullptr || pParam == nullptr)
+      return;
+
+    ::iplug::igraphics::IPopupMenu::Item* item = pSelectedMenu->GetChosenItem();
+
+    if (item == nullptr)
+      return;
+
+    const int index = item->GetTag();
+    double value = pParam->GetMin() + static_cast<double>(index);
+
+    if (pParam->NDisplayTexts() > 0)
+      pParam->GetDisplayTextAtIdx(index, &value);
+    else if (pParam->Type() == ::iplug::IParam::kTypeBool)
+      value = index >= 1 ? pParam->GetMax() : pParam->GetMin();
+
+    SetValueFromUserInput(pParam->ToNormalized(value));
+    SetDirty(false);
+  }
+
   void DrawHandle(::iplug::igraphics::IGraphics& g,
                   const ::iplug::igraphics::IRECT& bounds) override
   {
+    if (mCenterFill)
+      g.FillEllipse(mTheme.background, bounds, &mBlend);
+
     g.DrawEllipse(mTheme.dimText, bounds, &mBlend, mStyle.frameThickness);
   }
 
@@ -120,6 +183,33 @@ private:
     return knobStyle == 3 ? 0.f : -135.f;
   }
 
+  float StepLabelFontSize() const
+  {
+    return std::max(7.f, std::round(mTheme.textSmall * 0.7f));
+  }
+
+  void OpenChoiceMenu(const ::iplug::IParam* pParam)
+  {
+    mMenu = std::make_unique<::iplug::igraphics::IPopupMenu>();
+    const int displayCount = pParam->NDisplayTexts();
+    const int count =
+      displayCount > 0 ? displayCount : (pParam->Type() == ::iplug::IParam::kTypeBool ? 2 : 0);
+
+    for (int index = 0; index < count; ++index)
+    {
+      const char* label = displayCount > 0 ? pParam->GetDisplayTextAtIdx(index) : nullptr;
+
+      if (label == nullptr || *label == '\0')
+        label = index == 0 ? "Off" : (index == 1 ? "On" : "");
+
+      mMenu->AddItem(new ::iplug::igraphics::IPopupMenu::Item(
+        label, ::iplug::igraphics::IPopupMenu::Item::kNoFlags, index));
+    }
+
+    if (count > 0)
+      GetUI()->CreatePopupMenu(*this, *mMenu, mValueBounds, 0);
+  }
+
   void DrawMarks(::iplug::igraphics::IGraphics& g)
   {
     using namespace ::iplug::igraphics;
@@ -132,6 +222,10 @@ private:
     const int count = labelled ? displayCount : 11;
     const float inner = radius * (labelled ? 1.03f : 0.9f);
     const float outer = radius * (labelled ? 1.12f : 1.03f);
+    const float fontSize = StepLabelFontSize();
+    const float labelGap = std::max(2.f, mTheme.textSmall * 0.35f);
+    const float boxHeight = fontSize + 2.f;
+    const float labelRadius = radius * 1.12f + labelGap + boxHeight * 0.5f;
 
     for (int index = 0; index < count; ++index)
     {
@@ -158,12 +252,9 @@ private:
         range > 0.0 ? std::clamp((value - pParam->GetMin()) / range, 0.0, 1.0) : fraction;
       const float labelAngle = -135.f + 270.f * static_cast<float>(normalized);
       const float radians = (labelAngle - 90.f) * 3.14159265358979323846f / 180.f;
-      const float labelRadius = radius * 1.22f;
-      const int fontSize = std::max(7, static_cast<int>(std::lround(mTheme.textSmall * 0.7f)));
-      const IText labelStyle = IText(static_cast<float>(fontSize), EAlign::Center, mTheme.dimText)
+      const IText labelStyle = IText(fontSize, EAlign::Center, mTheme.dimText)
                                  .WithFont(mTheme.fontBody);
-      const float boxWidth = std::max(mTheme.textSmall * 2.5f, mWidgetBounds.W() * 0.24f);
-      const float boxHeight = static_cast<float>(fontSize) + 2.f;
+      const float boxWidth = std::max(mTheme.textSmall * 2.5f, mRECT.W() * 0.24f);
       const float lx = std::clamp(cx + std::cos(radians) * labelRadius - boxWidth * 0.5f,
                                   mRECT.L, mRECT.R - boxWidth);
       const float ly = std::clamp(cy + std::sin(radians) * labelRadius - boxHeight * 0.5f,
@@ -206,5 +297,7 @@ private:
 
   const Theme& mTheme;
   int mKnobStyle = 0;
+  bool mCenterFill = false;
+  std::unique_ptr<::iplug::igraphics::IPopupMenu> mMenu;
 };
 } // namespace galah::iplug

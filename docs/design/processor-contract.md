@@ -236,8 +236,8 @@ resolution, pitch/control/analysis nodes and product UI/schema behavior.
   `Balanced` (about 10.7 ms at 48 kHz; Time Domain windows 256/512/1024
   samples, Phase Vocoder frames 1024/2048/4096 samples with exact latency
   measured and reported). Both selectors are ordinary processor parameters
-  and can be exposed by products through `exposed_value` nodes and `selector`
-  UI elements. `pitch_detector` uses monophonic YIN over a preallocated ~40 ms
+  and can be exposed by products through `exposed_value` nodes and stepped
+  `knob` UI elements. `pitch_detector` uses monophonic YIN over a preallocated ~40 ms
   analysis window and publishes frequency/level/confidence as block-rate
   `Output` parameters while passing audio through without added latency.
   Implementation is original MIT-compatible DSP (including any FFT) with all
@@ -257,18 +257,23 @@ resolution, pitch/control/analysis nodes and product UI/schema behavior.
   gain_reduction, `noise_gate` gain, `meter` levels) for meters, tuner displays
   and control wires; these are read on the next control pass after the audio
   block that wrote them.
-- **Pedal UI element mapping.** `UiElementType` includes `selector` (discrete
-  rotary selector on a stepped parameter) and `tuner` (pitch display fed by
-  `pitch_detector` output parameters), while element types expose styles
-  through `UiStyleName`/`UiStyleCount`: knob Default/Ticks/Stepped/Bipolar,
-  slider Default/Vertical/Bipolar/Bipolar Vertical, label Body/Display/Caption/
-  Body Left/Body Right/Caption Left/Caption Right/Readout, footswitch
-  Default/Action (an Action footswitch binds `action` and calls
+- **Pedal UI element mapping.** `UiElementType` includes `icon_toggle`
+  (two-state icon toggle on a Boolean/two-state parameter) and `tuner` (pitch
+  display fed by `pitch_detector` output parameters), while element types
+  expose styles through `UiStyleName`/`UiStyleCount`: knob
+  Default/Ticks/Stepped/Bipolar, slider Default/Vertical/Bipolar/Bipolar
+  Vertical, toggle Pill/Checkbox/Icon (Boolean `toggle`), label
+  Body/Display/Caption/Body Left/Body Right/Caption Left/Caption Right/Readout,
+  footswitch Default/Action (an Action footswitch binds `action` and calls
   `UiBinding::action`, so host built-ins such as `tap-tempo` run without a
-  parameter), and meter Default/Mono/Horizontal/Compact.
+  parameter; `design` selects Cap Collar/Stomp Pad/Threaded Nut and `text`/`led`
+  add an optional label/LED), and meter Default/Mono/Horizontal/Compact with
+  product defaults and per-meter overrides for the scale range and desired
+  band. Continuous value readouts open numeric entry (rejecting invalid or
+  non-finite text), enums/Booleans draw as dropdown fields, and
   `UiElementFactory` is the single mapping for host and Studio preview; hosts
-  feed `TunerControl` from graph store output values on idle. The complete
-  element/style/default-size/validation lookup is
+  feed `TunerControl` and meters from graph store output values on idle. The
+  complete element/style/default-size/validation lookup is
   [`ui-elements.md`](ui-elements.md). Element JSON uses type names and style
   indices; project format version and rejection rules are in
   [`state-versions.md`](state-versions.md).

@@ -540,14 +540,11 @@ GalahLab::GalahLab(const InstanceInfo& info)
                          .WithFont(theme.fontBody)),
       kStatusTag);
 
-    const IText inputIconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
-                                  .WithFont(galah::iplug::kFontaudioFont);
     const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
-    auto* inputButton = new galah::iplug::IconButtonControl(
-      galah::iplug::ProductInputButtonBounds(footerControls, theme),
-      [this](IControl*) { ToggleInputStereo(); },
-      inputStereo ? galah::iplug::kIconFauStereo : galah::iplug::kIconFauMono, inputIconText,
-      theme.text);
+    auto* inputButton = new galah::iplug::IconToggleControl(
+      galah::iplug::ProductInputButtonBounds(footerControls, theme), inputStereo,
+      [this](bool) { ToggleInputStereo(); }, theme, galah::iplug::kIconFauMono,
+      galah::iplug::kIconFauStereo);
     inputButton->SetTooltip(
       inputStereo ? "Test input: stereo feeds both input channels to the graph (click for mono)."
                   : "Test input: mono feeds channel 1 only (click for stereo).");
@@ -1265,7 +1262,7 @@ void GalahLab::ToggleInputStereo()
 
   if (mInputButton != nullptr)
   {
-    mInputButton->SetIcon(next ? galah::iplug::kIconFauStereo : galah::iplug::kIconFauMono);
+    mInputButton->SetOn(next);
     mInputButton->SetTooltip(
       next ? "Test input: stereo feeds both input channels to the graph (click for mono)."
            : "Test input: mono feeds channel 1 only (click for stereo).");

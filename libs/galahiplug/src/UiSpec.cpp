@@ -1,5 +1,6 @@
 #include "galahiplug/UiSpec.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -8,6 +9,8 @@
 #include <nlohmann/json.hpp>
 
 #include "galah/Product.h"
+#include "galahiplug/IconCatalog.h"
+#include "galahiplug/MeterMath.h"
 
 namespace galah::iplug
 {
@@ -26,7 +29,7 @@ constexpr TypeName kTypeNames[] = {
   {UiElementType::Panel, "panel"},         {UiElementType::Tab, "tab"},
   {UiElementType::Footswitch, "footswitch"}, {UiElementType::Led, "led"},
   {UiElementType::Image, "image"},          {UiElementType::FileSelector, "file_selector"},
-  {UiElementType::Selector, "selector"},    {UiElementType::Tuner, "tuner"},
+  {UiElementType::IconToggle, "icon_toggle"}, {UiElementType::Tuner, "tuner"},
 };
 
 bool Fail(std::string& error, std::string message)
@@ -34,6 +37,9 @@ bool Fail(std::string& error, std::string message)
   error = std::move(message);
   return false;
 }
+
+bool ReadMeterSettings(const nlohmann::json& entry, UiMeterSettings& target, std::string& error,
+                       const std::string& context);
 
 bool ReadString(const nlohmann::json& object, const char* key, std::string& value, bool required,
                 std::string& error, const std::string& context)
@@ -172,6 +178,45 @@ bool ReadElements(const nlohmann::json& entry, UiElement& element, std::string& 
     element.style = style->get<int>();
   }
 
+  const auto design = entry.find("design");
+
+  if (design != entry.end())
+  {
+    if (!design->is_number_integer())
+      return Fail(error, context + ": design must be an integer");
+
+    element.design = design->get<int>();
+  }
+
+  const auto centerFill = entry.find("centerFill");
+
+  if (centerFill != entry.end())
+  {
+    if (!centerFill->is_boolean())
+      return Fail(error, context + ": centerFill must be a boolean");
+
+    element.centerFill = centerFill->get<bool>();
+  }
+
+  const auto led = entry.find("led");
+
+  if (led != entry.end())
+  {
+    if (!led->is_boolean())
+      return Fail(error, context + ": led must be a boolean");
+
+    element.led = led->get<bool>();
+  }
+
+  if (!ReadString(entry, "onIcon", element.onIcon, false, error, context) ||
+      !ReadString(entry, "offIcon", element.offIcon, false, error, context))
+    return false;
+
+  const auto meter = entry.find("meter");
+
+  if (meter != entry.end() && !ReadMeterSettings(*meter, element.meter, error, context + " meter"))
+    return false;
+
   return true;
 }
 
@@ -280,6 +325,7 @@ const char* const* StyleList(UiElementType type, int& count)
                                        "Caption Right", "Readout"};
   static const char* const kPanel[] = {"Filled", "Recessed"};
   static const char* const kImage[] = {"Fit", "Stretch", "Fill", "Tile"};
+  static const char* const kToggle[] = {"Pill", "Checkbox", "Icon"};
   static const char* const kFootswitch[] = {"Default", "Action"};
   static const char* const kMeter[] = {"Default", "Mono", "Horizontal", "Compact"};
   static const char* const kLed[] = {"On When High", "On When Low"};
@@ -301,6 +347,9 @@ const char* const* StyleList(UiElementType type, int& count)
     case UiElementType::Image:
       count = 4;
       return kImage;
+    case UiElementType::Toggle:
+      count = 3;
+      return kToggle;
     case UiElementType::Footswitch:
       count = 2;
       return kFootswitch;
@@ -314,6 +363,60 @@ const char* const* StyleList(UiElementType type, int& count)
       count = 1;
       return kDefault;
   }
+}
+
+bool ReadMeterSettings(const nlohmann::json& entry, UiMeterSettings& target, std::string& error,
+                       const std::string& context)
+{
+  if (!entry.is_object())
+    return Fail(error, context + " must be an object");
+
+  struct Field
+  {
+    const char* key;
+    std::optional<double>* value;
+  };
+
+  const Field fields[] = {{"lowDb", &target.lowDb},
+                          {"highDb", &target.highDb},
+                          {"idealLowDb", &target.idealLowDb},
+                          {"idealHighDb", &target.idealHighDb}};
+
+  for (const Field& field : fields)
+  {
+    const auto it = entry.find(field.key);
+
+    if (it == entry.end())
+      continue;
+
+    if (!it->is_number())
+      return Fail(error, context + ": " + field.key + " must be a number");
+
+    const double value = it->get<double>();
+
+    if (!std::isfinite(value))
+      return Fail(error, context + ": " + field.key + " must be finite");
+
+    *field.value = value;
+  }
+
+  return true;
+}
+
+nlohmann::json WriteMeterSettings(const UiMeterSettings& settings)
+{
+  nlohmann::json entry = nlohmann::json::object();
+
+  if (settings.lowDb)
+    entry["lowDb"] = *settings.lowDb;
+  if (settings.highDb)
+    entry["highDb"] = *settings.highDb;
+  if (settings.idealLowDb)
+    entry["idealLowDb"] = *settings.idealLowDb;
+  if (settings.idealHighDb)
+    entry["idealHighDb"] = *settings.idealHighDb;
+
+  return entry;
 }
 } // namespace
 
@@ -352,7 +455,7 @@ UiElementSize DefaultUiElementSize(UiElementType type)
     case UiElementType::Knob: return {100.f, 100.f};
     case UiElementType::Slider: return {200.f, 40.f};
     case UiElementType::Button: return {120.f, 32.f};
-    case UiElementType::Toggle: return {160.f, 48.f};
+    case UiElementType::Toggle: return {160.f, 32.f};
     case UiElementType::Meter: return {80.f, 140.f};
     case UiElementType::Label: return {200.f, 28.f};
     case UiElementType::Panel: return {240.f, 160.f};
@@ -361,7 +464,7 @@ UiElementSize DefaultUiElementSize(UiElementType type)
     case UiElementType::Led: return {40.f, 40.f};
     case UiElementType::Image: return {160.f, 100.f};
     case UiElementType::FileSelector: return {300.f, 36.f};
-    case UiElementType::Selector: return {140.f, 140.f};
+    case UiElementType::IconToggle: return {160.f, 32.f};
     case UiElementType::Tuner: return {280.f, 140.f};
   }
 
@@ -421,6 +524,9 @@ std::string SaveUiJson(const UiSpec& spec)
     };
   }
 
+  if (!spec.meter.Empty())
+    root["meter"] = WriteMeterSettings(spec.meter);
+
   nlohmann::json elements = nlohmann::json::array();
 
   for (const UiElement& element : spec.elements)
@@ -442,6 +548,24 @@ std::string SaveUiJson(const UiSpec& spec)
 
     if (!element.action.empty())
       entry["action"] = element.action;
+
+    if (element.design != 0)
+      entry["design"] = element.design;
+
+    if (element.centerFill)
+      entry["centerFill"] = true;
+
+    if (element.led)
+      entry["led"] = true;
+
+    if (!element.onIcon.empty())
+      entry["onIcon"] = element.onIcon;
+
+    if (!element.offIcon.empty())
+      entry["offIcon"] = element.offIcon;
+
+    if (!element.meter.Empty())
+      entry["meter"] = WriteMeterSettings(element.meter);
 
     elements.push_back(std::move(entry));
   }
@@ -483,6 +607,11 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
   if (theme != root.end() && !ReadTheme(*theme, loaded.theme, error))
     return false;
 
+  const auto meter = root.find("meter");
+
+  if (meter != root.end() && !ReadMeterSettings(*meter, loaded.meter, error, "ui meter"))
+    return false;
+
   const auto elements = root.find("elements");
 
   if (elements != root.end())
@@ -508,6 +637,20 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error)
   return true;
 }
 
+ResolvedUiMeterSettings ResolveUiMeterSettings(const UiSpec& spec, const UiElement& element)
+{
+  ResolvedUiMeterSettings resolved;
+  resolved.lowDb =
+    element.meter.lowDb.value_or(spec.meter.lowDb.value_or(meter::kLowRangeDb));
+  resolved.highDb =
+    element.meter.highDb.value_or(spec.meter.highDb.value_or(meter::kHighRangeDb));
+  resolved.idealLowDb =
+    element.meter.idealLowDb.value_or(spec.meter.idealLowDb.value_or(meter::kIdealLowDb));
+  resolved.idealHighDb =
+    element.meter.idealHighDb.value_or(spec.meter.idealHighDb.value_or(meter::kIdealHighDb));
+  return resolved;
+}
+
 bool ValidateUi(const UiSpec& spec,
                 const std::vector<galah::ExposedParameter>& exposedParameters,
                 const std::vector<galah::ExposedFile>& exposedFiles,
@@ -518,6 +661,32 @@ bool ValidateUi(const UiSpec& spec,
 
   if ((spec.width <= 0 || spec.height <= 0) && !spec.elements.empty())
     add("ui: the canvas size must be positive");
+
+  const auto validateMeter = [&add](const ResolvedUiMeterSettings& settings,
+                                    const std::string& context)
+  {
+    if (!std::isfinite(settings.lowDb) || !std::isfinite(settings.highDb) ||
+        !std::isfinite(settings.idealLowDb) || !std::isfinite(settings.idealHighDb))
+    {
+      add(context + ": meter dB values must be finite");
+      return;
+    }
+
+    if (!(settings.lowDb < settings.highDb))
+      add(context + ": meter range must have lowDb < highDb");
+
+    if (!(settings.idealLowDb < settings.idealHighDb))
+      add(context + ": meter desired band must have idealLowDb < idealHighDb");
+
+    if (settings.idealLowDb < settings.lowDb || settings.idealHighDb > settings.highDb)
+      add(context + ": meter desired band must lie within the meter range");
+  };
+
+  if (!spec.meter.Empty())
+  {
+    UiElement defaults;
+    validateMeter(ResolveUiMeterSettings(spec, defaults), "ui meter defaults");
+  }
 
   std::set<std::string> ids;
   std::set<std::string> bindable;
@@ -550,23 +719,32 @@ bool ValidateUi(const UiSpec& spec,
       else if (bindableFiles.find(element.parameter) == bindableFiles.end())
         add(context + ": file \"" + element.parameter + "\" is not an exposed file");
     }
-    else if (!element.parameter.empty() && bindable.find(element.parameter) == bindable.end())
-      add(context + ": parameter \"" + element.parameter +
-          "\" is not an exposed parameter or macro");
-    else if (element.type == UiElementType::Footswitch && element.style == 1)
+    else
     {
-      if (element.action.empty())
-        add(context + ": action footswitch has no action");
+      if (!element.parameter.empty() && bindable.find(element.parameter) == bindable.end())
+        add(context + ": parameter \"" + element.parameter +
+            "\" is not an exposed parameter or macro");
+
+      if (element.type == UiElementType::Footswitch && element.style == 1)
+      {
+        if (element.action.empty())
+          add(context + ": action footswitch has no action");
+      }
+      else if (element.type == UiElementType::Button)
+      {
+        if (element.action.empty())
+          add(context + ": action button has no action");
+      }
+      else if (element.parameter.empty() &&
+               (element.type == UiElementType::Knob || element.type == UiElementType::Slider ||
+                element.type == UiElementType::Toggle || element.type == UiElementType::Meter ||
+                element.type == UiElementType::Footswitch || element.type == UiElementType::Led ||
+                element.type == UiElementType::IconToggle ||
+                element.type == UiElementType::Tuner))
+      {
+        add(context + ": no parameter bound");
+      }
     }
-    else if (element.parameter.empty() && element.type == UiElementType::Button &&
-             element.action.empty())
-      add(context + ": no parameter or action bound");
-    else if (element.parameter.empty() &&
-             (element.type == UiElementType::Knob || element.type == UiElementType::Slider ||
-              element.type == UiElementType::Toggle || element.type == UiElementType::Meter ||
-              element.type == UiElementType::Footswitch || element.type == UiElementType::Led ||
-              element.type == UiElementType::Selector || element.type == UiElementType::Tuner))
-      add(context + ": no parameter bound");
 
     if (!element.parameterRight.empty() &&
         bindable.find(element.parameterRight) == bindable.end())
@@ -577,8 +755,20 @@ bool ValidateUi(const UiSpec& spec,
       add(context + ": unknown style " + std::to_string(element.style) + " for type " +
           UiElementTypeName(element.type));
 
+    if (element.type == UiElementType::Footswitch && (element.design < 0 || element.design >= 3))
+      add(context + ": unknown footswitch design " + std::to_string(element.design));
+
+    if (!element.onIcon.empty() && FindUiIcon(element.onIcon.c_str()) == nullptr)
+      add(context + ": unknown onIcon \"" + element.onIcon + "\"");
+
+    if (!element.offIcon.empty() && FindUiIcon(element.offIcon.c_str()) == nullptr)
+      add(context + ": unknown offIcon \"" + element.offIcon + "\"");
+
     if (element.type == UiElementType::Image && element.asset.empty())
       add(context + ": image has no asset");
+
+    if (element.type == UiElementType::Meter)
+      validateMeter(ResolveUiMeterSettings(spec, element), context);
   }
 
   return errors.size() == before;

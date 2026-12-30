@@ -24,6 +24,7 @@ namespace galah::iplug
 class ConfirmModal;
 class GraphCanvasControl;
 class IconButtonControl;
+class IconToggleControl;
 class InfoModal;
 } // namespace galah::iplug
 
@@ -131,7 +132,7 @@ private:
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::GraphCanvasControl* mCanvas = nullptr;
   // Owned by IGraphics; recreated on every layout.
-  galah::iplug::IconButtonControl* mInputButton = nullptr;
+  galah::iplug::IconToggleControl* mInputButton = nullptr;
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ConfirmModal* mConfirm = nullptr;

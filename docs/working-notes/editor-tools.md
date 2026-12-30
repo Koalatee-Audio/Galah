@@ -20,14 +20,19 @@ GalahStudio is one unified designer view:
 - Add/edit open a modal built on `ModalPopupControl`, with a `ListControl` of
   element types on the left and the selected element's properties on the
   right, using CREATE/CANCEL or UPDATE/CANCEL actions. Element types include
-  `selector` (rotary selector) and `tuner` (pitch display); style menus list
-  the per-type styles (knob ticks/stepped/bipolar, slider vertical/bipolar,
-  label alignment/readout, meter mono/horizontal/compact, footswitch action).
+  `icon_toggle` (two-state icon toggle) and `tuner` (pitch display); style
+  menus list the per-type styles (knob ticks/stepped/bipolar, slider
+  vertical/bipolar, toggle Pill/Checkbox/Icon, label alignment/readout, meter
+  mono/horizontal/compact, footswitch action). Element options add Footswitch
+  Design/LED, Knob Centre fill, Icon off/on ids (icon ids from
+  `IconCatalog.h`) and per-meter Low/High/Ideal low/Ideal high dB overrides.
   An Action footswitch hides the parameter field and takes an action name;
   the preview's `tap-tempo` action updates the stand-in preview tempo and
   status.
 - Delete uses the confirmation modal. Clicking a modal backdrop dismisses the
-  modal.
+  modal. The preset browser's DELETE also opens the shared `ConfirmModal`;
+  cancelling returns to the browser and confirming deletes the loaded user
+  preset.
 - Undo/redo uses 100-entry snapshot histories (`Ctrl+Z` / `Ctrl+Shift+Z` and
   header buttons).
 

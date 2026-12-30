@@ -40,3 +40,10 @@
 - The product fixed chrome draws Remix icons and the fontaudio input glyph, so
   product archives include `resources/fonts/remixicon.ttf` and
   `resources/fonts/fontaudio.ttf`.
+- Parameter-bound numeric text entry needs the raw string to validate input:
+  open `IGraphics::CreateTextEntry` with `kNoValIdx` (see `NumericEntry.h`)
+  so completion calls `IControl::OnTextEntryCompletion`; passing a parameter
+  valIdx routes through iPlug's permissive `IParam::StringToValue()` instead.
+- `Theme::highlight` is the fixed white material highlight (LED hotspots,
+  metal arcs, pill knob); it is deliberately outside the palette so light mode
+  keeps a white lit-LED hotspot.

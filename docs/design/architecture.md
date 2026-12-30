@@ -1,6 +1,6 @@
 # Architecture and current state
 
-**Last reviewed:** 2026-12-29.
+**Last reviewed:** 2026-12-30.
 **Maintenance:** keep this document current whenever the library/tool layout,
 dependency direction, host flow, registries or active work pointers change. It
 describes the current shape; exact serialized versions and policies live only
@@ -59,11 +59,15 @@ galah (headless DSP, graph, runtime)
   `UiElementFactory`; the same mapping is used by GalahStudio's preview and
   `galahhost::AttachProductUi`.
 - `ProductEditor` (host) and the GalahStudio preview collect attached meters
-  and tuners and feed them store values on idle. Action buttons and Action
-  footswitches call the shared `UiBinding::action`; `ProductPlugin` handles
-  built-in actions such as `tap-tempo` before product `OnUiAction` overrides.
+  and tuners and feed them store values on idle; meter dB settings resolve
+  per-element `meter` overrides over product `UiSpec.meter` defaults over the
+  built-in `meter::` values. Action buttons and Action footswitches call the
+  shared `UiBinding::action`; `ProductPlugin` handles built-in actions such as
+  `tap-tempo` before product `OnUiAction` overrides.
 - The standalone/tool footers, host chrome and product windows share the
-  `ProductChrome` geometry and `Theme` tokens.
+  `ProductChrome` geometry and `Theme` tokens. Footer Mono/Stereo toggles and
+  product icon toggles use `IconToggleControl`; `PresetMenuModal` deletion
+  opens the shared `ConfirmModal` on the modal stack.
 
 ## Registries: what differs
 
@@ -86,8 +90,9 @@ the standard registry entries.
 
 - Pedal vocabulary plan (`docs/plans/pedal-vocabulary.md`): Phases 0-5
   complete.
-- UI kit follow-up (`docs/plans/ui-kit-followup.md`): open; revises the
-  current UI element set and project v4 schema in place.
+- UI kit follow-up (`docs/plans/ui-kit-followup.md`): complete (2026-12-30);
+  controls, meters, numeric entry, footers, gallery and the in-place project
+  v4 revision landed.
 - Platform plan (`docs/plans/galah-platform.md`): G0-G10 and G13 closed; G11
   final listening acceptance and G12 effects-chain/pedal-board remain.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger

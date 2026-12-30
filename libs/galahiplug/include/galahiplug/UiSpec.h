@@ -28,8 +28,8 @@ enum class UiElementType
   /** Current filename label plus a browse button; binds to an exposed file
    *  id's path in `parameter`. */
   FileSelector,
-  /** Discrete rotary selector bound to one stepped parameter. */
-  Selector,
+  /** Two-state icon toggle bound to a Boolean or two-state stepped parameter. */
+  IconToggle,
   /** Tuner display fed by a pitch detector's frequency/level outputs. */
   Tuner
 };
@@ -85,6 +85,30 @@ struct UiElementSize
 /** Standard size for a new control of this type. */
 UiElementSize DefaultUiElementSize(UiElementType type);
 
+/** Optional meter scale and desired/optimal band values in dB. Unset fields
+ *  fall back to the product defaults, then the built-in meter math. */
+struct UiMeterSettings
+{
+  std::optional<double> lowDb;
+  std::optional<double> highDb;
+  std::optional<double> idealLowDb;
+  std::optional<double> idealHighDb;
+
+  bool Empty() const
+  {
+    return !lowDb && !highDb && !idealLowDb && !idealHighDb;
+  }
+};
+
+/** Full meter dB settings resolved from element override -> product -> built-in. */
+struct ResolvedUiMeterSettings
+{
+  double lowDb = -48.0;
+  double highDb = 6.0;
+  double idealLowDb = -16.0;
+  double idealHighDb = -8.0;
+};
+
 /** One placed control in the designed product UI. */
 struct UiElement
 {
@@ -108,6 +132,17 @@ struct UiElement
   std::string action;
   std::string text;
   int style = 0;
+  /** Footswitch silhouette: 0 Cap Collar (default), 1 Stomp Pad, 2 Threaded Nut. */
+  int design = 0;
+  /** Knob option: fill the centre disk with the theme background. */
+  bool centerFill = false;
+  /** Footswitch option: draw an LED indicator above the switch. */
+  bool led = false;
+  /** Icon glyph ids (UiIconCatalog) for icon toggles; empty uses the default. */
+  std::string onIcon;
+  std::string offIcon;
+  /** Per-meter overrides; unset fields use the product default then built-in. */
+  UiMeterSettings meter;
 };
 
 /**
@@ -151,6 +186,8 @@ struct UiSpec
   int width = kDefaultUiWidth;
   int height = kDefaultUiHeight;
   UiTheme theme;
+  /** Product-level meter defaults; per-meter element fields override these. */
+  UiMeterSettings meter;
   std::vector<UiElement> elements;
 };
 
@@ -160,6 +197,10 @@ int UiStyleCount(UiElementType type);
 /** Human-readable name of a style index; the first name is the default.
  *  Returns nullptr when the index is out of range for the type. */
 const char* UiStyleName(UiElementType type, int style);
+
+/** Resolves a meter element's dB settings: element override -> product
+ *  default -> built-in meter math. */
+ResolvedUiMeterSettings ResolveUiMeterSettings(const UiSpec& spec, const UiElement& element);
 
 /** Serializes the spec as the document's "ui" object. */
 std::string SaveUiJson(const UiSpec& spec);

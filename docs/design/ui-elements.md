@@ -1,40 +1,51 @@
 # UI elements and styles lookup
 
-**Last reviewed:** 2026-12-29.
+**Last reviewed:** 2026-12-30.
 This is the single lookup table for `UiSpec`/`UiElementType` mapping. Keep it
 current in the same change as `UiSpec.h/.cpp`, `UiElementFactory.cpp`, validation,
-host/preview consumers or gallery rows. `docs/plans/ui-kit-followup.md` tracks
-the current open revision of the v4 element/style set (including the planned
-removal of `selector` and the bat-lever toggle).
+host/preview consumers or gallery rows. Project JSON v4 was revised in place by
+`docs/plans/ui-kit-followup.md` (replacing `selector` with `icon_toggle`, the
+Boolean toggle styles and the new optional element/meter fields).
 
 | Element type (JSON) | Styles (`UiStyleName` index order) | Default size (w x h) | Binding / validation | Factory mapping (`UiElementFactory`) | Host / preview consumers and notes |
 |---|---|---|---|---|---|
-| `knob` | `Default`, `Ticks`, `Stepped`, `Bipolar` (0-3) | 100 x 100 | `parameter` required (exposed parameter/macro) | Parameter-bound `DialKnobControl`, style passed as `knobStyle` | Stepped draws parameter display texts around the dial; value readout is below. GalahStudio shows Parameter/Text/Style; gallery DialKnob row. |
-| `slider` | `Default`, `Vertical`, `Bipolar`, `Bipolar Vertical` (0-3) | 200 x 40 | `parameter` required | `SliderControl`, style passed as `style` | Horizontal/vertical track and value readout; GalahStudio Parameter/Text/Style; gallery Slider row. |
-| `button` | `Default` | 120 x 32 | `action` non-empty -> action button; otherwise `parameter` required | Action: `ActionButtonControl` invokes `UiBinding::action(action)`. Parameter: `FlagButtonControl` | Button `action` is shown in GalahStudio; gallery Action/Flag rows. |
-| `toggle` | `Default` (currently bat-lever multi-position) | 160 x 48 | `parameter` required | `ToggleSwitchControl` with `labels(element)` | Labels from exposed parameter `valueLabels` or pipe-separated `text`; gallery Toggle row. |
-| `meter` | `Default`, `Mono`, `Horizontal`, `Compact` (0-3) | 80 x 140 | `parameter` (left) and/or `parameterRight` (right) must exist | `GainMeterControl`, style passed as `meterStyle` | Host `ProductEditor` collects `ProductMeter` store indices; GalahStudio collects `PreviewMeter`; host/preview update on idle. Gallery shows all four styles; `meter::` range/ideal defaults are in `MeterMath.h`. |
+| `knob` | `Default`, `Ticks`, `Stepped`, `Bipolar` (0-3) | 100 x 100 | `parameter` required (exposed parameter/macro) | Parameter-bound `DialKnobControl`, style passed as `knobStyle`, `centerFill` passed as the centre-disk fill option | Stepped draws parameter display texts outside the ring with margins derived from the theme text sizes; the top label has breathing room and the value readout is below. Clicking a continuous value readout opens numeric entry (invalid/non-finite text is rejected; enum/Boolean values open a menu). `centerFill` (optional bool) fills the centre disk with the theme background. GalahStudio shows Parameter/Text/Style/Centre; gallery DialKnob row. |
+| `slider` | `Default`, `Vertical`, `Bipolar`, `Bipolar Vertical` (0-3) | 200 x 40 | `parameter` required | `SliderControl`, style passed as `style` | Horizontal/vertical track and value readout; vertical and bipolar variants use thinner tracks/thumbs and vertical label/value rows are centred. Clicking a continuous value readout opens numeric entry. GalahStudio Parameter/Text/Style; gallery Slider row. |
+| `button` | `Default` | 120 x 32 | `action` non-empty required | `ActionButtonControl` invokes `UiBinding::action(action)` | Action button only (parameter-bound flags are covered by `toggle`). Button `action` is shown in GalahStudio; gallery Action row. |
+| `toggle` | `Pill`, `Checkbox`, `Icon` (0-2) | 160 x 32 | `parameter` required (Boolean or two-state) | `ToggleControl` with style, `text` label and optional `offIcon`/`onIcon` ids | Boolean toggle; default style `Pill` (leading default), `Checkbox` draws a tick box, `Icon` uses the configured glyphs (default `power`). Click handling hits the whole control bounds and toggles on mouse-down. GalahStudio shows Parameter/Text/Style and icon fields for the Icon style; gallery Toggle row. |
+| `icon_toggle` | `Default` | 160 x 32 | `parameter` required (Boolean or two-state stepped) | `IconToggleControl` bound to the parameter with `offIcon`/`onIcon` ids and `text` label | Two-state icon toggle for product controls such as phase invert; icon ids come from `IconCatalog.h` (`phase`, `power`, `mono`, `stereo`, `waveform`, `mute`, `loop`, `headphones`, `microphone`); empty ids use `power`. The same reusable control is used by the standalone/tool footer Mono/Stereo toggles through its external-state callback overload. GalahStudio shows Off icon/On icon/Text. Gallery IconToggle row. |
+| `meter` | `Default`, `Mono`, `Horizontal`, `Compact` (0-3) | 80 x 140 | `parameter` (left) and/or `parameterRight` (right) must exist | `GainMeterControl`, style passed as `meterStyle`; dB settings resolved element `meter` override -> product `UiSpec.meter` defaults -> built-in `meter::` defaults | Every style draws the desired/optimal band and target line; Default is the rich stereo vertical baseline and Mono/Horizontal/Compact adapt the same visual language. Per-element `meter` fields (`lowDb`, `highDb`, `idealLowDb`, `idealHighDb`) override product defaults; validation checks finite values, low < high and desired band inside the range. Host `ProductEditor` collects `ProductMeter` store indices; GalahStudio collects `PreviewMeter`; host/preview update on idle. GalahStudio shows the four meter fields and Style; gallery shows all four styles. |
 | `label` | `Body`, `Display`, `Caption`, `Body Left`, `Body Right`, `Caption Left`, `Caption Right`, `Readout` (0-7) | 200 x 28 | No parameter; `text` is the label | `ITextControl` except `Readout` -> `ReadoutLabelControl` | Alignment/typography styles; GalahStudio hides Parameter; gallery Label styles row. |
 | `panel` | `Filled`, `Recessed` (0-1) | 240 x 160 | No parameter | `UiPanelControl` (`Recessed` when style 1) | Non-interactive background; GalahStudio hides Parameter; gallery Text/draw helpers or panel use. |
-| `tab` | `Default` | 200 x 32 | `parameter` required | `ChoiceStripControl` with `labels(element)` | Multi-choice strip; `OuterRoundedTabSwitchControl` is a toolkit-only control not mapped as an element. Gallery ChoiceStrip row. |
-| `footswitch` | `Default` (latching parameter), `Action` (momentary action) (0-1) | 100 x 100 | Default: `parameter` required. Action: `action` required; Parameter hidden/optional | Default: `FootswitchControl(bounds, index, theme)`. Action: callback overload invoking `UiBinding::action(action)` | Host `ProductPlugin` handles built-in `tap-tempo`; GalahStudio shows action result in status. Gallery row shows latching/action + LED. |
-| `led` | `On When High`, `On When Low` (0-1) | 40 x 40 | `parameter` required | `LedControl` with `invert = (style == 1)` | Shows boolean/stepped state; host/preview update via parameter binding. Gallery LED row. |
+| `tab` | `Default` | 200 x 32 | `parameter` required | `ChoiceStripControl` with `labels(element)` | Multi-choice strip; the strip owns its geometry/drawing. `OuterRoundedTabSwitchControl` is a toolkit-only control not mapped as an element. Gallery ChoiceStrip row. |
+| `footswitch` | `Default` (latching parameter), `Action` (momentary action) (0-1) | 100 x 100 | Default: `parameter` required. Action: `action` required; Parameter hidden/optional | `FootswitchControl` with `design`, label from `text` and optional `led` bool; Action callback invokes `UiBinding::action(action)` | `design` (0-2) selects the silhouette: 0 Cap Collar (default), 1 Stomp Pad, 2 Threaded Nut; the switch itself communicates engaged state. `text` is an optional label and `led` (optional bool) draws an LED indicator with a fixed white `Theme::highlight` hotspot in both modes. Host `ProductPlugin` handles built-in `tap-tempo`; GalahStudio shows Design/LED/Text and action result; gallery rows show all designs and Action. |
+| `led` | `On When High`, `On When Low` (0-1) | 40 x 40 | `parameter` required | `LedControl` with `invert = (style == 1)` | Shows boolean/stepped state; host/preview update via parameter binding. On-state hotspot is always white via `Theme::highlight`. Gallery LED row. |
 | `image` | `Fit`, `Stretch`, `Fill`, `Tile` (0-3) | 160 x 100 | `asset` required; binds no parameter | `UiImageControl` using `UiBinding::bitmap(asset)`; clipped to `UiBinding::clipBounds` | Only element allowed to extend/resize outside canvas; GalahStudio Asset/Style fields; PNG/JPG only. |
 | `file_selector` | `Default` | 300 x 36 | `parameter` required and must be an exposed file id (not a numeric exposed parameter) | `FileSelectorControl` using `UiBinding::fileBound/fileActive/filePath/chooseFile`; `text` is the browse label (default `Browse...`) | Host `ProductPlugin::ChooseExposedFile` / `RefreshFileSelectors`; GalahStudio preview file picker; gallery FileSelector row. |
-| `selector` | `Default` | 140 x 140 | `parameter` required (stepped) | `RotarySelectorControl` with `labels(element)` | Discrete rotary selector; gallery RotarySelector row. Follow-up UI plan removes this element in favor of stepped `knob`. |
 | `tuner` | `Default` | 280 x 140 | `parameter` required (pitch frequency `Output`); `parameterRight` optional (level `Output`) | `TunerControl` | Host `ProductEditor::ProductTuner` and GalahStudio `PreviewTuner` feed `SetPitch(frequency, level)` from graph store values on idle. Gallery Tuner row. |
+
+The v4 element JSON shape keeps `id`, `type`, `bounds`, `parameter`,
+`parameterRight`, `asset`, `action`, `text` and `style`, and adds optional
+fields when non-default: `design` (footswitch), `centerFill` (knob), `led`
+(footswitch), `onIcon`/`offIcon` (icon toggles), and `meter` (per-element
+`lowDb`/`highDb`/`idealLowDb`/`idealHighDb` overrides). `UiSpec` also carries
+an optional product-level `meter` object with the same four dB keys.
 
 ## Toolkit controls not mapped through `UiElementFactory`
 
-- `IconButtonControl` is used directly by host/tool chrome (for example the
-  standalone/tool input Mono/Stereo button); the follow-up plan adds a reusable
-  `IconToggleControl` and an `icon_toggle` element.
+- `ToggleControl` and `IconToggleControl` are the reusable Boolean controls
+  (`ToggleControls.h`); `IconToggleControl` also powers host/tool footer chrome
+  (standalone input Mono/Stereo toggles) through its external-state callback.
+- `IconButtonControl` is used directly by host/tool chrome for plain actions
+  (settings, header actions); it is not a state toggle.
 - `OuterRoundedTabSwitchControl` is the rounded tab-strip variant
   (`TabSwitchControl.h`), currently toolkit/gallery-only.
-- `IconButtonControl`, `DialKnobControl`, `SliderControl`, `GainMeterControl`,
-  `Dialog`/modal controls, `PresetDropdownControl`/`PresetMenuModal`,
-  `ProductChromePlaceholderControl` and drawing helpers are demonstrated in
-  `examples/ControlGallery`.
+- `DialKnobControl`, `SliderControl`, `GainMeterControl`, `ParameterField`,
+  `Dialog`/modal controls, `PresetDropdownControl`/`PresetMenuModal` (delete
+  opens the shared `ConfirmModal`), `ProductChromePlaceholderControl` and
+  drawing helpers are demonstrated in `examples/ControlGallery`.
+- `PresetMenuModal` delete now opens the shared `ConfirmModal`; cancelling
+  returns to the preset browser and confirming deletes the loaded user preset.
 - `UiSpec` colors are plain `UiColor` data because `UiSpec.cpp` compiles
   headlessly; only `UiElementFactory`/controls convert to iPlug colors.
 

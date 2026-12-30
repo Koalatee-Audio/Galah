@@ -1,9 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 
 #include "galahiplug/MeterMath.h"
+#include "galahiplug/TextHelpers.h"
 #include "galahiplug/Theme.h"
 
 namespace galah::iplug
@@ -15,9 +18,11 @@ enum class MeterScaleSide
 };
 
 /**
- * Stereo gain meter with a dB scale, an ideal-level band, a target line and a
- * timed clip indicator. Colors come from the Theme; the dB range defaults to
- * the shared meter math and can be narrowed per instance.
+ * Stereo gain meter with a dB scale, a desired/optimal level band, a target
+ * line and a timed clip indicator. Colors come from the Theme; the dB range
+ * and desired band default to the shared meter math and can be overridden per
+ * instance. The Default style is the rich stereo vertical meter; Mono,
+ * Horizontal and Compact are adaptations of the same visual language.
  */
 class GainMeterControl final : public ::iplug::igraphics::IVPeakAvgMeterControl<2>
 {
@@ -43,8 +48,8 @@ public:
            : ::iplug::igraphics::EDirection::Vertical,
          {}, 0, lowRangeDb, highRangeDb, {})
   , mTheme(theme)
-  , mIdealLowDb(idealLowDb)
-  , mIdealHighDb(idealHighDb)
+  , mIdealLowDb(std::min(idealLowDb, idealHighDb))
+  , mIdealHighDb(std::max(idealLowDb, idealHighDb))
   , mScaleSide(scaleSide)
   , mLastMessageMs(NowMs())
   , mMeterStyle(meterStyle)
@@ -64,8 +69,8 @@ public:
     ClearStaleMeter();
 
     DrawBackground(g, mRECT);
-    DrawClipZone(g);
-    DrawIdealZone(g);
+    DrawClipZone(g, mWidgetBounds, false, nullptr);
+    DrawIdealBand(g, mWidgetBounds, false, nullptr);
     DrawWidget(g);
     DrawScale(g);
     DrawPeakOverlay(g);
@@ -158,77 +163,230 @@ private:
     return std::clamp((db - low) / range, 0.f, 1.f);
   }
 
-  ::iplug::igraphics::IRECT RectForDbRange(float lowDb, float highDb) const
+  ::iplug::igraphics::IRECT RangeRect(const ::iplug::igraphics::IRECT& rect, float lowDb,
+                                      float highDb, bool horizontal) const
   {
-    const float bottom = mWidgetBounds.B - mWidgetBounds.H() * PosForDb(lowDb);
-    const float top = mWidgetBounds.B - mWidgetBounds.H() * PosForDb(highDb);
-    return ::iplug::igraphics::IRECT(mWidgetBounds.L, top, mWidgetBounds.R, bottom);
+    const float low = PosForDb(std::min(lowDb, highDb));
+    const float high = PosForDb(std::max(lowDb, highDb));
+
+    if (horizontal)
+    {
+      const float left = rect.L + rect.W() * low;
+      const float right = rect.L + rect.W() * high;
+      return ::iplug::igraphics::IRECT(left, rect.T, right, rect.B);
+    }
+
+    const float bottom = rect.B - rect.H() * low;
+    const float top = rect.B - rect.H() * high;
+    return ::iplug::igraphics::IRECT(rect.L, top, rect.R, bottom);
   }
 
+  void DrawClipZone(::iplug::igraphics::IGraphics& g, const ::iplug::igraphics::IRECT& rect,
+                    bool horizontal, const ::iplug::igraphics::IBlend* pBlend) const
+  {
+    const float low = std::max(static_cast<float>(meter::kClipDb), mLowRangeDB);
+
+    if (low >= mHighRangeDB)
+      return;
+
+    const ::iplug::igraphics::IRECT zone = RangeRect(rect, low, mHighRangeDB, horizontal);
+
+    if (zone.W() > 0.f && zone.H() > 0.f)
+      g.FillRect(mTheme.danger.WithOpacity(60.f / 255.f), zone, pBlend);
+  }
+
+  void DrawIdealBand(::iplug::igraphics::IGraphics& g, const ::iplug::igraphics::IRECT& rect,
+                     bool horizontal, const ::iplug::igraphics::IBlend* pBlend) const
+  {
+    const ::iplug::igraphics::IRECT band = RangeRect(rect, mIdealLowDb, mIdealHighDb, horizontal);
+
+    if (band.W() <= 0.f || band.H() <= 0.f)
+      return;
+
+    g.FillRect(mTheme.accent.WithOpacity(0.35f), band, pBlend);
+
+    const ::iplug::igraphics::IRECT lowEdge =
+      RangeRect(rect, mIdealLowDb, mIdealLowDb, horizontal);
+    const ::iplug::igraphics::IRECT highEdge =
+      RangeRect(rect, mIdealHighDb, mIdealHighDb, horizontal);
+    g.DrawRect(mTheme.dimText.WithOpacity(0.7f), lowEdge, pBlend, 1.f);
+    g.DrawRect(mTheme.dimText.WithOpacity(0.7f), highEdge, pBlend, 1.f);
+
+    // Brighter line at the centre of the band: the reference level to aim for.
+    const float targetDb = 0.5f * (mIdealLowDb + mIdealHighDb);
+    const ::iplug::igraphics::IRECT target =
+      RangeRect(rect, targetDb, targetDb, horizontal);
+
+    if (horizontal)
+      g.DrawLine(mTheme.accent.WithOpacity(0.75f), target.MW(), rect.T + 1.f, target.MW(),
+                 rect.B - 1.f, pBlend, 2.f);
+    else
+      g.DrawLine(mTheme.accent.WithOpacity(0.75f), rect.L + 1.f, target.MH(), rect.R - 1.f,
+                 target.MH(), pBlend, 2.f);
+  }
+
+  /** Panel background, ideal/clip zones, level bodies, peaks and labels shared
+   *  by the Mono, Horizontal and Compact adaptations. */
   void DrawStyled(::iplug::igraphics::IGraphics& g)
   {
     using namespace ::iplug::igraphics;
     const IBlend* pBlend = IsDisabled() ? &mBlend : nullptr;
+
     if (mRECT.W() <= 0.f || mRECT.H() <= 0.f)
       return;
 
+    ClearStaleMeter();
+
     const float left = static_cast<float>(std::clamp(GetValue(0), 0.0, 1.0));
     const float right = static_cast<float>(std::clamp(GetValue(1), 0.0, 1.0));
+    const bool clipping = IsClipActive();
+    const float labelHeight = LabelHeight();
+
+    // Shared frame: a recessed panel with the clip border signal.
+    g.FillRoundRect(mTheme.panel, mRECT, 3.f, pBlend);
+    g.DrawRoundRect(clipping ? mTheme.danger : mTheme.panelBorder, mRECT, 3.f, pBlend, 1.f);
 
     if (mMeterStyle == kCompactStyle)
     {
-      const IRECT track = mRECT.GetPadded(-1.f, -1.f, -1.f, -1.f);
-      g.FillRoundRect(mTheme.panelBorder, track, 2.f, pBlend);
+      const IRECT inner = mRECT.GetPadded(-2.f, -2.f, -2.f, -2.f);
+      const float top = inner.T + labelHeight;
+      const IRECT field(inner.L, top, inner.R, inner.B);
+
+      if (field.W() <= 0.f || field.H() <= 0.f)
+        return;
+
+      DrawClipZone(g, field, true, pBlend);
+      DrawIdealBand(g, field, true, pBlend);
+
       const float level = std::max(left, right);
-      const bool clipping = level >= 0.999f;
 
       if (level > 0.001f)
       {
-        const IRECT fill(track.L, track.T, track.L + track.W() * level, track.B);
-        g.FillRoundRect(clipping ? mTheme.danger : mTheme.accent, fill, 2.f, pBlend);
+        const IRECT fill(field.L, field.T + 1.f, field.L + field.W() * level, field.B - 1.f);
+        g.FillRect(level >= 0.999f ? mTheme.danger : mTheme.dimText, fill, pBlend);
       }
 
+      const float peak = std::max(mPeakValues[0], mPeakValues[1]);
+
+      if (peak > 0.0001f)
+      {
+        const float x = field.L + field.W() * std::clamp(peak, 0.f, 1.f);
+        g.DrawLine(mTheme.text, x, field.T, x, field.B, pBlend, 2.f);
+      }
+
+      DrawStyledLabel(g, labelHeight, clipping, pBlend);
+      if (clipping)
+        SetDirty(false);
       return;
     }
 
     if (mMeterStyle == kHorizontalStyle)
     {
-      const IRECT inner = mRECT.GetPadded(-2.f, -2.f, -2.f, -2.f);
-      const float gap = std::max(2.f, inner.H() * 0.14f);
-      const float barHeight = std::max(2.f, (inner.H() - gap) * 0.5f);
-      const IRECT topBar(inner.L, inner.T, inner.R, inner.T + barHeight);
-      const IRECT bottomBar(inner.L, topBar.B + gap, inner.R, inner.B);
+      const IRECT inner = mRECT.GetPadded(-3.f, -3.f, -3.f, -3.f);
+      const float top = inner.T + labelHeight;
+      const IRECT field(inner.L, top, inner.R, inner.B);
+
+      if (field.W() <= 0.f || field.H() <= 0.f)
+        return;
+
+      DrawClipZone(g, field, true, pBlend);
+      DrawIdealBand(g, field, true, pBlend);
+
+      const float gap = std::max(2.f, field.H() * 0.14f);
+      const float barHeight = std::max(2.f, (field.H() - gap) * 0.5f);
 
       for (int channel = 0; channel < 2; ++channel)
       {
-        const IRECT bar = channel == 0 ? topBar : bottomBar;
+        const float topEdge =
+          channel == 0 ? field.T : field.T + barHeight + gap;
+        const IRECT bar(field.L, topEdge, field.R, topEdge + barHeight);
         const float value = channel == 0 ? left : right;
-        g.FillRoundRect(mTheme.panelBorder, bar, 2.f, pBlend);
+        const float peak = mPeakValues[static_cast<std::size_t>(channel)];
 
         if (value > 0.001f)
-          g.FillRoundRect(value >= 0.999f ? mTheme.danger : mTheme.accent,
-                          IRECT(bar.L, bar.T, bar.L + bar.W() * value, bar.B), 2.f, pBlend);
+        {
+          const IRECT fill(bar.L, bar.T + 1.f, bar.L + bar.W() * value, bar.B - 1.f);
+          g.FillRect(value >= 0.999f ? mTheme.danger : mTheme.dimText, fill, pBlend);
+        }
+
+        if (peak > 0.0001f)
+        {
+          const float x = bar.L + bar.W() * std::clamp(peak, 0.f, 1.f);
+          g.DrawLine(mTheme.text, x, bar.T, x, bar.B, pBlend, 2.5f);
+        }
       }
 
+      DrawStyledLabel(g, labelHeight, clipping, pBlend);
+      if (clipping)
+        SetDirty(false);
       return;
     }
 
-    // Mono: one vertical bar centred in the bounds.
-    const float barWidth = std::clamp(mRECT.W() * 0.45f, 4.f, 24.f);
-    const IRECT track(mRECT.MW() - barWidth * 0.5f, mRECT.T + 2.f,
-                      mRECT.MW() + barWidth * 0.5f, mRECT.B - 2.f);
-    g.FillRoundRect(mTheme.panelBorder, track, 2.f, pBlend);
-    const float height = track.H() * left;
+    // Mono: one vertical bar centred in the same visual language.
+    const IRECT inner = mRECT.GetPadded(-3.f, -3.f, -3.f, -3.f);
+    const float top = inner.T + labelHeight;
+    const IRECT field(inner.L, top, inner.R, inner.B);
+
+    if (field.W() <= 0.f || field.H() <= 0.f)
+      return;
+
+    DrawClipZone(g, field, false, pBlend);
+    DrawIdealBand(g, field, false, pBlend);
+
+    const float barWidth = std::clamp(field.W() * 0.45f, 6.f, 24.f);
+    const IRECT bar(field.MW() - barWidth * 0.5f, field.T + 1.f, field.MW() + barWidth * 0.5f,
+                    field.B - 1.f);
+    const float height = bar.H() * left;
 
     if (height > 0.5f)
-      g.FillRoundRect(left >= 0.999f ? mTheme.danger : mTheme.accent,
-                      IRECT(track.L, track.B - height, track.R, track.B), 2.f, pBlend);
+    {
+      g.FillRect(left >= 0.999f ? mTheme.danger : mTheme.dimText,
+                 IRECT(bar.L, bar.B - height, bar.R, bar.B), pBlend);
+    }
 
     if (mPeakValues[0] > 0.0001f)
     {
-      const float y = track.B - track.H() * std::clamp(mPeakValues[0], 0.f, 1.f);
-      g.DrawLine(mTheme.text, track.L - 3.f, y, track.R + 3.f, y, pBlend, 2.f);
+      const float y = bar.B - bar.H() * std::clamp(mPeakValues[0], 0.f, 1.f);
+      g.DrawLine(mTheme.text, bar.L - 3.f, y, bar.R + 3.f, y, pBlend, 2.5f);
     }
+
+    DrawStyledLabel(g, labelHeight, clipping, pBlend);
+    if (clipping)
+      SetDirty(false);
+  }
+
+  bool HasStyledLabel() const
+  {
+    const char* label = GetLabelStr();
+    return label != nullptr && *label != '\0';
+  }
+
+  float LabelHeight() const
+  {
+    if (!HasStyledLabel() || mMeterStyle == kCompactStyle)
+      return 0.f;
+
+    return mTheme.textSmall + 2.f;
+  }
+
+  void DrawStyledLabel(::iplug::igraphics::IGraphics& g, float labelHeight, bool clipping,
+                       const ::iplug::igraphics::IBlend* pBlend) const
+  {
+    using namespace ::iplug::igraphics;
+
+    if (!HasStyledLabel() || labelHeight <= 0.f)
+      return;
+
+    const IRECT labelRow(mRECT.L + 3.f, mRECT.T + 2.f, mRECT.R - 3.f,
+                         mRECT.T + 2.f + labelHeight);
+
+    if (clipping)
+      g.FillRect(mTheme.danger, labelRow, pBlend);
+
+    const IText labelText =
+      IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody);
+    g.DrawText(labelText, FitText(g, GetLabelStr(), labelText, labelRow.W()).Get(), labelRow,
+               pBlend);
   }
 
   void ClearStaleMeter()
@@ -244,29 +402,6 @@ private:
 
     mStaleCleared = true;
     SetDirty(false);
-  }
-
-  void DrawClipZone(::iplug::igraphics::IGraphics& g) const
-  {
-    g.FillRect(mTheme.danger.WithOpacity(60.f / 255.f),
-               RectForDbRange(static_cast<float>(meter::kClipDb),
-                              static_cast<float>(meter::kHighRangeDb)));
-  }
-
-  void DrawIdealZone(::iplug::igraphics::IGraphics& g) const
-  {
-    g.FillRect(mTheme.accent.WithOpacity(0.35f), RectForDbRange(mIdealLowDb, mIdealHighDb));
-
-    g.DrawRect(mTheme.dimText.WithOpacity(0.7f), RectForDbRange(mIdealLowDb, mIdealLowDb),
-               nullptr, 1.f);
-    g.DrawRect(mTheme.dimText.WithOpacity(0.7f), RectForDbRange(mIdealHighDb, mIdealHighDb),
-               nullptr, 1.f);
-
-    // Brighter line at the center of the zone: the reference level to aim for.
-    const float targetDb = 0.5f * (mIdealLowDb + mIdealHighDb);
-    const float y = mWidgetBounds.B - mWidgetBounds.H() * PosForDb(targetDb);
-    g.DrawLine(mTheme.accent.WithOpacity(0.75f), mWidgetBounds.L + 1.f, y, mWidgetBounds.R - 1.f,
-               y, nullptr, 2.f);
   }
 
   void DrawScale(::iplug::igraphics::IGraphics& g) const

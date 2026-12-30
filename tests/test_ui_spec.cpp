@@ -164,6 +164,11 @@ void RunUiSpecChecks()
     CHECK_EQ(UiStyleName(UiElementType::Slider, 1), std::string("Vertical"));
     CHECK_EQ(UiStyleName(UiElementType::Slider, 2), std::string("Bipolar"));
     CHECK_EQ(UiStyleName(UiElementType::Slider, 3), std::string("Bipolar Vertical"));
+    CHECK(UiStyleCount(UiElementType::Toggle) == 3);
+    CHECK_EQ(UiStyleName(UiElementType::Toggle, 0), std::string("Pill"));
+    CHECK_EQ(UiStyleName(UiElementType::Toggle, 1), std::string("Checkbox"));
+    CHECK_EQ(UiStyleName(UiElementType::Toggle, 2), std::string("Icon"));
+    CHECK_EQ(UiStyleName(UiElementType::IconToggle, 0), std::string("Default"));
     CHECK_EQ(UiStyleName(UiElementType::Label, 1), std::string("Display"));
     CHECK_EQ(UiStyleName(UiElementType::Label, 7), std::string("Readout"));
     CHECK_EQ(UiStyleName(UiElementType::Footswitch, 1), std::string("Action"));
@@ -173,6 +178,11 @@ void RunUiSpecChecks()
     CHECK_EQ(UiStyleName(UiElementType::Meter, 3), std::string("Compact"));
     CHECK_EQ(UiStyleName(UiElementType::Image, 0), std::string("Fit"));
     CHECK(UiStyleName(UiElementType::Image, 9) == nullptr);
+
+    UiElementType type;
+    CHECK(!galah::iplug::UiElementTypeFromName("selector", type));
+    CHECK(galah::iplug::UiElementTypeFromName("icon_toggle", type));
+    CHECK(type == UiElementType::IconToggle);
   }
 
   // A fresh UI spec starts with the standard canvas size, and every control
@@ -202,10 +212,10 @@ void RunUiSpecChecks()
 
     for (const UiElementType type :
          {UiElementType::Knob, UiElementType::Slider, UiElementType::Button,
-          UiElementType::Toggle, UiElementType::Meter, UiElementType::Label,
-          UiElementType::Panel, UiElementType::Tab, UiElementType::Footswitch,
-          UiElementType::Led, UiElementType::Image, UiElementType::FileSelector,
-          UiElementType::Selector, UiElementType::Tuner})
+          UiElementType::Toggle, UiElementType::IconToggle, UiElementType::Meter,
+          UiElementType::Label, UiElementType::Panel, UiElementType::Tab,
+          UiElementType::Footswitch, UiElementType::Led, UiElementType::Image,
+          UiElementType::FileSelector, UiElementType::Tuner})
     {
       const auto size = galah::iplug::DefaultUiElementSize(type);
       CHECK(size.width > 0.f);
@@ -312,7 +322,8 @@ void RunUiSpecChecks()
     CHECK(errors.size() >= 2);
   }
 
-  // Action-bound footswitch, selector and tuner round-trip and validate.
+  // Action-bound footswitch, icon toggle and tuner round-trip and validate;
+  // new optional v4 fields (design/LED/center fill/icons) travel with them.
   {
     UiSpec spec;
     spec.width = 400;
@@ -325,15 +336,41 @@ void RunUiSpecChecks()
     tap.height = 80.f;
     tap.style = 1;
     tap.action = "tap-tempo";
+    tap.design = 2;
+    tap.led = true;
+    tap.text = "TAP";
     spec.elements.push_back(tap);
 
-    UiElement selector;
-    selector.id = "mode";
-    selector.type = UiElementType::Selector;
-    selector.width = 120.f;
-    selector.height = 120.f;
-    selector.parameter = "mode";
-    spec.elements.push_back(selector);
+    UiElement phase;
+    phase.id = "phase";
+    phase.type = UiElementType::IconToggle;
+    phase.width = 120.f;
+    phase.height = 32.f;
+    phase.parameter = "phase";
+    phase.text = "Phase Invert";
+    phase.offIcon = "phase";
+    phase.onIcon = "phase";
+    spec.elements.push_back(phase);
+
+    UiElement knob;
+    knob.id = "drive";
+    knob.type = UiElementType::Knob;
+    knob.width = 100.f;
+    knob.height = 100.f;
+    knob.parameter = "drive";
+    knob.centerFill = true;
+    spec.elements.push_back(knob);
+
+    UiElement toggle;
+    toggle.id = "bypass";
+    toggle.type = UiElementType::Toggle;
+    toggle.width = 160.f;
+    toggle.height = 32.f;
+    toggle.parameter = "bypass";
+    toggle.style = 2;
+    toggle.offIcon = "mono";
+    toggle.onIcon = "stereo";
+    spec.elements.push_back(toggle);
 
     UiElement tuner;
     tuner.id = "tuner";
@@ -347,21 +384,32 @@ void RunUiSpecChecks()
     UiSpec loaded;
     std::string error;
     CHECK(LoadUiJson(SaveUiJson(spec), loaded, error));
-    CHECK_EQ(static_cast<int>(loaded.elements.size()), 3);
+    CHECK_EQ(static_cast<int>(loaded.elements.size()), 5);
 
-    if (loaded.elements.size() == 3)
+    if (loaded.elements.size() == 5)
     {
       CHECK_EQ(UiElementTypeName(loaded.elements[0].type), std::string("footswitch"));
       CHECK_EQ(loaded.elements[0].style, 1);
       CHECK_EQ(loaded.elements[0].action, std::string("tap-tempo"));
-      CHECK_EQ(UiElementTypeName(loaded.elements[1].type), std::string("selector"));
-      CHECK_EQ(UiElementTypeName(loaded.elements[2].type), std::string("tuner"));
-      CHECK_EQ(loaded.elements[2].parameter, std::string("frequency"));
-      CHECK_EQ(loaded.elements[2].parameterRight, std::string("level"));
+      CHECK_EQ(loaded.elements[0].design, 2);
+      CHECK(loaded.elements[0].led);
+      CHECK_EQ(loaded.elements[0].text, std::string("TAP"));
+      CHECK_EQ(UiElementTypeName(loaded.elements[1].type), std::string("icon_toggle"));
+      CHECK_EQ(loaded.elements[1].parameter, std::string("phase"));
+      CHECK_EQ(loaded.elements[1].offIcon, std::string("phase"));
+      CHECK_EQ(loaded.elements[1].onIcon, std::string("phase"));
+      CHECK(loaded.elements[2].centerFill);
+      CHECK_EQ(loaded.elements[2].parameter, std::string("drive"));
+      CHECK_EQ(loaded.elements[3].style, 2);
+      CHECK_EQ(loaded.elements[3].offIcon, std::string("mono"));
+      CHECK_EQ(loaded.elements[3].onIcon, std::string("stereo"));
+      CHECK_EQ(UiElementTypeName(loaded.elements[4].type), std::string("tuner"));
+      CHECK_EQ(loaded.elements[4].parameter, std::string("frequency"));
+      CHECK_EQ(loaded.elements[4].parameterRight, std::string("level"));
     }
 
     std::vector<galah::ExposedParameter> exposed;
-    for (const char* id : {"mode", "frequency", "level"})
+    for (const char* id : {"phase", "drive", "bypass", "frequency", "level"})
     {
       galah::ExposedParameter parameter;
       parameter.id = id;
@@ -377,14 +425,90 @@ void RunUiSpecChecks()
     emptyAction.action.clear();
     spec.elements[0] = emptyAction;
     CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
+    spec.elements[0] = tap;
 
-    UiElement unboundSelector = selector;
-    unboundSelector.parameter.clear();
+    UiElement badDesign = tap;
+    badDesign.design = 9;
+    spec.elements[0] = badDesign;
+    errors.clear();
+    CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
+    spec.elements[0] = tap;
+
+    UiElement badIcon = phase;
+    badIcon.onIcon = "not_an_icon";
+    spec.elements[1] = badIcon;
+    errors.clear();
+    CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
+    spec.elements[1] = phase;
+
+    UiElement unboundPhase = phase;
+    unboundPhase.parameter.clear();
     UiElement unboundTuner = tuner;
     unboundTuner.parameter.clear();
-    spec.elements[0] = tap;
-    spec.elements[1] = unboundSelector;
-    spec.elements[2] = unboundTuner;
+    spec.elements[1] = unboundPhase;
+    spec.elements[4] = unboundTuner;
+    errors.clear();
+    CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
+  }
+
+  // Meter dB defaults and per-meter overrides resolve element -> product ->
+  // built-in, and invalid ranges are reported.
+  {
+    UiSpec spec;
+    spec.width = 200;
+    spec.height = 200;
+    UiElement meter;
+    meter.id = "out";
+    meter.type = UiElementType::Meter;
+    meter.parameter = "out";
+    meter.width = 80.f;
+    meter.height = 140.f;
+    spec.elements.push_back(meter);
+
+    std::vector<galah::ExposedParameter> exposed;
+    galah::ExposedParameter parameter;
+    parameter.id = "out";
+    parameter.path = "n0/level";
+    exposed.push_back(parameter);
+
+    auto resolved = galah::iplug::ResolveUiMeterSettings(spec, spec.elements[0]);
+    CHECK_NEAR(resolved.lowDb, -48.0, 1e-9);
+    CHECK_NEAR(resolved.highDb, 6.0, 1e-9);
+    CHECK_NEAR(resolved.idealLowDb, -16.0, 1e-9);
+    CHECK_NEAR(resolved.idealHighDb, -8.0, 1e-9);
+
+    spec.meter.lowDb = -60.0;
+    spec.meter.highDb = 3.0;
+    spec.meter.idealLowDb = -20.0;
+    spec.meter.idealHighDb = -10.0;
+    spec.elements[0].meter.idealLowDb = -18.0;
+
+    resolved = galah::iplug::ResolveUiMeterSettings(spec, spec.elements[0]);
+    CHECK_NEAR(resolved.lowDb, -60.0, 1e-9);
+    CHECK_NEAR(resolved.highDb, 3.0, 1e-9);
+    CHECK_NEAR(resolved.idealLowDb, -18.0, 1e-9);
+    CHECK_NEAR(resolved.idealHighDb, -10.0, 1e-9);
+
+    UiSpec loaded;
+    std::string error;
+    CHECK(LoadUiJson(SaveUiJson(spec), loaded, error));
+    CHECK(loaded.meter.lowDb.has_value());
+    CHECK(loaded.elements[0].meter.idealLowDb.has_value());
+    resolved = galah::iplug::ResolveUiMeterSettings(loaded, loaded.elements[0]);
+    CHECK_NEAR(resolved.lowDb, -60.0, 1e-9);
+    CHECK_NEAR(resolved.idealHighDb, -10.0, 1e-9);
+
+    std::vector<std::string> errors;
+    CHECK(galah::iplug::ValidateUi(spec, exposed, {}, errors));
+    CHECK(errors.empty());
+
+    spec.elements[0].meter.idealLowDb = 5.0;
+    errors.clear();
+    CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
+
+    spec.elements[0].meter = {};
+    spec.meter.lowDb = 4.0;
+    spec.meter.highDb = 4.0;
     errors.clear();
     CHECK(!galah::iplug::ValidateUi(spec, exposed, {}, errors));
   }
@@ -471,9 +595,9 @@ void RunUiSpecChecks()
     const std::string text = buffer.str();
     const UiElementType types[] = {
       UiElementType::Knob, UiElementType::Slider, UiElementType::Button, UiElementType::Toggle,
-      UiElementType::Meter, UiElementType::Label, UiElementType::Panel, UiElementType::Tab,
-      UiElementType::Footswitch, UiElementType::Led, UiElementType::Image,
-      UiElementType::FileSelector, UiElementType::Selector, UiElementType::Tuner};
+      UiElementType::IconToggle, UiElementType::Meter, UiElementType::Label,
+      UiElementType::Panel, UiElementType::Tab, UiElementType::Footswitch, UiElementType::Led,
+      UiElementType::Image, UiElementType::FileSelector, UiElementType::Tuner};
 
     for (const UiElementType type : types)
     {

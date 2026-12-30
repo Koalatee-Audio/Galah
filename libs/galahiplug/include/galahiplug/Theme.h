@@ -41,6 +41,12 @@ struct Theme
   ::iplug::igraphics::IColor accent;
   /** Destructive actions and clipping. */
   ::iplug::igraphics::IColor danger;
+  /**
+   * Fixed material highlight (never part of the palette): lens hotspots,
+   * metal reflections and the pill toggle knob. Defaults to white so a lit
+   * LED keeps a white hotspot in light mode too.
+   */
+  ::iplug::igraphics::IColor highlight = ::iplug::igraphics::IColor(255, 255, 255, 255);
 
   float textSmall = 14.f;
   float textNormal = 16.f;

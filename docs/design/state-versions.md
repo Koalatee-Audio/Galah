@@ -46,20 +46,21 @@ documented step instead of a silent reinterpretation.
   them at compile time as an unknown type. Changing an existing serialized
   field's meaning or chunk layout still bumps the affected version with an
   explicit migration or rejection.
-- **Approved pre-release revision (2026-12-29):** project JSON v4 is revised
-  in place by `docs/plans/ui-kit-followup.md` (removing/replacing UI element
-  types/styles and adding optional v4 fields) because the next work continues
-  the UI element set directly rather than starting a development cycle. No v5
-  bump is added for this exception; once v4 ships, schema changes bump the
-  version normally. Older v1-v3 project drafts remain rejected without
-  migration.
+- **Approved pre-release revision (2026-12-29, applied 2026-12-30):** project
+  JSON v4 is revised in place by `docs/plans/ui-kit-followup.md` (removing
+  `selector`, adding `icon_toggle`, Boolean `toggle` styles and optional v4
+  fields for footswitch design/LED, knob centre fill, icon toggles and meter
+  defaults/overrides) because the next work continues the UI element set
+  directly rather than starting a development cycle. No v5 bump is added for
+  this exception; once v4 ships, schema changes bump the version normally.
+  Older v1-v3 project drafts remain rejected without migration.
 
 ## Formats
 
 | Format | Where | Version | Notes |
 |---|---|---|---|
 | GalahLab graph document (`.galahlab.json`) | `libs/galahiplug/src/GraphDocument.cpp`, `kGraphDocumentVersion` | 11 | A reusable pure graph document: graph, node positions, wires, inline exposed-node configuration and reusable subgraph references. It has no UI spec, theme, product metadata, resource list or product parameter sections. `exposed_value`, `exposed_output` and `exposed_file` are explicit graph node types; regular `value` nodes stay internal. v11 embeds graph v9 (dropping the persisted external input layout; v10/v9 documents load through the graph upgrade). Older formats (including the pre-split v7 product document) are rejected. |
-| GalahStudio project archive (`.galahstudio.zip`) | `libs/galahiplug/include/galahiplug/StudioProject.h`, `kProjectVersion` / `kArchiveVersion` | 4 / 1 | A store-only zip containing `project.galahstudio.json` (product metadata including semantic `product.version`, UI spec/theme and element bindings), `main.galahlab.json` (v11; v10/v9 load through the graph upgrade), a `labs/` subfolder with dependency lab files referenced by subgraph nodes by relative path, and the `resources/` folder. Project v4 is the current split-format project and adds the `selector` and `tuner` UI element types plus the knob/slider/label/footswitch/meter style sets (including the action-bound footswitch style); older project v1/v2/v3 files are rejected without migration. `ui` element JSON shape is otherwise unchanged (types and style indices are validated by name/index). GalahHost embeds and runs this archive, and `galah_add_product()` derives iPlug's `PLUG_VERSION_HEX`/`PLUG_VERSION_STR` from `product.version`. |
+| GalahStudio project archive (`.galahstudio.zip`) | `libs/galahiplug/include/galahiplug/StudioProject.h`, `kProjectVersion` / `kArchiveVersion` | 4 / 1 | A store-only zip containing `project.galahstudio.json` (product metadata including semantic `product.version`, UI spec/theme and element bindings), `main.galahlab.json` (v11; v10/v9 load through the graph upgrade), a `labs/` subfolder with dependency lab files referenced by subgraph nodes by relative path, and the `resources/` folder. Project v4 is the current split-format project; revised in place (2026-12-29/30, no v5) it has `tuner`, `icon_toggle` and Boolean `toggle` styles (Pill/Checkbox/Icon), removes `selector`, and adds the knob/slider/label/footswitch/meter style sets (including the action-bound footswitch style) plus optional `design`/`led`/`centerFill`/`onIcon`/`offIcon` element fields and product `meter` defaults/per-element `meter` overrides (`lowDb`/`highDb`/`idealLowDb`/`idealHighDb`). Older project v1/v2/v3 files are rejected without migration. GalahHost embeds and runs this archive, and `galah_add_product()` derives iPlug's `PLUG_VERSION_HEX`/`PLUG_VERSION_STR` from `product.version`. |
 | Graph state chunk (`GLSG`) | `libs/galah/include/galah/GraphState.h`, `kGraphStateVersion` | 9 | Magic `GLSG`. v9 stops persisting external input channel layouts (the host supplies them at compile time; v7/v8 chunks load and discard their stored layouts). v8 added `NodeDesc::fileExposure` for explicit `exposed_file` nodes and `GraphDesc::fileWires` connecting them to loader file slots; v7 chunks load with empty file fields. v7 added `NodeDesc::subgraphPath`; v6 added inline `NodeDesc::exposure`. Pre-split chunks are rejected as a whole. |
 | Product state blob | `libs/galahhost/include/galahhost/ProductState.h`, `kProductStateVersion` | 2 | Magic `GLSP`: graph state chunk plus every host parameter value in host order (exposed parameters). Used by host state save/restore. The outer layout is v2; it embeds graph chunk v9 and accepts v7/v8 through the graph upgrade. Pre-split v1 blobs are rejected. |
 | Preset file (`.galahpreset`) | `libs/galahhost/include/galahhost/ProductPresets.h`, `kPresetFileVersion` | 2 | JSON: `version`, `name`, `graph` (graph JSON v9; v7/v8 load through the graph upgrade), `parameters` (host order). User presets live in `%APPDATA%\Koalatee Audio\<Product>\presets` on Windows (`~/Library/Application Support/...` on macOS, `$XDG_CONFIG_HOME` or `~/.config/...` elsewhere). The outer file layout is v2; pre-split v1 files are rejected. |

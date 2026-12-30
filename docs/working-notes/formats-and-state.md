@@ -9,9 +9,11 @@ Current split formats (the full registry and migration rules live in
 - `.galahstudio.zip` archive v1, project JSON v4: `project.galahstudio.json`
   with metadata including `product.version`, UI spec/theme,
   `main.galahlab.json`, `labs/` dependency lab files and `resources/`.
-  Project v4 is the current split-format project (`selector`/`tuner` elements
-  and added element styles; v3 added `file_selector`); older project
-  v1/v2/v3 drafts are rejected without migration.
+  Project v4 is the current split-format project, revised in place (`tuner`,
+  `icon_toggle` and Boolean `toggle` styles; `selector` removed; optional
+  footswitch design/LED, knob centre fill, icon id and meter default/override
+  fields; v3 added `file_selector`); older project v1/v2/v3 drafts are
+  rejected without migration.
 - Product state and `.galahpreset` v2: the outer layout embeds graph chunk/JSON
   v9 and loads v7/v8 through the graph upgrade.
 
@@ -56,9 +58,10 @@ Other ownership rules:
   `StudioProject.cpp` and `GraphDocument.cpp`. `project.galahstudio.json` has
   `version` (currently 4), `main: "main.galahlab.json"`, `product` metadata
   (`name`, `manufacturer`, `uniqueId`, `version`, `formats`), and `ui` (the
-  `SaveUiJson` shape: `width`, `height`, `theme`, `elements` with
-  `id`/`type`/`bounds`/`parameter`/`parameterRight`/`asset`/`action`/`text`/
-  `style`). `main.galahlab.json` is the GalahLab document v11
+  `SaveUiJson` shape: `width`, `height`, `theme`, optional `meter` defaults,
+  `elements` with `id`/`type`/`bounds`/`parameter`/`parameterRight`/`asset`/
+  `action`/`text`/`style` and optional `design`/`centerFill`/`led`/`onIcon`/
+  `offIcon`/`meter`). `main.galahlab.json` is the GalahLab document v11
   (`GraphDocument::SaveGraphDocumentJson`). For a throwaway verification
   archive, either use `StudioProject` from a test/helper or copy an existing
   archive and edit those JSON entries, then validate with

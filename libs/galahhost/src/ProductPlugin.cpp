@@ -11,12 +11,14 @@
 #include "IGraphicsConstants.h"
 
 #include "galahiplug/ChromeControls.h"
+#include "galahiplug/ConfirmModal.h"
 #include "galahiplug/FileDialogPath.h"
 #include "galahiplug/FileSelectorControl.h"
 #include "galahiplug/IconButtonControl.h"
 #include "galahiplug/Icons.h"
 #include "galahiplug/PresetControls.h"
 #include "galahiplug/ProductChrome.h"
+#include "galahiplug/ToggleControls.h"
 #include "galahiplug/WindowChrome.h"
 
 #include "galahhost/ProductParameters.h"
@@ -372,6 +374,7 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
   mPresetModalStack.Clear();
   mPresetDropdown = nullptr;
   mPresetModal = nullptr;
+  mConfirm = nullptr;
   mInputButton = nullptr;
 
   // Header: full-width strip with the centred preset dropdown.
@@ -397,13 +400,10 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
 
   const IText iconText =
     IText(theme.textNormal, EAlign::Center, theme.dimText).WithFont(iplug::kRemixIconFont);
-  const IText inputIconText =
-    IText(theme.textNormal, EAlign::Center, theme.dimText)
-      .WithFont(iplug::kFontaudioFont);
   const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
-  auto* inputButton = new iplug::IconButtonControl(
-    ProductInputButtonBounds(frame, theme), [this](IControl*) { ToggleInputStereo(); },
-    inputStereo ? iplug::kIconFauStereo : iplug::kIconFauMono, inputIconText, theme.text);
+  auto* inputButton = new iplug::IconToggleControl(
+    ProductInputButtonBounds(frame, theme), inputStereo,
+    [this](bool) { ToggleInputStereo(); }, theme, iplug::kIconFauMono, iplug::kIconFauStereo);
   inputButton->SetTooltip(inputStereo
                              ? "Stereo input: using both input channels (click for mono)."
                              : "Mono input: using input channel 1 only (click for stereo).");
@@ -425,6 +425,14 @@ void ProductPlugin::AttachChrome(::iplug::igraphics::IGraphics& graphics)
   mPresetModal->SetModalStack(&mPresetModalStack);
   graphics.AttachControl(mPresetModal);
   mPresetModal->Hide(true);
+
+  const IRECT confirmPanel(bounds.MW() - 220.f, bounds.MH() - 90.f, bounds.MW() + 220.f,
+                           bounds.MH() + 90.f);
+  mConfirm = new iplug::ConfirmModal(bounds, confirmPanel, theme);
+  mConfirm->SetModalStack(&mPresetModalStack);
+  graphics.AttachControl(mConfirm);
+  mConfirm->Hide(true);
+  mPresetModal->SetConfirmModal(mConfirm);
 }
 
 void ProductPlugin::UpdateMeters()
@@ -493,7 +501,7 @@ void ProductPlugin::RefreshInputButton()
     return;
 
   const bool stereo = mInputStereo.load(std::memory_order_relaxed);
-  mInputButton->SetIcon(stereo ? iplug::kIconFauStereo : iplug::kIconFauMono);
+  mInputButton->SetOn(stereo);
   mInputButton->SetTooltip(stereo
                               ? "Stereo input: using both input channels (click for mono)."
                               : "Mono input: using input channel 1 only (click for stereo).");

@@ -10,11 +10,13 @@
 #include "galahiplug/DialKnobControl.h"
 #include "galahiplug/FileSelectorControl.h"
 #include "galahiplug/GainMeterControl.h"
+#include "galahiplug/IconCatalog.h"
+#include "galahiplug/Icons.h"
 #include "galahiplug/PedalControls.h"
 #include "galahiplug/ReadoutLabelControl.h"
-#include "galahiplug/RotarySelectorControl.h"
 #include "galahiplug/SliderControl.h"
 #include "galahiplug/TextHelpers.h"
+#include "galahiplug/ToggleControls.h"
 #include "galahiplug/TunerControl.h"
 
 namespace galah::iplug
@@ -284,6 +286,16 @@ std::vector<AttachedUiElement> AttachUiElements(
   };
 
   const auto size = [scale](float value) { return value * scale; };
+  const auto iconGlyph = [](const std::string& id)
+  {
+    const UiIconInfo* icon = FindUiIcon(id.empty() ? kDefaultToggleIcon : id.c_str());
+    return icon != nullptr ? icon->glyph : kIconFauPowerswitch;
+  };
+  const auto iconFont = [](const std::string& id)
+  {
+    const UiIconInfo* icon = FindUiIcon(id.empty() ? kDefaultToggleIcon : id.c_str());
+    return icon != nullptr ? icon->font : kFontaudioFont;
+  };
 
   for (const UiElement& element : spec.elements)
   {
@@ -319,18 +331,8 @@ std::vector<AttachedUiElement> AttachUiElements(
           attach(element,
                  new DialKnobControl(bounds, index, theme, element.text.c_str(),
                                      ::iplug::igraphics::DEFAULT_STYLE, false, false,
-                                     ::iplug::igraphics::EDirection::Vertical, element.style));
-        else
-          addPlaceholder(missingParameter(element.parameter));
-        break;
-      }
-      case UiElementType::Selector:
-      {
-        const int index = parameter(element.parameter);
-
-        if (index >= 0)
-          attach(element,
-                 new RotarySelectorControl(bounds, index, theme, labels(element)));
+                                     ::iplug::igraphics::EDirection::Vertical, element.style,
+                                     element.centerFill));
         else
           addPlaceholder(missingParameter(element.parameter));
         break;
@@ -351,7 +353,27 @@ std::vector<AttachedUiElement> AttachUiElements(
         const int index = parameter(element.parameter);
 
         if (index >= 0)
-          attach(element, new ToggleSwitchControl(bounds, index, theme, labels(element)));
+        {
+          attach(element, new ToggleControl(
+                            bounds, index, theme, element.style, element.text.c_str(),
+                            iconGlyph(element.offIcon), iconGlyph(element.onIcon),
+                            iconFont(element.offIcon)));
+        }
+        else
+          addPlaceholder(missingParameter(element.parameter));
+        break;
+      }
+      case UiElementType::IconToggle:
+      {
+        const int index = parameter(element.parameter);
+
+        if (index >= 0)
+        {
+          attach(element, new IconToggleControl(
+                            bounds, index, theme, iconGlyph(element.offIcon),
+                            iconGlyph(element.onIcon), element.text.c_str(),
+                            iconFont(element.offIcon)));
+        }
         else
           addPlaceholder(missingParameter(element.parameter));
         break;
@@ -383,12 +405,13 @@ std::vector<AttachedUiElement> AttachUiElements(
         const IVStyle style =
           DEFAULT_STYLE.WithShowValue(false).WithLabelText(
             IText(size(theme.textSmall), EAlign::Center, theme.dimText).WithFont(theme.fontBody));
+        const ResolvedUiMeterSettings meterSettings = ResolveUiMeterSettings(spec, element);
         attach(element, new GainMeterControl(bounds, element.text.c_str(), style, theme,
                                              MeterScaleSide::Left,
-                                             static_cast<float>(meter::kLowRangeDb),
-                                             static_cast<float>(meter::kHighRangeDb),
-                                             static_cast<float>(meter::kIdealLowDb),
-                                             static_cast<float>(meter::kIdealHighDb),
+                                             static_cast<float>(meterSettings.lowDb),
+                                             static_cast<float>(meterSettings.highDb),
+                                             static_cast<float>(meterSettings.idealLowDb),
+                                             static_cast<float>(meterSettings.idealHighDb),
                                              element.style));
         break;
       }
@@ -454,14 +477,7 @@ std::vector<AttachedUiElement> AttachUiElements(
         }
         else
         {
-          const int index = parameter(element.parameter);
-
-          if (index >= 0)
-            attach(element, new FlagButtonControl(bounds, index, element.text.c_str(), theme,
-                                                  theme.accent, theme.header, text));
-          else
-            addPlaceholder(element.parameter.empty() ? std::string("No action or parameter")
-                                                     : missingParameter(element.parameter));
+          addPlaceholder("No action");
         }
         break;
       }
@@ -484,14 +500,15 @@ std::vector<AttachedUiElement> AttachUiElements(
                               if (callback)
                                 callback(action);
                             },
-                            theme));
+                            theme, element.design, element.text.c_str(), element.led));
         }
         else
         {
           const int index = parameter(element.parameter);
 
           if (index >= 0)
-            attach(element, new FootswitchControl(bounds, index, theme));
+            attach(element, new FootswitchControl(bounds, index, theme, element.design,
+                                                  element.text.c_str(), element.led));
           else
             addPlaceholder(missingParameter(element.parameter));
         }

@@ -37,7 +37,10 @@ galah::iplug::StudioProject MakeProject()
   knob.width = 100.f;
   knob.height = 100.f;
   knob.parameter = "drive";
+  knob.centerFill = true;
   project.Ui().elements.push_back(knob);
+  project.Ui().meter.idealLowDb = -18.0;
+  project.Ui().meter.idealHighDb = -9.0;
 
   project.Labs()["components/amp.galahlab.json"] = {1, 2, 3};
   project.Resources()["img/bg.png"] = {4, 5, 6, 7};
@@ -142,6 +145,9 @@ void RunStudioProjectChecks()
     CHECK_EQ(loaded.Product().formats.size(), std::size_t{2});
     CHECK_EQ(loaded.Ui().elements.size(), std::size_t{1});
     CHECK_EQ(loaded.Ui().elements[0].parameter, std::string("drive"));
+    CHECK(loaded.Ui().elements[0].centerFill);
+    CHECK(loaded.Ui().meter.idealLowDb.has_value());
+    CHECK(loaded.Ui().meter.idealHighDb.has_value());
     CHECK_EQ(loaded.Graph().Description().nodes.size(), std::size_t{1});
     CHECK_EQ(loaded.Graph().ExposedParameters().size(), std::size_t{1});
     CHECK_EQ(loaded.Labs().size(), std::size_t{1});
@@ -237,6 +243,24 @@ void RunStudioProjectChecks()
     CHECK(project.SaveProjectJson().find("\"version\": 4") != std::string::npos);
     CHECK(project.SaveProjectJson().find("\"version\": \"2.4.6\"") !=
           std::string::npos);
+  }
+
+  // The checked-in BinChicken archive is in the revised project v4 shape and
+  // validates against its own exposed parameters/files.
+  {
+#ifdef GALAH_SOURCE_DIR
+    const std::string file =
+      std::string(GALAH_SOURCE_DIR) +
+      "/examples/std-effects/BinChicken/BinChicken.galahstudio.zip";
+    galah::iplug::StudioProject project;
+    std::string error;
+    CHECK(project.LoadArchiveFile(file, error));
+    CHECK(!project.Ui().elements.empty());
+    std::vector<std::string> errors;
+    CHECK(galah::iplug::ValidateUi(project.Ui(), project.Graph().ExposedParameters(),
+                                   project.Graph().ExposedFiles(), errors));
+    CHECK(errors.empty());
+#endif
   }
 
   // Subgraph paths resolve relative to the containing lab and cannot escape

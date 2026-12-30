@@ -6,6 +6,11 @@
 #include <cstdlib>
 #include <utility>
 
+#include "galahiplug/DrawHelpers.h"
+#include "galahiplug/Icons.h"
+#include "galahiplug/NumericEntry.h"
+#include "galahiplug/TextHelpers.h"
+
 namespace galah::iplug
 {
 namespace
@@ -29,12 +34,17 @@ float ParameterField::Height() const
   return mTheme.textSmall + 12.f;
 }
 
+bool ParameterField::IsEnumerated() const
+{
+  return galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) ||
+         galah::HasFlag(mDesc.flags, galah::ParameterFlags::Boolean);
+}
+
 IRECT ParameterField::ValueBounds(const IRECT& bounds) const
 {
-  // A segment strip needs room for its labels; plain values stay compact.
-  const bool segments = IsSegmentField();
-  const float maxWidth = segments ? 150.f : 92.f;
-  const float fraction = segments ? 0.7f : 0.6f;
+  const bool enumerated = IsEnumerated();
+  const float maxWidth = enumerated ? 140.f : 96.f;
+  const float fraction = enumerated ? 0.64f : 0.6f;
   return bounds.GetFromRight(std::min(maxWidth, bounds.W() * fraction))
     .GetPadded(0.f, -3.f, 0.f, -3.f);
 }
@@ -43,11 +53,7 @@ std::string ParameterField::Format() const
 {
   char text[96] = {};
 
-  const bool enumerated =
-    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) ||
-    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Boolean);
-
-  if (enumerated && !mDesc.valueLabels.empty() && mValue >= mDesc.minValue &&
+  if (IsEnumerated() && !mDesc.valueLabels.empty() && mValue >= mDesc.minValue &&
       mValue <= mDesc.maxValue)
   {
     const int label = static_cast<int>(std::llround(mValue - mDesc.minValue));
@@ -71,60 +77,57 @@ void ParameterField::Draw(IGraphics& g, const IRECT& bounds) const
              (mLabel.empty() ? mDesc.id : mLabel).c_str(),
              bounds.GetReducedFromRight(valueBounds.W() + 6.f));
 
-  // Enumerated values read better as a row of segments (A|B|C) than as text:
-  // the labels are visible at a glance and one click picks a value.
-  if (SegmentsFit(bounds))
+  const bool enumerated = IsEnumerated();
+  const ::iplug::igraphics::IColor color = mReadOnly ? mTheme.dimText : mTheme.text;
+  g.FillRoundRect(mReadOnly ? mTheme.panel : mTheme.background, valueBounds, 3.f);
+  g.DrawRoundRect(mTheme.panelBorder, FramedButtonRect(valueBounds), 3.f, nullptr, 1.f);
+
+  if (enumerated)
   {
-    const int count = SegmentCount();
-    const float width = valueBounds.W() / static_cast<float>(count);
-    const int active = static_cast<int>(std::llround(mValue - mDesc.minValue));
-
-    for (int index = 0; index < count; ++index)
-    {
-      const IRECT segment(valueBounds.L + width * static_cast<float>(index), valueBounds.T,
-                          valueBounds.L + width * static_cast<float>(index + 1), valueBounds.B);
-      const bool on = index == active;
-      g.FillRect(on ? mTheme.accent : mTheme.header, segment);
-
-      if (index > 0)
-        g.DrawLine(mTheme.panelBorder, segment.L, segment.T + 2.f, segment.L, segment.B - 2.f,
-                   nullptr, 1.f);
-
-      g.DrawText(IText(mTheme.textSmall, EAlign::Center, on ? mTheme.text : mTheme.dimText)
-                   .WithFont(mTheme.fontBody),
-                 mDesc.valueLabels[static_cast<std::size_t>(index)].c_str(), segment);
-    }
-
+    // Enums and Booleans are always dropdown fields: current label + chevron.
+    const float chevronWidth = std::min(mTheme.textSmall + 4.f, valueBounds.W() * 0.3f);
+    const IRECT textBounds = valueBounds.GetPadded(-4.f, 0.f, -chevronWidth, 0.f);
+    const IText textStyle =
+      IText(mTheme.textSmall, EAlign::Near, color).WithFont(mTheme.fontBody);
+    g.DrawText(textStyle, FitText(g, Format().c_str(), textStyle, textBounds.W()).Get(),
+               textBounds);
+    const IText chevron =
+      IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(kRemixIconFont);
+    g.DrawText(chevron, kIconRiArrowDownSLine, valueBounds.GetFromRight(chevronWidth));
     return;
   }
 
-  g.FillRoundRect(mReadOnly ? mTheme.panel : mTheme.background, valueBounds, 3.f);
-  g.DrawText(IText(mTheme.textSmall, EAlign::Center,
-                   mReadOnly ? mTheme.dimText : mTheme.text)
-               .WithFont(mTheme.fontBody),
+  g.DrawText(IText(mTheme.textSmall, EAlign::Center, color).WithFont(mTheme.fontBody),
              Format().c_str(), valueBounds);
 }
 
 void ParameterField::OpenEditor(::iplug::igraphics::IControl& control, const IRECT& bounds)
 {
   const IRECT valueBounds = ValueBounds(bounds);
+  const bool enumerated = IsEnumerated();
 
-  // Enumerated parameters pick from a menu; everything else is typed.
-  const bool enumerated =
-    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) ||
-    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Boolean);
-
-  if (enumerated && !mDesc.valueLabels.empty() && std::isfinite(mDesc.minValue) &&
-      std::isfinite(mDesc.maxValue) && mDesc.maxValue >= mDesc.minValue)
+  if (enumerated && std::isfinite(mDesc.minValue) && std::isfinite(mDesc.maxValue) &&
+      mDesc.maxValue >= mDesc.minValue)
   {
     mMenu = std::make_unique<IPopupMenu>();
-    const int count = std::min<int>(static_cast<int>(mDesc.valueLabels.size()),
-                                   static_cast<int>(mDesc.maxValue - mDesc.minValue) + 1);
+    const int rangeCount =
+      static_cast<int>(std::floor(mDesc.maxValue - mDesc.minValue + 0.5)) + 1;
+    const int labelCount = mDesc.valueLabels.empty()
+                             ? rangeCount
+                             : std::min<int>(static_cast<int>(mDesc.valueLabels.size()),
+                                             rangeCount);
 
-    for (int item = 0; item < count; ++item)
+    for (int item = 0; item < labelCount; ++item)
     {
-      mMenu->AddItem(new IPopupMenu::Item(mDesc.valueLabels[static_cast<std::size_t>(item)].c_str(),
-                                         IPopupMenu::Item::kNoFlags,
+      std::string label;
+
+      if (!mDesc.valueLabels.empty())
+        label = mDesc.valueLabels[static_cast<std::size_t>(item)];
+      else
+        label = galah::FormatParameterValue(mDesc.minValue + static_cast<double>(item),
+                                            mDesc.unit, mDesc.displayScale);
+
+      mMenu->AddItem(new IPopupMenu::Item(label.c_str(), IPopupMenu::Item::kNoFlags,
                                          static_cast<int>(mDesc.minValue) + item));
     }
 
@@ -136,70 +139,15 @@ void ParameterField::OpenEditor(::iplug::igraphics::IControl& control, const IRE
                             .WithTEColors(mTheme.background, mTheme.text)
                             .WithFont(mTheme.fontBody);
   char text[64];
-  std::snprintf(text, sizeof(text), "%g", mValue);
+  FormatNumericEntryValue(mValue, text, sizeof(text));
   control.GetUI()->CreateTextEntry(control, entryText, valueBounds, text, 0);
-}
-
-bool ParameterField::IsSegmentField() const
-{
-  const bool enumerated =
-    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Stepped) ||
-    galah::HasFlag(mDesc.flags, galah::ParameterFlags::Boolean);
-
-  return enumerated && !mDesc.valueLabels.empty() && std::isfinite(mDesc.minValue) &&
-         std::isfinite(mDesc.maxValue) && mDesc.maxValue >= mDesc.minValue &&
-         SegmentCount() > 1;
-}
-
-bool ParameterField::SegmentsFit(const IRECT& bounds) const
-{
-  if (!IsSegmentField())
-    return false;
-
-  std::size_t longest = 0;
-
-  for (int index = 0; index < SegmentCount(); ++index)
-    longest = std::max(longest, mDesc.valueLabels[static_cast<std::size_t>(index)].size());
-
-  // Rough advance per character for the body font, plus a little padding.
-  const float needed = static_cast<float>(longest) * mTheme.textSmall * 0.62f + 4.f;
-  return ValueBounds(bounds).W() / static_cast<float>(SegmentCount()) >= needed;
-}
-
-int ParameterField::SegmentCount() const
-{
-  return std::min(static_cast<int>(mDesc.valueLabels.size()),
-                  static_cast<int>(mDesc.maxValue - mDesc.minValue) + 1);
-}
-
-bool ParameterField::ClickSegment(float x, const IRECT& bounds)
-{
-  if (!SegmentsFit(bounds))
-    return false;
-
-  const IRECT valueBounds = ValueBounds(bounds);
-  const int count = SegmentCount();
-  const float width = valueBounds.W() / static_cast<float>(count);
-  const int index = std::clamp(static_cast<int>((x - valueBounds.L) / width), 0, count - 1);
-  const double value = mDesc.minValue + static_cast<double>(index);
-
-  if (value != mValue)
-  {
-    mValue = value;
-
-    if (OnChange)
-      OnChange(value);
-  }
-
-  return true;
 }
 
 bool ParameterField::CompleteText(const char* str)
 {
-  char* end = nullptr;
-  const double parsed = std::strtod(str, &end);
+  double parsed = 0.0;
 
-  if (end == str || end == nullptr || *end != '\0' || !std::isfinite(parsed))
+  if (!ParseNumericEntry(str, parsed))
     return false;
 
   const double value = galah::SnapToDomain(mDesc, parsed);

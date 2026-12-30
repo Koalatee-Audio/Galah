@@ -11,6 +11,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "galahiplug/Controls.h"
 #include "galahiplug/FileDialogPath.h"
 #include "galahiplug/FileSelectorControl.h"
+#include "galahiplug/IconCatalog.h"
 #include "galahiplug/MenuFieldControl.h"
 #include "galahiplug/ProductChrome.h"
 #include "galahiplug/TextHelpers.h"
@@ -447,10 +449,10 @@ namespace
 std::vector<UiElementType> AllUiElementTypes()
 {
   return {UiElementType::Knob,   UiElementType::Slider, UiElementType::Button,
-          UiElementType::Toggle, UiElementType::Meter,  UiElementType::Label,
-          UiElementType::Panel,  UiElementType::Tab,    UiElementType::Footswitch,
-          UiElementType::Led,    UiElementType::Image,  UiElementType::FileSelector,
-          UiElementType::Selector, UiElementType::Tuner};
+          UiElementType::Toggle, UiElementType::IconToggle, UiElementType::Meter,
+          UiElementType::Label,  UiElementType::Panel,  UiElementType::Tab,
+          UiElementType::Footswitch, UiElementType::Led, UiElementType::Image,
+          UiElementType::FileSelector, UiElementType::Tuner};
 }
 
 const char* EditorTypeIcon(UiElementType type)
@@ -461,6 +463,7 @@ const char* EditorTypeIcon(UiElementType type)
     case UiElementType::Slider: return galah::iplug::kIconRiDragMoveLine;
     case UiElementType::Button: return galah::iplug::kIconRiCheckboxBlankCircleLine;
     case UiElementType::Toggle: return galah::iplug::kIconRiToggleLine;
+    case UiElementType::IconToggle: return galah::iplug::kIconRiCheckboxLine;
     case UiElementType::Meter: return galah::iplug::kIconRiBarChartLine;
     case UiElementType::Label: return galah::iplug::kIconRiText;
     case UiElementType::Panel: return galah::iplug::kIconRiLayoutGridLine;
@@ -469,7 +472,6 @@ const char* EditorTypeIcon(UiElementType type)
     case UiElementType::Led: return galah::iplug::kIconRiLightbulbLine;
     case UiElementType::Image: return galah::iplug::kIconRiImageLine;
     case UiElementType::FileSelector: return galah::iplug::kIconRiFolderOpenLine;
-    case UiElementType::Selector: return galah::iplug::kIconRiRotateLockLine;
     case UiElementType::Tuner: return galah::iplug::kIconRiMusicLine;
   }
 
@@ -581,6 +583,84 @@ public:
         SetDirty(false);
       };
       AddChildControl(mStyleMenu);
+
+      mDesignMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mDesignMenu->SetItems({FootswitchDesignName(0), FootswitchDesignName(1),
+                             FootswitchDesignName(2)});
+      mDesignMenu->OnChange = [this](const std::string& value)
+      {
+        for (int design = 0; design < 3; ++design)
+        {
+          const char* name = FootswitchDesignName(design);
+
+          if (name != nullptr && value == name)
+          {
+            mContent.element.design = design;
+            break;
+          }
+        }
+      };
+      AddChildControl(mDesignMenu);
+
+      mCenterFillMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mCenterFillMenu->SetItems({"Transparent", "Filled Background"});
+      mCenterFillMenu->OnChange = [this](const std::string& value)
+      { mContent.element.centerFill = value == "Filled Background"; };
+      AddChildControl(mCenterFillMenu);
+
+      mLedMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mLedMenu->SetItems({"No LED", "LED"});
+      mLedMenu->OnChange = [this](const std::string& value)
+      { mContent.element.led = value == "LED"; };
+      AddChildControl(mLedMenu);
+
+      std::vector<std::string> iconIds;
+
+      for (int index = 0; index < UiIconCount(); ++index)
+        iconIds.push_back(UiIconIdAt(index));
+
+      mOffIconMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mOffIconMenu->SetEmptyLabel("(default)");
+      mOffIconMenu->SetItems(iconIds);
+      mOffIconMenu->OnChange = [this](const std::string& value)
+      { mContent.element.offIcon = value; };
+      AddChildControl(mOffIconMenu);
+
+      mOnIconMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mOnIconMenu->SetEmptyLabel("(default)");
+      mOnIconMenu->SetItems(iconIds);
+      mOnIconMenu->OnChange = [this](const std::string& value)
+      { mContent.element.onIcon = value; };
+      AddChildControl(mOnIconMenu);
+
+      const auto addOptionalNumberEntry =
+        [this](TextEntryControl*& entry, const char* placeholder,
+               std::optional<double> UiMeterSettings::*member)
+      {
+        entry = new TextEntryControl(IRECT(), "", mTheme, placeholder);
+        entry->OnChange = [this, member](const char* text)
+        {
+          if (text == nullptr || *text == '\0')
+          {
+            (mContent.element.meter.*member).reset();
+            return;
+          }
+
+          char* end = nullptr;
+          const double parsed = std::strtod(text, &end);
+
+          if (end == text || end == nullptr || *end != '\0' || !std::isfinite(parsed))
+            return;
+
+          mContent.element.meter.*member = parsed;
+        };
+        AddChildControl(entry);
+      };
+
+      addOptionalNumberEntry(mMeterLowEntry, "low dB", &UiMeterSettings::lowDb);
+      addOptionalNumberEntry(mMeterHighEntry, "high dB", &UiMeterSettings::highDb);
+      addOptionalNumberEntry(mMeterIdealLowEntry, "ideal low", &UiMeterSettings::idealLowDb);
+      addOptionalNumberEntry(mMeterIdealHighEntry, "ideal high", &UiMeterSettings::idealHighDb);
 
       const auto addNumberEntry = [this](TextEntryControl*& entry, const char* placeholder,
                                          float UiElement::*member)
@@ -739,8 +819,26 @@ private:
     if (mContent.element.style >= UiStyleCount(type))
       mContent.element.style = 0;
 
+    if (type != UiElementType::Footswitch)
+    {
+      mContent.element.design = 0;
+      mContent.element.led = false;
+    }
+
+    if (type != UiElementType::Knob)
+      mContent.element.centerFill = false;
+
+    if (type != UiElementType::Toggle && type != UiElementType::IconToggle)
+    {
+      mContent.element.onIcon.clear();
+      mContent.element.offIcon.clear();
+    }
+
+    if (type != UiElementType::Meter)
+      mContent.element.meter = {};
+
     if (type == UiElementType::Label || type == UiElementType::Panel ||
-        type == UiElementType::Image)
+        type == UiElementType::Image || type == UiElementType::Button)
     {
       mContent.element.parameter.clear();
       mContent.element.parameterRight.clear();
@@ -773,12 +871,28 @@ private:
     const char* currentStyle = UiStyleName(element.type, element.style);
     mStyleMenu->SetValue(currentStyle != nullptr ? currentStyle : "Default");
 
+    const char* designName = FootswitchDesignName(element.design);
+    mDesignMenu->SetValue(designName != nullptr ? designName : FootswitchDesignName(0));
+    mCenterFillMenu->SetValue(element.centerFill ? "Filled Background" : "Transparent");
+    mLedMenu->SetValue(element.led ? "LED" : "No LED");
+    mOffIconMenu->SetValue(element.offIcon);
+    mOnIconMenu->SetValue(element.onIcon);
+
     const auto format = [](double value)
     {
       char text[32] = {};
       std::snprintf(text, sizeof(text), "%.6g", value);
       return std::string(text);
     };
+
+    mMeterLowEntry->SetText(element.meter.lowDb ? format(*element.meter.lowDb).c_str() : "");
+    mMeterHighEntry->SetText(element.meter.highDb ? format(*element.meter.highDb).c_str() : "");
+    mMeterIdealLowEntry->SetText(element.meter.idealLowDb
+                                   ? format(*element.meter.idealLowDb).c_str()
+                                   : "");
+    mMeterIdealHighEntry->SetText(element.meter.idealHighDb
+                                    ? format(*element.meter.idealHighDb).c_str()
+                                    : "");
 
     mXEntry->SetText(format(element.x).c_str());
     mYEntry->SetText(format(element.y).c_str());
@@ -811,6 +925,15 @@ private:
     hide(mAssetMenu);
     hide(mTextEntry);
     hide(mStyleMenu);
+    hide(mDesignMenu);
+    hide(mCenterFillMenu);
+    hide(mLedMenu);
+    hide(mOffIconMenu);
+    hide(mOnIconMenu);
+    hide(mMeterLowEntry);
+    hide(mMeterHighEntry);
+    hide(mMeterIdealLowEntry);
+    hide(mMeterIdealHighEntry);
     hide(mXEntry);
     hide(mYEntry);
     hide(mWEntry);
@@ -823,7 +946,7 @@ private:
       type == UiElementType::Footswitch && mContent.element.style == 1;
 
     if (type != UiElementType::Label && type != UiElementType::Panel &&
-        type != UiElementType::Image && !actionFootswitch)
+        type != UiElementType::Image && type != UiElementType::Button && !actionFootswitch)
       place(mParameterMenu, "Parameter", row);
 
     if (type == UiElementType::Meter || type == UiElementType::Tuner)
@@ -837,6 +960,29 @@ private:
       place(mTextEntry, "Text", row);
 
     place(mStyleMenu, "Style", row);
+
+    if (type == UiElementType::Footswitch)
+    {
+      place(mDesignMenu, "Design", row);
+      place(mLedMenu, "LED", row);
+    }
+    else if (type == UiElementType::Knob)
+    {
+      place(mCenterFillMenu, "Centre", row);
+    }
+    else if (type == UiElementType::IconToggle ||
+             (type == UiElementType::Toggle && mContent.element.style == 2))
+    {
+      place(mOffIconMenu, "Off icon", row);
+      place(mOnIconMenu, "On icon", row);
+    }
+    else if (type == UiElementType::Meter)
+    {
+      place(mMeterLowEntry, "Low dB", row);
+      place(mMeterHighEntry, "High dB", row);
+      place(mMeterIdealLowEntry, "Ideal low", row);
+      place(mMeterIdealHighEntry, "Ideal high", row);
+    }
 
     // Position row: X and Y side by side.
     {
@@ -881,6 +1027,15 @@ private:
   MenuFieldControl* mAssetMenu = nullptr;
   TextEntryControl* mTextEntry = nullptr;
   MenuFieldControl* mStyleMenu = nullptr;
+  MenuFieldControl* mDesignMenu = nullptr;
+  MenuFieldControl* mCenterFillMenu = nullptr;
+  MenuFieldControl* mLedMenu = nullptr;
+  MenuFieldControl* mOffIconMenu = nullptr;
+  MenuFieldControl* mOnIconMenu = nullptr;
+  TextEntryControl* mMeterLowEntry = nullptr;
+  TextEntryControl* mMeterHighEntry = nullptr;
+  TextEntryControl* mMeterIdealLowEntry = nullptr;
+  TextEntryControl* mMeterIdealHighEntry = nullptr;
   TextEntryControl* mXEntry = nullptr;
   TextEntryControl* mYEntry = nullptr;
   TextEntryControl* mWEntry = nullptr;
@@ -1633,14 +1788,11 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
                          .WithFont(theme.fontBody)),
       kStatusTag);
 
-    const IText inputIconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
-                                  .WithFont(galah::iplug::kFontaudioFont);
     const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
-    auto* inputButton = new galah::iplug::IconButtonControl(
-      galah::iplug::ProductInputButtonBounds(footerControls, theme),
-      [this](IControl*) { ToggleInputStereo(); },
-      inputStereo ? galah::iplug::kIconFauStereo : galah::iplug::kIconFauMono, inputIconText,
-      theme.text);
+    auto* inputButton = new galah::iplug::IconToggleControl(
+      galah::iplug::ProductInputButtonBounds(footerControls, theme), inputStereo,
+      [this](bool) { ToggleInputStereo(); }, theme, galah::iplug::kIconFauMono,
+      galah::iplug::kIconFauStereo);
     inputButton->SetTooltip(
       inputStereo ? "Test input: stereo feeds both input channels to the preview (click for mono)."
                   : "Test input: mono feeds channel 1 only (click for stereo).");
@@ -1703,8 +1855,8 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
 
     const auto attachElementPicker = [&]()
     {
-      const IRECT panelBounds(bounds.MW() - 330.f, bounds.MH() - 200.f,
-                              bounds.MW() + 330.f, bounds.MH() + 200.f);
+      const IRECT panelBounds(bounds.MW() - 330.f, bounds.MH() - 240.f,
+                              bounds.MW() + 330.f, bounds.MH() + 240.f);
       mElementEditor = new galah::iplug::ElementEditorModal(bounds, panelBounds, theme);
       pGraphics->AttachControl(mElementEditor);
       mElementEditor->SetModalStack(&mModalStack);
@@ -2293,7 +2445,7 @@ void GalahStudio::ToggleInputStereo()
 
   if (mInputButton != nullptr)
   {
-    mInputButton->SetIcon(next ? galah::iplug::kIconFauStereo : galah::iplug::kIconFauMono);
+    mInputButton->SetOn(next);
     mInputButton->SetTooltip(
       next ? "Test input: stereo feeds both input channels to the preview (click for mono)."
            : "Test input: mono feeds channel 1 only (click for stereo).");
@@ -2750,6 +2902,7 @@ const char* UiElementIcon(galah::iplug::UiElementType type)
     case galah::iplug::UiElementType::Button:
       return galah::iplug::kIconRiCheckboxBlankCircleLine;
     case galah::iplug::UiElementType::Toggle: return galah::iplug::kIconRiToggleLine;
+    case galah::iplug::UiElementType::IconToggle: return galah::iplug::kIconRiCheckboxLine;
     case galah::iplug::UiElementType::Meter: return galah::iplug::kIconRiBarChartLine;
     case galah::iplug::UiElementType::Label: return galah::iplug::kIconRiText;
     case galah::iplug::UiElementType::Panel: return galah::iplug::kIconRiLayoutGridLine;
@@ -2758,7 +2911,6 @@ const char* UiElementIcon(galah::iplug::UiElementType type)
     case galah::iplug::UiElementType::Led: return galah::iplug::kIconRiLightbulbLine;
     case galah::iplug::UiElementType::Image: return galah::iplug::kIconRiImageLine;
     case galah::iplug::UiElementType::FileSelector: return galah::iplug::kIconRiFolderOpenLine;
-    case galah::iplug::UiElementType::Selector: return galah::iplug::kIconRiRotateLockLine;
     case galah::iplug::UiElementType::Tuner: return galah::iplug::kIconRiMusicLine;
   }
 

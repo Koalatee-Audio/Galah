@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "galahiplug/Buttons.h"
+#include "galahiplug/ConfirmModal.h"
 #include "galahiplug/Icons.h"
 #include "galahiplug/ListControl.h"
 #include "galahiplug/Modal.h"
@@ -132,6 +133,9 @@ public:
   /** Called with the loaded user preset's name when deletion is confirmed. */
   std::function<void(const std::string&)> OnDelete;
 
+  /** Shared confirmation dialog opened before deleting the loaded user preset. */
+  void SetConfirmModal(ConfirmModal* confirm) { mConfirm = confirm; }
+
   /** Replaces the list and marks which entry is currently loaded. */
   void SetPresets(const std::vector<PresetMenuEntry>& presets, const std::string& current)
   {
@@ -155,8 +159,7 @@ public:
     ResetForOpen();
   }
 
-  /** Clears the search and new-name fields and disarms DELETE; called when
-   *  the dropdown opens. */
+  /** Clears the search and new-name fields; called when the dropdown opens. */
   void ResetForOpen()
   {
     if (mSearch != nullptr)
@@ -165,7 +168,6 @@ public:
     if (mNameEntry != nullptr)
       mNameEntry->SetText("");
 
-    ArmDelete(false);
     UpdateDeleteState();
   }
 
@@ -259,25 +261,16 @@ private:
       },
       "SAVE", mTheme, mTheme.header, ButtonText()));
 
-    // DELETE (armed on the first click) and CLOSE.
+    // DELETE (asks the shared confirmation modal) and CLOSE.
     const IRECT bottomRow = column.GetFromTop(rowHeight);
     mDeleteButton = new ActionButtonControl(
       bottomRow.GetFromLeft(deleteWidth),
       [this](IControl*)
       {
-        if (mDeleteArmed)
-        {
-          const std::string current = mCurrent;
-          ArmDelete(false);
-          Hide(true);
-
-          if (OnDelete)
-            OnDelete(current);
-
+        if (!mCurrentIsUser)
           return;
-        }
 
-        ArmDelete(true);
+        ShowDeleteConfirm();
       },
       "DELETE", mTheme, mTheme.header, ButtonText());
     AddChildControl(mDeleteButton);
@@ -286,7 +279,6 @@ private:
                                              mTheme, mTheme.header, ButtonText()));
 
     UpdateDeleteState();
-    ArmDelete(false);
   }
 
   void UpdateDeleteState()
@@ -297,22 +289,38 @@ private:
     mDeleteButton->SetDisabled(!mCurrentIsUser);
   }
 
-  void ArmDelete(bool armed)
+  void ShowDeleteConfirm()
   {
-    mDeleteArmed = armed;
+    const std::string current = mCurrent;
+    const std::string body = "Delete \"" + current + "\"? This cannot be undone.";
 
-    if (mDeleteButton == nullptr)
+    if (mConfirm == nullptr || GetModalStack() == nullptr)
+    {
+      Hide(true);
+
+      if (OnDelete)
+        OnDelete(current);
+
       return;
+    }
 
-    mDeleteButton->SetLabel(armed ? "CONFIRM?" : "DELETE");
-    mDeleteButton->SetColor(armed ? mTheme.danger : mTheme.header);
+    mConfirm->Show(
+      "Delete preset?", body.c_str(), "DELETE",
+      [this, current]()
+      {
+        Hide(true);
+
+        if (OnDelete)
+          OnDelete(current);
+      });
+    GetModalStack()->Open(mConfirm);
   }
 
   const Theme& mTheme;
   std::vector<PresetMenuEntry> mPresets;
   std::string mCurrent = "Default";
   bool mCurrentIsUser = false;
-  bool mDeleteArmed = false;
+  ConfirmModal* mConfirm = nullptr;
   TextEntryControl* mSearch = nullptr;
   ListControl* mList = nullptr;
   TextEntryControl* mNameEntry = nullptr;

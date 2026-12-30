@@ -13,7 +13,11 @@
   `(8, 31, width - 16, height - 39)` sub-rect (420x620 for Bin Chicken).
 - `PrintWindow` can return a blank image while the display is asleep; call
   `SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED)` in the
-  capture process first.
+  capture process first. For GL-rendered iPlug windows it can also capture a
+  blank white client while the window is merely in the background, so raise
+  the window with `SetForegroundWindow` just before `PrintWindow`. When
+  scrolling the Control Gallery with the wheel, keep the cursor over the text
+  column so child controls do not swallow the wheel events.
 - After programmatically resizing a standalone product, capture the child
   `IPlugWndClass` window directly - the top-level dialog's `PrintWindow`
   capture can stay blank even though the child renders.
