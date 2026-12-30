@@ -103,6 +103,10 @@ the standard registry entries.
 - Platform plan (`docs/plans/galah-platform.md`): G0-G11 and G13 closed; G12
   effects-chain/pedal-board remains (unstarted, awaiting product adoption).
   The packaged NAM/IR defaults follow-up closed on 2026-12-30.
+- Normalization plan (`docs/plans/level-calibration.md`): graph level
+  calibration/normalization (`level_start` + `normalize`, shared offline
+  calibration pass, node names/format bump) planned, not started; Phase 0 is
+  first and G12 waits until it is done or paused.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the

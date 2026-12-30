@@ -1,0 +1,280 @@
+# Graph level calibration and normalization
+
+**Status:** planned, not started (Phase 0 is the first item)
+**Created:** 2026-12-30.
+**Updated:** 2026-12-30.
+**Dependencies:** none beyond the current build; Phase 0 (node names/format
+bump) is a prerequisite for the picker/calibration UI in later phases.
+**Basis:** Dropbear Loader's NAM/IR/reverb-IR level normalization, redesigned as
+configurable input/output targets on arbitrary graph segments.
+**Rules:** root `AGENTS.md` in this repository; `.agent/AGENT_INSTRUCTIONS.md`
+for workspace modes and scratch-file rules.
+
+## How to pick this up
+
+1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md`,
+   `docs/design/processor-contract.md` and `docs/design/state-versions.md`.
+2. The checkout is currently on `Develop`; create a feature branch from
+   `Develop` before making edits/commits (never commit on `Develop`/`main`).
+3. Build the baseline:
+   ```powershell
+   cmake --preset windows-x64
+   cmake --build --preset release
+   ctest --preset release
+   ```
+4. Start with the first unchecked phase below (Phase 0). Keep one change set
+   per phase, tick boxes only after build + tests (+ UI capture/VST3/CLAP where
+   required) pass, and record deviations in the progress log at the bottom.
+5. Before every commit run the docs-sync checklist
+   (`.opencode/skills/docs-sync/SKILL.md`).
+
+## Goal
+
+Add configurable input/output level calibration to arbitrary graph segments
+(the NAM/IR/reverb-IR case and anything else), replacing the fixed `-12` in /
+`-12` out behavior with explicit targets:
+
+- a **`level_start`** marker node (1-in/1-out zero-latency flexible passthrough)
+  marks where a calibration probe enters;
+- a **`normalize`** node (1-in/1-out zero-latency flexible passthrough + smoothed
+  dB gain) sits at the point to calibrate and references its `level_start` node;
+- a graph-level offline calibration pass extracts the slice between the two,
+  renders a deterministic probe through a scratch copy, measures its level, and
+  computes the gain so the slice output lands at `output_target_db` when fed at
+  `input_target_db`;
+- calibration is triggered manually by default (GalahLab, GalahStudio, or a
+  product UI action), with opt-in `auto_recalibrate` for dirty slices.
+
+NAM/IR/reverb IR and any other processor stay pure DSP: no normalization
+parameters are added to `nam_model`/`nam_loader`/`ir`/`ir_loader`.
+
+## Confirmed decisions
+
+- **Two-node slice design**, not per-node NAM/IR parameters and not
+  subgraph/component-only.
+- **Slice definition:** all nodes/ports reachable from `level_start`'s output
+  that can also reach `normalize`'s input. Parallel branches that recombine
+  inside the slice are included.
+- **External audio inputs into a node inside the slice** are not taken into
+  account (read as silence). **Feedback edges crossing the slice boundary** are
+  dropped. Neither is a blocking diagnostic.
+- **Current parameter values** are snapshotted for the probe copy; the control
+  layer is not re-evaluated during the probe.
+- **Nested normalize nodes** are allowed: if a normalize node is inside another
+  normalize node's slice, calibration computes inner ones first (bottom-up) and
+  uses their fresh gains for the outer probe. Dependency cycles between
+  normalize nodes are a diagnostic error.
+- **Recompute policy:** manual trigger by default. An opt-in
+  `auto_recalibrate` boolean per normalize node recomputes when its slice is
+  dirty on rebuild. Manual calibration may take seconds (NAM probe render).
+- **Configurable gain limits:** `gain_db` is the computed applied gain (normal
+  parameter, saved with the graph); `max_gain_db` caps positive gain; the probe
+  output peak must stay under the configurable `ceiling_db` (reduce the gain if
+  exceeded). Both `max_gain_db` and `ceiling_db` are parameters.
+- **Metric:** stepped `metric` parameter with `Level` (deterministic probe
+  RMS/power) and `Loudness` (BS.1770-style K-weighted gated loudness). Default
+  `Level`; reverb-type IRs can select `Loudness`.
+- **Calibration surfaces:** GalahLab, GalahStudio designer, and GalahHost
+  product action (`normalize:<stableNodeId>` using the existing UI action hook;
+  the placeholder `normalize-output` action string becomes a real action).
+- **Node names:** add `NodeDesc::name` (optional display name), usable in the
+  node picker; requires a format bump (approved).
+- **Computed gain storage:** normal `gain_db` parameter on the normalize node
+  (smoothed, editable, saved with graph/presets); `measured_level_db`,
+  `measured_peak_db` and `gain_clamped` are `Output` parameters.
+- **UI update on completion:** calibration writes parameters through the normal
+  main-thread parameter-update path so bound controls/readouts update (not a raw
+  parameter-store poke).
+
+## Node / parameter contract (planned)
+
+### `level_start` (working name; type id `level_start`)
+
+- 1 in, 1 out, layout-flexible, zero latency, zero processing (bit-identical
+  passthrough). No parameters.
+- Purpose: a referenceable probe injection point; works at graph start (after
+  external input) as well as mid-chain.
+
+### `normalize` (working name; type id `normalize`)
+
+- 1 in, 1 out, layout-flexible, zero latency; applies `gain_db` with the existing
+  10 ms linear-smoothing pattern.
+- Parameters:
+  - `start` - start marker reference (stable `NodeDesc::id` of a `level_start`
+    node; node-picker UI). Validated by `Compile` (must exist and be a
+    `level_start`; reachability validated at calibration).
+  - `input_target_db` - reference input RMS level, `-60..0`, default `-12`.
+  - `output_target_db` - desired slice output level, `-60..0`, default `-12`.
+  - `max_gain_db` - `0..+60`, default `+24`.
+  - `ceiling_db` - probe peak ceiling, `-24..0`, default `-1`.
+  - `metric` - stepped `Level` / `Loudness`, default `Level`.
+  - `auto_recalibrate` - Boolean, default Off.
+  - `gain_db` - normal parameter, `-60..+60`, default `0`, 10 ms smoothing.
+- Output parameters: `measured_level_db`, `measured_peak_db`, `gain_clamped`
+  (Boolean).
+- Units: dB is `20*log10(rms)` relative to full-scale RMS (`0` = full-scale
+  square, full-scale sine = `-3.01`), matching Galah's unitless sample domain.
+  The STD `0 dBFS = +12.5 dBu` convention remains a product/meter concern.
+- Parameter descriptions explain inputs/outputs plainly; `valueLabels` name the
+  metric values.
+
+## Calibration math (planned, `galah/LevelCalibration`)
+
+- Deterministic pink-noise probe with fixed seeds, 3 s of noise at
+  `10^(input_target_db/20)` RMS; stereo layout uses decorrelated L/R seeds.
+- Silent tail after the probe: `max(0.25 s, IR/reverb length)` capped at 8 s
+  when an IR length is known; otherwise `0.25 s` (matching Dropbear's auto-level
+  conventions). Gated loudness includes the tail.
+- Render in chunks of `ProcessSetup::maxBlockSize`, discard the slice's reported
+  latency from the measured output, then accumulate RMS/power, K-weighted gated
+  loudness (BS.1770-style biquads reimplemented in MIT code, validated against
+  known signals) and peak (`true-peak`-style estimate).
+- Gain: `gainDb = output_target_db - measured_level_db`; clamp to
+  `max_gain_db`; if the probe peak after gain exceeds `ceiling_db`, lower the
+  gain to `ceiling_db - peak_db` (only reducing). Report clamped state.
+- Mono/stereo: measure combined output for stereo (one shared gain preserves
+  L/R balance); mono uses the mono slice.
+- All math, probe allocation and scratch processors run off the audio thread.
+  Audio `Process()` only applies the smoothed `gain_db`.
+
+## Slice extraction / calibration service (planned, `galah/GraphCalibration`)
+
+Inputs: current `GraphDesc` snapshot with live parameter values (for example
+`RuntimeGraph::CaptureState()`), the same `ProcessorRegistry` used to compile
+the live graph (so loaders, archive resources and subgraphs resolve), the
+`ProcessSetup`, and resolved node layouts from the live prepared graph (add a
+read-only layout query API on `RuntimeGraph`).
+
+- Find `normalize` nodes; resolve `start` to its `level_start` node.
+- Compute port-level reachability: forward from the start node's outputs,
+  backward from the normalize input; the slice is the intersection. Include the
+  start node as the scratch graph's external-input-fed pass-through so its
+  resolved layout and fan-out are preserved. Measure at the source port feeding
+  the normalize input (do not apply the normalize node's own gain).
+- Copy slice `NodeDesc`s with frozen current parameter values; copy effective
+  enabled state from the live runtime (`IsNodeEnabled`) so structural switches
+  outside the slice are reflected. Drop control wires (values frozen), drop
+  wires/edges crossing into or out of the slice (external inputs read as
+  silence, boundary feedback dropped), keep internal wires and feedback loops.
+- Compile and prepare the scratch `GraphDesc` with the same registry and setup;
+  reset before rendering; clean up on error. Missing files/invalid slice
+  internals return a diagnostic naming the normalize node.
+- Nested normalizers: build containment dependencies between normalize nodes
+  (B in A's slice => B before A); compute bottom-up, write each inner gain into
+  the frozen description used for outer slices. Cycle => diagnostic error.
+- Return per-node results (`gainDb`, `measuredDb`, `peakDb`, `clamped`, errors).
+- Fingerprint per slice for dirty detection/caching: node types/ids, parameter
+  values affecting sound, node state/file paths, effective enabled flags,
+  resolved layouts and `ProcessSetup`; exclude names/positions and the
+  normalize node's own `gain_db`. Used by `auto_recalibrate` and to reject stale
+  async results.
+- Core service is synchronous/headless and unit-testable; UI layers run it as a
+  cancellable async job and post completion back to the UI thread.
+
+## Node names and format bump (approved)
+
+- Add optional `NodeDesc::name` (string, default empty; non-unique).
+- Graph state chunk `v9 -> v10`; graph JSON `v9 -> v10`; GalahLab document
+  `v11 -> v12`. Older versions upgrade with empty names (explicit migration,
+  never reinterpret). GalahStudio project archive layout stays at v4/archive v1
+  with embedded lab v12; product state v2 / preset v2 outer layouts stay and
+  read graph v10 (older embedded graph versions upgrade).
+- `docs/design/state-versions.md` updated with every version change and
+  migration/upgrade behavior; codec round-trip/migration tests added.
+- Editor: show the name in the node header when set (fallback to type title),
+  editable name field (e.g. inspector), saved in lab documents; renaming is
+  editor metadata (no DSP revision bump).
+- Node picker control (new reusable `galahiplug` control/field for `start`):
+  lists `level_start` nodes with name (fallback `Type #id`), updates when nodes
+  are added/removed/renamed; add a Control Gallery row if it becomes a public
+  kit control and document in `docs/design/ui-elements.md`.
+
+## Registries, actions and host integration
+
+- Register `level_start` and `normalize` in all three registries
+  (`src/GalahLab/LabRegistry.cpp`, `src/GalahStudio/LabRegistry.cpp`,
+  `libs/galahhost/src/StandardRegistry.cpp`) with clear info-panel descriptions
+  and parameter descriptions.
+- Shared async calibration runner (cancellation, supersede on newer request,
+  fingerprint check before applying, progress/busy state) used by the tools.
+- **GalahLab:** calibration action (normalize node inspector/header), writes the
+  result through `GraphDocument::SetParameter`/existing parameter edit path and
+  updates the live graph parameter + canvas field redraw; document becomes dirty
+  and serializes the new gain.
+- **GalahStudio:** designer calibration action for normalize nodes in the
+  project's graph/lab, using the same runner/service, updating the packaged lab
+  file and preview.
+- **GalahHost / ProductPlugin:** built-in action `normalize:<stableNodeId>`;
+  runs the same service off the UI thread, applies `gain_db` through the
+  product runtime parameter path (updates host parameter value/UI if exposed,
+  persisted via graph state/presets), refreshes bound controls/readouts
+  (`SetValueFromDelegate`/UI notification; `Output` displays follow existing
+  idle polling). `auto_recalibrate`: on rebuild, detect dirty slices via
+  fingerprint and schedule calibration for those nodes.
+- Product state/preset saves capture the computed `gain_db` like any other
+  parameter; changes to a model/IR file without recalibration leave the old
+  gain until the user recalibrates or `auto_recalibrate` is enabled (documented
+  behavior).
+
+## Implementation phases
+
+- [ ] **Phase 0 - Node names and format bump.**
+  - `NodeDesc::name`; graph chunk/JSON v10, GalahLab doc v12, migrations from
+    v9/v11/v10 (empty names), codec/round-trip/rejection tests; GalahStudio
+    archive update path and product state/preset embedded-graph coverage.
+  - Canvas header name display + inspector rename; docs-sync for
+    `state-versions.md`, `architecture.md`, working notes.
+- [ ] **Phase 1 - Calibration math engine.**
+  - `galah/LevelCalibration.h/.cpp`: probe generator, RMS/power, K-weighted
+    gated loudness, peak, tail/latency handling, gain/ceiling/max-gain result;
+    unit tests for determinism, known signal levels, metrics, clamps and stereo.
+- [ ] **Phase 2 - `level_start` and `normalize` nodes.**
+  - Implement processors and parameter descriptors/Output parameters; register
+    in all three registries with descriptions; `Compile` validation for `start`
+    reference; smoothing/write-through tests; update
+    `docs/design/processor-contract.md` and node tables.
+- [ ] **Phase 3 - Slice extraction and calibration service.**
+  - `galah/GraphCalibration.h/.cpp`: resolved-layout query API on
+    `RuntimeGraph` if missing, slice extraction rules, scratch compile/prepare
+    and probe render, current-value snapshot/effective-enabled copy, nested
+    bottom-up ordering/cycle diagnostic, frozen control behavior, result and
+    fingerprint types; headless tests for gain chain, NAM model, mono/stereo IR,
+    loudness reverb tail, parallel/internal feedback, ignored external
+    inputs/boundary feedback, nested and invalid references.
+- [ ] **Phase 4 - Editor integration (GalahLab + GalahStudio).**
+  - Node picker control, names in picker, calibration action, async runner with
+    cancel/stale-result rejection, UI parameter update/redraw; Gallery row and
+    `ui-elements.md` if public control; build, off-screen captures for names,
+    picker and calibration result readout; interactive check only in Roam or
+    with explicit approval if needed.
+- [ ] **Phase 5 - Host integration.**
+  - `ProductRuntime`/`ProductPlugin` calibration action `normalize:<id>`,
+    exposed-gain UI/host-parameter sync, `auto_recalibrate` rebuild hook and
+    fingerprint tracking; tests for host action/state round-trip/preset save;
+    VST3 validator and CLAP state check because the embedded graph format
+    changed; off-screen product capture if UI-visible.
+- [ ] **Phase 6 - Final sync and verification.**
+  - Full release build/tests, ASan tests for DSP/calibration math, VST3
+    validator + CLAP state check, docs-sync checklist (`architecture.md`,
+    `state-versions.md`, `processor-contract.md`, `ui-elements.md`, plans/
+    backlog, README if needed, working notes), no scratch files outside
+    `.agent/temp/<branch>/`.
+
+## Risks / things to watch
+
+- Slice copy must use the same registry/resource resolution as the live graph;
+  missing archives/resources must surface as calibration diagnostics.
+- Probe cost for NAM models: async job, cancellation, supersede and fingerprint
+  check are required; no calibration on load when manual mode is off.
+- Format bump must update every consumer and fixture/test carefully; existing
+  v11 labs and v9 chunks must load through explicit upgrades.
+- Computed gain is saved with graph/presets; stale gains after file/default
+  changes are expected until recalibration, unless `auto_recalibrate` is on.
+- Keep `galah` headless; calibration math and slicing live in `galah`, UI/async
+  plumbing in `galahiplug`/`galahhost`; no audio-thread allocation or blocking.
+
+## Progress log
+
+| Date | Task | Result | Notes |
+|---|---|---|---|
+| 2026-12-30 | Plan agreed | Planned | Two-node slice calibration design (level_start + normalize), node names/format bump and manual/auto trigger scope confirmed; no code started |
