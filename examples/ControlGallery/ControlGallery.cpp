@@ -28,6 +28,7 @@
 #include "galahiplug/ProductChrome.h"
 #include "galahiplug/ThemeModal.h"
 #include "galahiplug/WindowChrome.h"
+#include "PrototypeControls.h"
 
 namespace
 {
@@ -829,6 +830,196 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       "textTitle. Font roles: fontBody, fontDisplay - load them with "
       "IGraphics::LoadFont before use. Inner padding: padding.");
     pViewport->AddChild(new PaletteControl(area, theme), area);
+  }
+
+  // Phase A prototypes: footswitch designs and Boolean toggle candidates.
+  {
+    const IRECT area = nextRow(
+      206.f, "Prototype: footswitch designs",
+      "Phase A candidates for docs/plans/ui-kit-followup.md, left off / right on. A: round "
+      "stomp cap with a metal collar and travel; B: rounded rectangular stomp pad; C: hex "
+      "threaded-nut silhouette. Each carries an optional label and optional LED whose on-state "
+      "hotspot stays white in both modes.");
+    struct DesignSpec
+    {
+      const char* caption;
+      galah::gallery::FootswitchPrototype::Design design;
+    };
+    const DesignSpec designs[] = {
+      {"A - stomp cap + collar", galah::gallery::FootswitchPrototype::Design::CapCollar},
+      {"B - rounded stomp pad", galah::gallery::FootswitchPrototype::Design::StompPad},
+      {"C - threaded nut", galah::gallery::FootswitchPrototype::Design::ThreadedNut},
+    };
+    const float groupWidth = std::min(240.f, area.W() / 3.f);
+    const float switchWidth = 96.f;
+    const float switchHeight = 126.f;
+
+    for (int index = 0; index < 3; ++index)
+    {
+      const float groupLeft = area.L + static_cast<float>(index) * groupWidth;
+      const IRECT captionRect(groupLeft, area.T, groupLeft + groupWidth - 8.f, area.T + 18.f);
+      pViewport->AddChild(new ITextControl(captionRect, designs[index].caption,
+                                           IText(theme.textSmall, EAlign::Near, theme.dimText)
+                                             .WithFont(theme.fontBody)),
+                          captionRect);
+
+      const float top = area.T + 22.f;
+      const IRECT offRect(groupLeft, top, groupLeft + switchWidth, top + switchHeight);
+      const IRECT onRect(offRect.R + 10.f, top, offRect.R + 10.f + switchWidth,
+                         top + switchHeight);
+      const IRECT offCaption(offRect.L, offRect.B + 4.f, offRect.R, offRect.B + 20.f);
+      const IRECT onCaption(onRect.L, onRect.B + 4.f, onRect.R, onRect.B + 20.f);
+      const IText stateText =
+        IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody);
+      pViewport->AddChild(new ITextControl(offCaption, "off", stateText), offCaption);
+      pViewport->AddChild(new ITextControl(onCaption, "on", stateText), onCaption);
+      pViewport->AddChild(new galah::gallery::FootswitchPrototype(
+                            offRect, designs[index].design, theme, "Bypass", true, false),
+                          offRect);
+      pViewport->AddChild(new galah::gallery::FootswitchPrototype(
+                            onRect, designs[index].design, theme, "Bypass", true, true),
+                          onRect);
+    }
+  }
+
+  // Phase A prototypes: optional label/LED variants on the cap + collar design.
+  {
+    const IRECT area = nextRow(
+      168.f, "Prototype: footswitch options",
+      "Optional label and LED variants on the cap + collar design: bare, label only, LED only "
+      "and label + LED. The switch itself shows engaged state with an accent ring; the LED is "
+      "an optional extra indicator.");
+    struct VariantSpec
+    {
+      const char* caption;
+      bool label;
+      bool led;
+    };
+    const VariantSpec variants[] = {
+      {"bare", false, false},
+      {"label only", true, false},
+      {"LED only", false, true},
+      {"label + LED", true, true},
+    };
+    const float cellWidth = std::min(180.f, area.W() / 4.f);
+    const float switchWidth = 96.f;
+    const float switchHeight = 118.f;
+
+    for (int index = 0; index < 4; ++index)
+    {
+      const float cellLeft = area.L + static_cast<float>(index) * cellWidth;
+      const IRECT captionRect(cellLeft, area.T, cellLeft + cellWidth - 8.f, area.T + 18.f);
+      pViewport->AddChild(new ITextControl(captionRect, variants[index].caption,
+                                           IText(theme.textSmall, EAlign::Near, theme.dimText)
+                                             .WithFont(theme.fontBody)),
+                          captionRect);
+      const IRECT switchRect(cellLeft, area.T + 22.f, cellLeft + switchWidth,
+                             area.T + 22.f + switchHeight);
+      pViewport->AddChild(
+        new galah::gallery::FootswitchPrototype(
+          switchRect, galah::gallery::FootswitchPrototype::Design::CapCollar, theme,
+          variants[index].label ? "Bypass" : "", variants[index].led, index == 3),
+        switchRect);
+    }
+  }
+
+  // Phase A prototypes: Boolean toggle candidates.
+  {
+    const IRECT area = nextRow(
+      196.f, "Prototype: Boolean toggle candidates",
+      "Phase A candidates for the default Boolean control, off / on. Pill switch: compact "
+      "track with a sliding white knob (leading candidate for the toggle element). "
+      "Checkbox/tick: rounded box with a check glyph. IconToggle: configurable on/off glyphs "
+      "with optional label, also planned as icon_toggle and the footer Mono/Stereo control. "
+      "Clicks hit the whole control bounds.");
+    const float columnWidth = std::min(240.f, area.W() / 3.f);
+    const float controlWidth = 208.f;
+    const float rowHeight = 32.f;
+    const IText stateText =
+      IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody);
+
+    const auto addColumnTitle = [&](float left, const char* title)
+    {
+      const IRECT rect(left, area.T, left + columnWidth - 8.f, area.T + 18.f);
+      pViewport->AddChild(new ITextControl(rect, title,
+                                           IText(theme.textSmall, EAlign::Near, theme.text)
+                                             .WithFont(theme.fontBody)),
+                          rect);
+    };
+    const auto addStateLabel = [&](float left, float top, const char* text)
+    {
+      const IRECT rect(left, top, left + 34.f, top + rowHeight);
+      pViewport->AddChild(new ITextControl(rect, text, stateText), rect);
+    };
+
+    // Pill switch.
+    {
+      const float left = area.L;
+      addColumnTitle(left, "Pill switch");
+      const float top = area.T + 24.f;
+      addStateLabel(left, top, "off");
+      addStateLabel(left, top + rowHeight + 10.f, "on");
+      const IRECT offRect(left + 36.f, top, left + 36.f + controlWidth, top + rowHeight);
+      const IRECT onRect(left + 36.f, top + rowHeight + 10.f, left + 36.f + controlWidth,
+                         top + 2.f * rowHeight + 10.f);
+      pViewport->AddChild(
+        new galah::gallery::PillTogglePrototype(offRect, theme, "Bypass", false), offRect);
+      pViewport->AddChild(
+        new galah::gallery::PillTogglePrototype(onRect, theme, "Bypass", true), onRect);
+    }
+
+    // Checkbox/tick.
+    {
+      const float left = area.L + columnWidth;
+      addColumnTitle(left, "Checkbox / tick");
+      const float top = area.T + 24.f;
+      addStateLabel(left, top, "off");
+      addStateLabel(left, top + rowHeight + 10.f, "on");
+      const IRECT offRect(left + 36.f, top, left + 36.f + controlWidth, top + rowHeight);
+      const IRECT onRect(left + 36.f, top + rowHeight + 10.f, left + 36.f + controlWidth,
+                         top + 2.f * rowHeight + 10.f);
+      pViewport->AddChild(
+        new galah::gallery::CheckTogglePrototype(offRect, theme, "Bypass", false), offRect);
+      pViewport->AddChild(
+        new galah::gallery::CheckTogglePrototype(onRect, theme, "Bypass", true), onRect);
+    }
+
+    // IconToggle (with label and a compact footer-style pair).
+    {
+      const float left = area.L + 2.f * columnWidth;
+      addColumnTitle(left, "IconToggle");
+      const float top = area.T + 24.f;
+      addStateLabel(left, top, "off");
+      addStateLabel(left, top + rowHeight + 10.f, "on");
+      const IRECT offRect(left + 36.f, top, left + 36.f + controlWidth, top + rowHeight);
+      const IRECT onRect(left + 36.f, top + rowHeight + 10.f, left + 36.f + controlWidth,
+                         top + 2.f * rowHeight + 10.f);
+      pViewport->AddChild(new galah::gallery::IconTogglePrototype(
+                            offRect, theme, galah::iplug::kIconFauPhase,
+                            galah::iplug::kIconFauPhase, "Phase Invert", false),
+                          offRect);
+      pViewport->AddChild(new galah::gallery::IconTogglePrototype(
+                            onRect, theme, galah::iplug::kIconFauPhase,
+                            galah::iplug::kIconFauPhase, "Phase Invert", true),
+                          onRect);
+
+      const float compactTop = top + 2.f * rowHeight + 24.f;
+      const IRECT compactCaption(left, compactTop, left + 120.f, compactTop + 26.f);
+      pViewport->AddChild(new ITextControl(compactCaption, "footer (icon only)",
+                                           IText(theme.textSmall, EAlign::Near, theme.dimText)
+                                             .WithFont(theme.fontBody)),
+                          compactCaption);
+      const IRECT monoRect(left + 122.f, compactTop, left + 170.f, compactTop + 26.f);
+      const IRECT stereoRect(left + 178.f, compactTop, left + 226.f, compactTop + 26.f);
+      pViewport->AddChild(new galah::gallery::IconTogglePrototype(
+                            monoRect, theme, galah::iplug::kIconFauMono,
+                            galah::iplug::kIconFauStereo, "", false),
+                          monoRect);
+      pViewport->AddChild(new galah::gallery::IconTogglePrototype(
+                            stereoRect, theme, galah::iplug::kIconFauMono,
+                            galah::iplug::kIconFauStereo, "", true),
+                          stereoRect);
+    }
   }
 
   // Product chrome placeholder (header/footer geometry shared by the host).

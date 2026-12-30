@@ -3,6 +3,7 @@ iplug_add_plugin(ControlGallery
   SOURCES
     ControlGallery.cpp
     ControlGallery.h
+    PrototypeControls.h
     resources/resource.h
   RESOURCES
     resources/fonts/fontaudio.ttf

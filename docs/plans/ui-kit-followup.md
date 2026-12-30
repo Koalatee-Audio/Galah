@@ -2,7 +2,7 @@
 
 **Status:** open.
 **Created:** 2026-12-29.
-**Updated:** 2026-12-29.
+**Updated:** 2026-12-30.
 **Basis:** UI element feedback after the pedal-vocabulary Phases 0-5 completion
 (see `docs/plans/pedal-vocabulary.md`).
 **Rules:** root `AGENTS.md`; keep the one `UiElementFactory` mapping, theme-driven
@@ -78,11 +78,18 @@ project drafts remain rejected without migration.
 
 ## Handoff - how to pick this up
 
-**Current state (2026-12-29):** Plan open; no follow-up implementation has
-started. The current code has project JSON v4 with `selector`/`tuner` and the
-first style set from `pedal-vocabulary.md`; this plan revises that v4 schema in
-place and updates the BinChicken archive. The existing behaviour is documented
-in `docs/design/state-versions.md`, `docs/design/processor-contract.md` and
+**Current state (2026-12-30):** Phase A prototypes are in the Control Gallery
+(`examples/ControlGallery/PrototypeControls.h` and the three prototype rows at
+the top of `ControlGallery.cpp`): footswitch designs A (cap + collar), B
+(rounded stomp pad) and C (threaded nut) with optional label/LED variants, and
+Boolean toggle candidates (pill switch, checkbox/tick, IconToggle with labelled
+and compact footer Mono/Stereo examples). Dark and light captures were taken;
+waiting for feedback to lock the footswitch design and default Boolean control.
+No production controls or schema changes have started. The current code has
+project JSON v4 with `selector`/`tuner` and the first style set from
+`pedal-vocabulary.md`; this plan revises that v4 schema in place and updates
+the BinChicken archive. The existing behaviour is documented in
+`docs/design/state-versions.md`, `docs/design/processor-contract.md` and
 `docs/working-notes/`.
 
 Start with **Phase A** in `examples/ControlGallery`: add the footswitch and
