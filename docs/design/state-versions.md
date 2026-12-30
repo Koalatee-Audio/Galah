@@ -78,10 +78,14 @@ File selection is separate from host parameters: `exposed_file` nodes carry
 `FileExposureConfig` inline and connect through `fileWires` to a loader node's
 file slot. The selected absolute path is stored in the loader node's opaque
 state (for example `state["file"]` on `nam_loader`/`ir_loader`), so it travels
-with the graph chunk/JSON in host state and presets. `file_selector` UI
-elements bind to the exposed file id, and the product UI browses for a file;
-`ProductRuntime::SetExposedFile` updates the target state and requests a
-rebuild so the model/IR reloads on the main thread.
+with the graph chunk/JSON in host state and presets. An optional
+`state["default"]` is the fallback when `state["file"]` is unset: a plain
+filesystem path or a `resources/<path>` archive resource. Both keys live in
+the opaque node state map, so this convention does not change any format
+version. `file_selector` UI elements bind to the exposed file id, and the
+product UI browses for a file; `ProductRuntime::SetExposedFile` updates the
+target state and requests a rebuild so the model/IR reloads on the main
+thread.
 
 ## Product state migration path
 

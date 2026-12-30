@@ -62,6 +62,7 @@ if(TARGET galahhost)
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/GraphDocument.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/StudioProject.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/UiSpec.cpp
+    ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ArchiveResources.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductPresets.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductRuntime.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ProductSettings.cpp

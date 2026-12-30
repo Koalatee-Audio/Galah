@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,6 +19,12 @@ namespace
 std::string ModelPath(const char* name)
 {
   return std::string(GALAH_NAM_MODELS_DIR) + "/" + name;
+}
+
+std::vector<unsigned char> ReadBytes(const std::string& path)
+{
+  std::ifstream stream(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
 
 void ProcessMono(galah::Processor& processor, const std::vector<double>& input,
@@ -187,6 +194,152 @@ void RunNamChecks()
     CHECK(irLoader.HasFileSlot("file"));
     irLoader.Prepare(setup);
     CHECK(!irLoader.HasIR());
+  }
+
+  // Loader variants can load model and IR bytes directly (archive resources),
+  // matching path loading bit for bit; malformed bytes fail cleanly.
+  {
+    const std::vector<unsigned char> modelBytes = ReadBytes(ModelPath("wavenet.nam"));
+    CHECK(!modelBytes.empty());
+
+    galah::NamLoaderProcessor modelPath;
+    galah::NamLoaderProcessor modelMemory;
+    modelPath.Prepare(setup);
+    modelMemory.Prepare(setup);
+    std::string error;
+    CHECK(modelPath.LoadModel(ModelPath("wavenet.nam"), error));
+    error.clear();
+    CHECK(modelMemory.LoadModelFromMemory(modelBytes.data(), modelBytes.size(), error));
+    CHECK(modelMemory.HasModel());
+
+    const std::vector<double> input = TestSignal(128);
+    std::vector<double> pathOutput;
+    std::vector<double> memoryOutput;
+    ProcessMono(modelPath, input, pathOutput);
+    ProcessMono(modelMemory, input, memoryOutput);
+    CHECK_EQ(pathOutput.size(), memoryOutput.size());
+
+    for (std::size_t index = 0; index < pathOutput.size(); ++index)
+      CHECK_EQ(pathOutput[index], memoryOutput[index]);
+
+    // Stereo memory loading builds the second instance from the remembered
+    // model configuration just like stereo path loading.
+    std::vector<double> stereoInput = TestSignal(128);
+    std::vector<double> leftOutput;
+    std::vector<double> rightOutput;
+    galah::NamLoaderProcessor stereoMemory;
+    stereoMemory.SetChannelLayout(galah::ChannelLayout::Stereo);
+    stereoMemory.Prepare(setup);
+    CHECK(stereoMemory.LoadModelFromMemory(modelBytes.data(), modelBytes.size(), error));
+    ProcessStereo(stereoMemory, input, input, leftOutput, rightOutput);
+
+    for (std::size_t index = 0; index < leftOutput.size(); ++index)
+    {
+      CHECK_EQ(leftOutput[index], memoryOutput[index]);
+      CHECK_EQ(rightOutput[index], memoryOutput[index]);
+    }
+
+    galah::NamLoaderProcessor badModel;
+    badModel.Prepare(setup);
+    const unsigned char garbage[] = {'n', 'o', 't', ' ', 'n', 'a', 'm'};
+    CHECK(!badModel.LoadModelFromMemory(garbage, sizeof(garbage), error));
+    CHECK(!error.empty());
+    CHECK(!badModel.HasModel());
+
+    const std::string incomplete = "{}";
+    CHECK(!badModel.LoadModelFromMemory(
+      reinterpret_cast<const unsigned char*>(incomplete.data()), incomplete.size(), error));
+    CHECK(!error.empty());
+
+    const std::filesystem::path wavPath =
+      std::filesystem::temp_directory_path() / "galah_nam_test_memory_ir.wav";
+    CHECK(WriteTestWav(wavPath));
+    const std::vector<unsigned char> wavBytes = ReadBytes(wavPath.string());
+    CHECK(!wavBytes.empty());
+
+    galah::IrLoaderProcessor irPath;
+    galah::IrLoaderProcessor irMemory;
+    irPath.Prepare(setup);
+    irMemory.Prepare(setup);
+    error.clear();
+    CHECK(irPath.LoadIR(wavPath.string(), error));
+    error.clear();
+    CHECK(irMemory.LoadIRFromMemory(wavBytes.data(), wavBytes.size(), error));
+    CHECK(irMemory.HasIR());
+
+    std::vector<double> irPathOutput;
+    std::vector<double> irMemoryOutput;
+    ProcessMono(irPath, input, irPathOutput);
+    ProcessMono(irMemory, input, irMemoryOutput);
+
+    for (std::size_t index = 0; index < irPathOutput.size(); ++index)
+      CHECK_EQ(irPathOutput[index], irMemoryOutput[index]);
+
+    // Mono memory IR on a stereo layout gets its second independent slot.
+    galah::IrLoaderProcessor stereoIr;
+    stereoIr.SetChannelLayout(galah::ChannelLayout::Stereo);
+    stereoIr.Prepare(setup);
+    CHECK(stereoIr.LoadIRFromMemory(wavBytes.data(), wavBytes.size(), error));
+    std::vector<double> stereoLeftInput = TestSignal(128);
+    std::vector<double> stereoRightInput = TestSignal(128);
+
+    for (double& sample : stereoRightInput)
+      sample = -sample;
+
+    std::vector<double> stereoLeft;
+    std::vector<double> stereoRight;
+    ProcessStereo(stereoIr, stereoLeftInput, stereoRightInput, stereoLeft, stereoRight);
+    std::vector<double> leftReference;
+    std::vector<double> rightReference;
+    irMemory.Reset();
+    ProcessMono(irMemory, stereoLeftInput, leftReference);
+    irMemory.Reset();
+    ProcessMono(irMemory, stereoRightInput, rightReference);
+
+    for (std::size_t index = 0; index < leftReference.size(); ++index)
+    {
+      CHECK_EQ(stereoLeft[index], leftReference[index]);
+      CHECK_EQ(stereoRight[index], rightReference[index]);
+    }
+
+    // Stereo IR bytes widen mono input just like a stereo IR file.
+    const std::filesystem::path stereoWavPath =
+      std::filesystem::temp_directory_path() / "galah_nam_test_memory_stereo_ir.wav";
+    CHECK(WriteTestWav(stereoWavPath, 2));
+    const std::vector<unsigned char> stereoWavBytes = ReadBytes(stereoWavPath.string());
+    galah::IrLoaderProcessor stereoPath;
+    galah::IrLoaderProcessor stereoMemoryIr;
+    stereoPath.Prepare(setup);
+    stereoMemoryIr.Prepare(setup);
+    error.clear();
+    CHECK(stereoPath.LoadIR(stereoWavPath.string(), error));
+    error.clear();
+    CHECK(stereoMemoryIr.LoadIRFromMemory(stereoWavBytes.data(), stereoWavBytes.size(), error));
+    CHECK(stereoPath.OutputLayoutForInput(0, galah::ChannelLayout::Mono) ==
+          galah::ChannelLayout::Stereo);
+    CHECK(stereoMemoryIr.OutputLayoutForInput(0, galah::ChannelLayout::Mono) ==
+          galah::ChannelLayout::Stereo);
+    std::vector<double> pathLeft;
+    std::vector<double> pathRight;
+    std::vector<double> memoryLeft;
+    std::vector<double> memoryRight;
+    ProcessStereo(stereoPath, stereoLeftInput, stereoRightInput, pathLeft, pathRight);
+    ProcessStereo(stereoMemoryIr, stereoLeftInput, stereoRightInput, memoryLeft, memoryRight);
+
+    for (std::size_t index = 0; index < pathLeft.size(); ++index)
+    {
+      CHECK_EQ(pathLeft[index], memoryLeft[index]);
+      CHECK_EQ(pathRight[index], memoryRight[index]);
+    }
+
+    galah::IrLoaderProcessor badIr;
+    badIr.Prepare(setup);
+    CHECK(!badIr.LoadIRFromMemory(garbage, sizeof(garbage), error));
+    CHECK(!error.empty());
+    CHECK(!badIr.HasIR());
+
+    std::filesystem::remove(wavPath);
+    std::filesystem::remove(stereoWavPath);
   }
 
   // Loader nodes follow the incoming wire layout: stereo runs one model

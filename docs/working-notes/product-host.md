@@ -42,6 +42,14 @@
 - `ProductPlugin::ChooseExposedFile()` updates the runtime and calls
   `ApplyPendingRebuild()` immediately (OnIdle also retries); file selection is
   UI state and must not create a host parameter.
+- Bundled loader defaults: a `nam_loader`/`ir_loader` node's `state["default"]`
+  may be `resources/<path>` referring to the product archive's `resources/`
+  entry. `galahhost::RegisterArchiveResourceLoaders` (used by `ProductRuntime`
+  compile and GalahStudio's preview compile) overrides the loader factories to
+  call the `galahnam` memory loaders; `state["file"]` from a user selection
+  always takes precedence. A missing/malformed archive resource is reported in
+  the `Prepare()`/`Rebuild()` error (GalahStudio shows `loader: ...`) and leaves
+  the loader unloaded/pass-through; nothing is written to disk.
 - Preset dropdown geometry and browser panel scale with the product theme;
   standalone footer controls must stay clear of the corner-resizer hit square.
 - Tap tempo (`galahhost/TapTempo.h`): `ProductPlugin` handles the built-in

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -99,6 +100,8 @@ public:
                AudioBlock* const* outputs) override;
 
   bool LoadModel(const std::string& path, std::string& error);
+  /** Loads a .nam model from bytes (for example an archive resource). */
+  bool LoadModelFromMemory(const unsigned char* data, std::size_t size, std::string& error);
   void ClearModel();
   bool HasModel() const;
   bool IsSlimmable() const;
@@ -183,6 +186,9 @@ public:
                AudioBlock* const* outputs) override;
 
   bool LoadIR(const std::string& path, std::string& error);
+  /** Loads a mono or stereo .wav IR from bytes (for example an archive
+   *  resource). */
+  bool LoadIRFromMemory(const unsigned char* data, std::size_t size, std::string& error);
   void ClearIR();
   bool HasIR() const;
 

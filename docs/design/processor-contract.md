@@ -82,9 +82,9 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `PitchDetectorProcessor` | `pitch_detector` | 1 in, 1 out (layout derived, passthrough) | `min_hz`, `max_hz` (Hz, default 50/2000), `frequency` (Hz, `Output`), `level` (linear, `Output`), `confidence` (0..1, `Output`) | monophonic YIN over a preallocated ~40 ms window on channel 0; audio passes through unchanged with zero added latency; block-rate results once per block |
 | `PitchShiftProcessor` | `pitch_shift` | 1 in, 1 out (layout derived) | `semitones` (-24..24, default 0), `mix` (0..1, % default 1), `method` (stepped: Time Domain/Phase Vocoder, `RequiresPrepare`), `quality` (stepped: Fast/Balanced/High, `RequiresPrepare`, default Balanced) | phase-aligned dual read-pointer time-domain crossfade (256/512/1024-sample windows) or STFT phase vocoder (1024/2048/4096-sample frames); reports latency equal to the window/frame size and delays dry by the same amount; all buffers and FFT tables allocated in `Prepare()` |
 | `NamModelProcessor` | `nam_model` | 1 in, 1 out (layout derived; one model instance per channel) | `lite` (stepped: Off/On; `RequiresPrepare`) | opaque node state for the model file (`state["model"]`); same DSP and per-channel independence as `nam_loader`; latency from the model |
-| `NamLoaderProcessor` | `nam_loader` | 1 in, 1 out (layout derived; mono or stereo with one model instance per channel) | `lite` (stepped: Off/On; `RequiresPrepare`) | same DSP as `nam_model`; file slot `"file"` driven by `exposed_file` (state `file`, optional `default`); reloads on rebuild |
+| `NamLoaderProcessor` | `nam_loader` | 1 in, 1 out (layout derived; mono or stereo with one model instance per channel) | `lite` (stepped: Off/On; `RequiresPrepare`) | same DSP as `nam_model`; file slot `"file"` driven by `exposed_file`; opaque state `file` (user selection) with optional `default` fallback (filesystem path or `resources/...` archive resource); `LoadModelFromMemory()` loads the same .nam bytes without filesystem access; reloads on rebuild |
 | `IrProcessor` | `ir` | 1 in, 1 out (layout derived; output widens to stereo for a stereo IR file or stereo input) | none | opaque node state for the IR file (`state["ir"]`); rules: mono+mono -> mono, stereo+mono -> stereo (mono IR on both channels), mono+stereo IR -> stereo (mono input sent to both IR channels), stereo+stereo IR -> stereo (input L/R map to IR channels 0/1); `OutputLayoutForInput` reports the widened layout; convolution latency |
-| `IrLoaderProcessor` | `ir_loader` | 1 in, 1 out (layout derived; same four mono/stereo IR rules as `ir`, including output widening) | none | same DSP as `ir`; file slot `"file"` driven by `exposed_file` (state `file`, optional `default`); reloads on rebuild |
+| `IrLoaderProcessor` | `ir_loader` | 1 in, 1 out (layout derived; same four mono/stereo IR rules as `ir`, including output widening) | none | same DSP as `ir`; file slot `"file"` driven by `exposed_file`; opaque state `file` (user selection) with optional `default` fallback (filesystem path or `resources/...` archive resource); `LoadIRFromMemory()` decodes the same mono/stereo WAV bytes without filesystem access; reloads on rebuild |
 | `ValueNode` | `value` | no audio ports | `value` - a number | internal plain value source; product exposure uses explicit `exposed_value`/`exposed_output` nodes |
 | `ExposedFileNode` | `exposed_file` | no audio ports | none | marker carrying inline `FileExposureConfig`; a `FileWire` connects it to a loader's `"file"` slot; UI-only, not a host parameter |
 | `ScaleOffsetNode` | `scale_offset` | no audio ports | `input`, `scale`, `offset`, `out` (`Output`) | out = offset + scale * input |
@@ -371,11 +371,18 @@ Implemented in `galah/GraphState.h`:
 - File selection: `exposed_file` nodes carry `FileExposureConfig` inline;
   `GraphDesc::fileWires` targets a loader node's `"file"` slot (validated
   against `Processor::HasFileSlot`). The selected absolute path stays in the
-  target node's opaque state (`state["file"]`, optional `state["default"]`),
-  so host state and presets carry it with the graph. Changing a file does not
-  use the numeric parameter store: `ProductRuntime::SetExposedFile()` updates
-  the node state and requests a main-thread rebuild; the UI binds a
-  `file_selector` element to the exposed file id.
+  target node's opaque state (`state["file"]`), so host state and presets carry
+  it with the graph. An optional `state["default"]` is the fallback when
+  `state["file"]` is unset: a plain filesystem path, or a `resources/<path>`
+  entry from the product archive. Archive resources load from the archive
+  bytes by the main-thread rebuild through `LoadModelFromMemory()` /
+  `LoadIRFromMemory()` (the path loaders and memory loaders accept the same
+  .nam and WAV formats); missing or malformed defaults are reported in the
+  `Prepare()`/`Rebuild()` error and leave the loader unloaded (pass-through)
+  while the graph still compiles. Changing a file does not use the numeric
+  parameter store: `ProductRuntime::SetExposedFile()` updates the node state
+  and requests a main-thread rebuild; the UI binds a `file_selector` element
+  to the exposed file id.
 - A disabled node stays in the document with its parameters and wiring, but
   `Compile` runs it as a port-matched silence: the real processor is never
   executed, so a switched-off branch costs nothing on the audio thread. Its

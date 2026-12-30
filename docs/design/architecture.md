@@ -47,14 +47,19 @@ galah (headless DSP, graph, runtime)
    prepared graph from the UI thread to the audio thread lock-free.
 4. **Products:** `ProductRuntime` loads a `StudioProject` archive, builds the
    graph and host parameter namespace, and prepares/rebuilds it when required.
-   `ProductPlugin` is the generic iPlug wrapper around that runtime, chrome,
-   presets and state.
+   During compile it wraps the registry with `ArchiveResources` so loader
+   `state["default"]` entries naming `resources/<path>` load archived model/IR
+   bytes through the `galahnam` memory loaders. `ProductPlugin` is the generic
+   iPlug wrapper around that runtime, chrome, presets and state.
 
 ## Studio product and UI flow
 
 - A product archive (`.galahstudio.zip`) contains `project.galahstudio.json`
   (metadata, theme and `UiSpec` elements), `main.galahlab.json`, optional
-  `labs/` subgraphs and `resources/`.
+  `labs/` subgraphs and `resources/`. Product UI fonts/images and bundled
+  loader defaults (`state["default"] = "resources/..."`) come from
+  `resources/`; both `ProductRuntime` and GalahStudio's preview resolve them
+  through `galahhost::RegisterArchiveResourceLoaders`.
 - `UiSpec` elements are attached by `galahiplug::AttachUiElements` through
   `UiElementFactory`; the same mapping is used by GalahStudio's preview and
   `galahhost::AttachProductUi`.
@@ -88,8 +93,9 @@ the standard registry entries.
 
 ## Current work/status pointers
 
-- Platform plan (`docs/plans/galah-platform.md`): G0-G10 and G13 closed; G11
-  final listening acceptance and G12 effects-chain/pedal-board remain.
+- Platform plan (`docs/plans/galah-platform.md`): G0-G11 and G13 closed; G12
+  effects-chain/pedal-board remains (unstarted, awaiting product adoption).
+  The packaged NAM/IR defaults follow-up closed on 2026-12-30.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5 and the UI kit follow-up) are

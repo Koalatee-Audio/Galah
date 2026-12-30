@@ -11,8 +11,11 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -46,6 +49,49 @@ double GetNamSampleRate(const std::unique_ptr<nam::DSP>& model, double projectSa
 {
   const double reported = model->GetExpectedSampleRate();
   return reported <= 0.0 ? projectSampleRate : reported;
+}
+
+/** Parses and validates .nam bytes with the same minimum checks as the file
+ *  loader, without touching the filesystem. */
+nlohmann::json ParseNamModelJson(const unsigned char* data, std::size_t size,
+                                 std::string& error)
+{
+  if (data == nullptr || size == 0)
+  {
+    error = "Invalid .nam model: the data is empty.";
+    return {};
+  }
+
+  nlohmann::json config;
+
+  try
+  {
+    config = nlohmann::json::parse(data, data + size);
+  }
+  catch (const std::exception& exception)
+  {
+    error = std::string("Could not parse .nam model: ") + exception.what();
+    return {};
+  }
+
+  if (!config.is_object())
+  {
+    error = "Invalid .nam model: root JSON value must be an object.";
+    return {};
+  }
+
+  constexpr const char* kRequiredKeys[] = {"version", "architecture", "config", "weights"};
+
+  for (const char* key : kRequiredKeys)
+  {
+    if (config.find(key) == config.end())
+    {
+      error = std::string("Invalid .nam model: missing required key \"") + key + "\".";
+      return {};
+    }
+  }
+
+  return config;
 }
 
 /** Resampling wrapper around one mono NAM model or one mono IR kernel. */
@@ -163,6 +209,20 @@ public:
     try
     {
       auto dsp = nam::get_dsp(std::filesystem::u8path(path), nam::DspLoadOptions{false});
+      return AdoptDsp(std::move(dsp), kind, error);
+    }
+    catch (const std::exception& exception)
+    {
+      error = exception.what();
+      return false;
+    }
+  }
+
+  bool LoadJson(const nlohmann::json& config, DspKind kind, std::string& error)
+  {
+    try
+    {
+      auto dsp = nam::get_dsp(config, nam::DspLoadOptions{false});
       return AdoptDsp(std::move(dsp), kind, error);
     }
     catch (const std::exception& exception)
@@ -329,6 +389,8 @@ public:
     {
       error = loadError;
       mPath.clear();
+      mMemoryConfig = nullptr;
+      mFromMemory = false;
       return false;
     }
 
@@ -337,6 +399,8 @@ public:
     // the model.
     second.Clear();
     mPath = path;
+    mMemoryConfig = nullptr;
+    mFromMemory = false;
 
     if (mPrepared && ChannelCount(mLayout) > 1)
     {
@@ -347,9 +411,43 @@ public:
     return true;
   }
 
+  bool LoadModelFromMemory(const unsigned char* data, std::size_t size, std::string& error)
+  {
+    const nlohmann::json config = ParseNamModelJson(data, size, error);
+
+    if (!config.is_object())
+      return false;
+
+    std::string loadError;
+
+    if (!first.LoadJson(config, NamDspHolder::DspKind::MonoModel, loadError))
+    {
+      error = loadError;
+      mPath.clear();
+      mMemoryConfig = nullptr;
+      mFromMemory = false;
+      return false;
+    }
+
+    second.Clear();
+    mPath.clear();
+    mMemoryConfig = config;
+    mFromMemory = true;
+
+    if (mPrepared && ChannelCount(mLayout) > 1)
+    {
+      std::string secondError;
+      second.LoadJson(mMemoryConfig, NamDspHolder::DspKind::MonoModel, secondError);
+    }
+
+    return true;
+  }
+
   void ClearModel()
   {
     mPath.clear();
+    mMemoryConfig = nullptr;
+    mFromMemory = false;
     first.Clear();
     second.Clear();
   }
@@ -361,10 +459,14 @@ public:
     mPrepared = true;
     mLayout = layout;
 
-    if (ChannelCount(layout) > 1 && !mPath.empty() && !second.HasDsp())
+    if (ChannelCount(layout) > 1 && !second.HasDsp())
     {
       std::string error;
-      second.Load(mPath, NamDspHolder::DspKind::MonoModel, error);
+
+      if (!mPath.empty())
+        second.Load(mPath, NamDspHolder::DspKind::MonoModel, error);
+      else if (mFromMemory && mMemoryConfig.is_object())
+        second.LoadJson(mMemoryConfig, NamDspHolder::DspKind::MonoModel, error);
     }
 
     first.Configure(setup);
@@ -408,8 +510,10 @@ private:
   NamDspHolder first;
   NamDspHolder second;
   std::string mPath;
+  nlohmann::json mMemoryConfig;
   ChannelLayout mLayout = ChannelLayout::Mono;
   bool mPrepared = false;
+  bool mFromMemory = false;
 };
 
 /** Builds one mono Linear IR DSP configuration from a channel kernel. */
@@ -426,6 +530,173 @@ nam::dspData MakeMonoIrData(const std::vector<float>& weights, std::size_t offse
   data.weights.assign(weights.begin() + static_cast<std::ptrdiff_t>(offset),
                       weights.begin() + static_cast<std::ptrdiff_t>(offset + frames));
   return data;
+}
+
+/** Decodes WAV impulse-response bytes (the same formats the file loader
+ *  accepts) without touching the filesystem. */
+bool DecodeWavBytes(const unsigned char* bytes, std::size_t size, double& sampleRate,
+                    int& outChannels, std::vector<float>& samples, std::string& error)
+{
+  const auto fail = [&error](const char* reason)
+  {
+    error = std::string("Could not load WAV impulse response: ") + reason;
+    return false;
+  };
+
+  if (bytes == nullptr || size < 12)
+    return fail("missing RIFF/WAVE header");
+
+  const auto uint_le = [](const unsigned char* data, int count)
+  {
+    std::uint32_t value = 0;
+
+    for (int i = 0; i < count; ++i)
+      value |= std::uint32_t(data[i]) << (8 * i);
+
+    return value;
+  };
+
+  if (std::memcmp(bytes, "RIFF", 4) != 0 || std::memcmp(bytes + 8, "WAVE", 4) != 0)
+    return fail("expected RIFF/WAVE");
+
+  const std::uint64_t end = std::uint64_t(uint_le(bytes + 4, 4)) + 8;
+
+  if (end < 12 || end > static_cast<std::uint64_t>(size))
+    return fail("invalid RIFF size");
+
+  bool haveFormat = false;
+  bool haveData = false;
+  std::uint32_t format = 0;
+  std::uint32_t bits = 0;
+  std::uint32_t rate = 0;
+  std::uint32_t alignment = 0;
+  std::uint32_t dataSize = 0;
+  std::uint32_t channels = 0;
+  std::uint64_t dataPosition = 0;
+
+  for (std::uint64_t position = 12; position < end;)
+  {
+    if (end - position < 8)
+      return fail("incomplete chunk header");
+
+    const unsigned char* chunk = bytes + position;
+    const std::uint32_t chunkSize = uint_le(chunk + 4, 4);
+    const std::uint64_t paddedSize = std::uint64_t(chunkSize) + (chunkSize % 2);
+    position += 8;
+
+    if (paddedSize > end - position)
+      return fail("chunk exceeds RIFF bounds");
+
+    if (std::memcmp(chunk, "fmt ", 4) == 0)
+    {
+      if (haveFormat || chunkSize < 16)
+        return fail("invalid or duplicate format chunk");
+
+      const unsigned char* fmt = bytes + position;
+      format = uint_le(fmt, 2);
+      channels = uint_le(fmt + 2, 2);
+
+      if (channels != 1 && channels != 2)
+        return fail("only mono or stereo impulse responses are supported");
+
+      rate = uint_le(fmt + 4, 4);
+      const std::uint32_t byteRate = uint_le(fmt + 8, 4);
+      alignment = uint_le(fmt + 12, 2);
+      bits = uint_le(fmt + 14, 2);
+
+      if (format == 65534)
+      {
+        if (chunkSize < 40 || uint_le(fmt + 16, 2) < 22 ||
+            std::uint64_t(uint_le(fmt + 16, 2)) + 18 > chunkSize)
+          return fail("invalid extensible format");
+
+        const std::uint32_t validBits = uint_le(fmt + 18, 2);
+
+        if (validBits == 0 || validBits > bits)
+          return fail("invalid valid-bits field");
+
+        // KSDATAFORMAT_SUBTYPE_PCM / IEEE_FLOAT GUID tail.
+        const unsigned char guidTail[]{0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71};
+
+        if (std::memcmp(fmt + 28, guidTail, sizeof(guidTail)) != 0)
+          return fail("unsupported extensible subtype");
+
+        format = uint_le(fmt + 24, 4);
+
+        if (format == 3 && validBits != bits)
+          return fail("invalid floating-point valid-bits field");
+      }
+
+      if (!((format == 1 && (bits == 16 || bits == 24 || bits == 32)) ||
+            (format == 3 && bits == 32)))
+        return fail("supported formats are PCM 16/24/32-bit and IEEE float 32-bit");
+
+      if (rate == 0 || alignment != channels * (bits / 8) ||
+          std::uint64_t(rate) * alignment != byteRate)
+        return fail("invalid sample rate or block alignment");
+
+      haveFormat = true;
+    }
+    else if (std::memcmp(chunk, "data", 4) == 0)
+    {
+      if (!haveFormat || haveData)
+        return fail("missing format or duplicate data chunk");
+
+      dataPosition = position;
+      dataSize = chunkSize;
+      haveData = true;
+    }
+
+    position += paddedSize;
+  }
+
+  if (!haveData || dataSize == 0 || dataSize % alignment != 0)
+    return fail("missing, empty, or incomplete sample data");
+
+  const std::size_t count = dataSize / alignment;
+
+  if (count > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    return fail("impulse response is too long");
+
+  samples.assign(count * channels, 0.0f);
+
+  if (dataPosition + dataSize > size)
+    return fail("truncated file");
+
+  const std::uint32_t bytesPerSample = bits / 8;
+
+  for (std::size_t i = 0; i < samples.size(); ++i)
+  {
+    // WAV frames interleave channels; Linear stores each output's entire
+    // kernel contiguously.
+    auto& sample = samples[(i % channels) * count + i / channels];
+    const unsigned char* rawBytes = bytes + dataPosition + i * bytesPerSample;
+    const std::uint32_t raw = uint_le(rawBytes, static_cast<int>(bytesPerSample));
+
+    if (format == 3)
+    {
+      static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559,
+                    "WAV requires IEEE float32");
+      std::memcpy(&sample, &raw, sizeof(sample));
+
+      if (!std::isfinite(sample))
+        return fail("non-finite sample");
+    }
+    else
+    {
+      // PCM is signed, with valid bits left-aligned in extensible containers.
+      const std::int64_t signedSample =
+        (raw & (std::uint32_t(1) << (bits - 1)))
+          ? std::int64_t(raw) - (std::int64_t(1) << bits)
+          : std::int64_t(raw);
+      sample = static_cast<float>(signedSample /
+                                  double(std::uint64_t(1) << (bits - 1)));
+    }
+  }
+
+  sampleRate = rate;
+  outChannels = static_cast<int>(channels);
+  return true;
 }
 
 /**
@@ -452,51 +723,14 @@ public:
       const std::vector<float> weights =
         nam::detail::load_wav_ir(std::filesystem::u8path(path), sampleRate, channels);
 
-      if (channels < 1 || channels > 2)
-        throw std::runtime_error("Only mono and stereo IRs are supported");
-
-      if (weights.empty() || weights.size() % static_cast<std::size_t>(channels) != 0)
-        throw std::runtime_error("IR file has no samples");
-
-      const std::size_t frames = weights.size() / static_cast<std::size_t>(channels);
-
-      nam::dspData leftData = MakeMonoIrData(weights, 0, frames, sampleRate);
-      std::unique_ptr<nam::DSP> left = nam::get_dsp(leftData, nam::DspLoadOptions{false});
-
-      if (left == nullptr)
-        throw std::runtime_error("DSP could not be created");
-
-      std::unique_ptr<nam::DSP> right;
-
-      if (channels == 2)
-      {
-        nam::dspData rightData = MakeMonoIrData(weights, frames, frames, sampleRate);
-        right = nam::get_dsp(rightData, nam::DspLoadOptions{false});
-
-        if (right == nullptr)
-          throw std::runtime_error("DSP could not be created");
-      }
-
-      std::string adoptError;
-
-      if (!first.AdoptDsp(std::move(left), NamDspHolder::DspKind::MonoIr, adoptError))
-        throw std::runtime_error(adoptError);
-
-      if (right)
-      {
-        if (!second.AdoptDsp(std::move(right), NamDspHolder::DspKind::MonoIr, adoptError))
-        {
-          ClearIR();
-          throw std::runtime_error(adoptError);
-        }
-      }
-      else
-      {
-        second.Clear();
-      }
+      if (!AdoptIr(weights, sampleRate, channels, error))
+        return false;
 
       mPath = path;
-      mStereoFile = channels == 2;
+      mMemoryWeights.clear();
+      mMemorySampleRate = 0.0;
+      mMemoryChannels = 0;
+      mFromMemory = false;
 
       // A mono IR loaded after Prepare() for a stereo input still needs its
       // second independent slot right away. A stereo IR already has its two
@@ -516,9 +750,40 @@ public:
     }
   }
 
+  bool LoadIRFromMemory(const unsigned char* data, std::size_t size, std::string& error)
+  {
+    double sampleRate = 0.0;
+    int channels = 0;
+    std::vector<float> weights;
+
+    if (!DecodeWavBytes(data, size, sampleRate, channels, weights, error))
+      return false;
+
+    if (!AdoptIr(weights, sampleRate, channels, error))
+      return false;
+
+    mPath.clear();
+    mMemoryWeights = weights;
+    mMemorySampleRate = sampleRate;
+    mMemoryChannels = channels;
+    mFromMemory = true;
+
+    if (mPrepared && !mStereoFile && ChannelCount(mLayout) > 1 && !second.HasDsp())
+    {
+      std::string secondError;
+      AdoptSecondMonoSlot(weights, sampleRate, secondError);
+    }
+
+    return true;
+  }
+
   void ClearIR()
   {
     mPath.clear();
+    mMemoryWeights.clear();
+    mMemorySampleRate = 0.0;
+    mMemoryChannels = 0;
+    mFromMemory = false;
     mStereoFile = false;
     first.Clear();
     second.Clear();
@@ -534,10 +799,14 @@ public:
     mLayout = layout;
 
     // A mono IR file loaded for stereo input needs a second independent DSP.
-    if (ChannelCount(layout) > 1 && !mStereoFile && !mPath.empty() && !second.HasDsp())
+    if (ChannelCount(layout) > 1 && !mStereoFile && !second.HasDsp())
     {
       std::string error;
-      second.Load(mPath, NamDspHolder::DspKind::MonoIr, error);
+
+      if (!mPath.empty())
+        second.Load(mPath, NamDspHolder::DspKind::MonoIr, error);
+      else if (mFromMemory && mMemoryChannels == 1 && !mMemoryWeights.empty())
+        AdoptSecondMonoSlot(mMemoryWeights, mMemorySampleRate, error);
     }
 
     first.Configure(setup);
@@ -581,12 +850,98 @@ public:
   }
 
 private:
+  bool AdoptIr(const std::vector<float>& weights, double sampleRate, int channels,
+               std::string& error)
+  {
+    try
+    {
+      if (channels < 1 || channels > 2)
+        throw std::runtime_error("Only mono and stereo IRs are supported");
+
+      if (weights.empty() || weights.size() % static_cast<std::size_t>(channels) != 0)
+        throw std::runtime_error("IR file has no samples");
+
+      const std::size_t frames = weights.size() / static_cast<std::size_t>(channels);
+
+      nam::dspData leftData = MakeMonoIrData(weights, 0, frames, sampleRate);
+      std::unique_ptr<nam::DSP> left = nam::get_dsp(leftData, nam::DspLoadOptions{false});
+
+      if (left == nullptr)
+        throw std::runtime_error("DSP could not be created");
+
+      std::unique_ptr<nam::DSP> right;
+
+      if (channels == 2)
+      {
+        nam::dspData rightData = MakeMonoIrData(weights, frames, frames, sampleRate);
+        right = nam::get_dsp(rightData, nam::DspLoadOptions{false});
+
+        if (right == nullptr)
+          throw std::runtime_error("DSP could not be created");
+      }
+
+      std::string adoptError;
+
+      if (!first.AdoptDsp(std::move(left), NamDspHolder::DspKind::MonoIr, adoptError))
+        throw std::runtime_error(adoptError);
+
+      if (right)
+      {
+        if (!second.AdoptDsp(std::move(right), NamDspHolder::DspKind::MonoIr, adoptError))
+        {
+          ClearIR();
+          throw std::runtime_error(adoptError);
+        }
+      }
+      else
+      {
+        second.Clear();
+      }
+
+      mStereoFile = channels == 2;
+      return true;
+    }
+    catch (const std::exception& exception)
+    {
+      error = exception.what();
+      return false;
+    }
+  }
+
+  bool AdoptSecondMonoSlot(const std::vector<float>& weights, double sampleRate,
+                           std::string& error)
+  {
+    try
+    {
+      nam::dspData data = MakeMonoIrData(weights, 0, weights.size(), sampleRate);
+      std::unique_ptr<nam::DSP> dsp = nam::get_dsp(data, nam::DspLoadOptions{false});
+      std::string adoptError;
+
+      if (!second.AdoptDsp(std::move(dsp), NamDspHolder::DspKind::MonoIr, adoptError))
+      {
+        error = adoptError;
+        return false;
+      }
+
+      return true;
+    }
+    catch (const std::exception& exception)
+    {
+      error = exception.what();
+      return false;
+    }
+  }
+
   NamDspHolder first;
   NamDspHolder second;
   std::string mPath;
+  std::vector<float> mMemoryWeights;
+  double mMemorySampleRate = 0.0;
+  int mMemoryChannels = 0;
   ChannelLayout mLayout = ChannelLayout::Mono;
   bool mPrepared = false;
   bool mStereoFile = false;
+  bool mFromMemory = false;
 };
 } // namespace
 
@@ -774,6 +1129,12 @@ bool NamLoaderProcessor::LoadModel(const std::string& path, std::string& error)
   return mImpl->bank.LoadModel(path, error);
 }
 
+bool NamLoaderProcessor::LoadModelFromMemory(const unsigned char* data, std::size_t size,
+                                             std::string& error)
+{
+  return mImpl->bank.LoadModelFromMemory(data, size, error);
+}
+
 void NamLoaderProcessor::ClearModel()
 {
   mImpl->bank.ClearModel();
@@ -955,6 +1316,12 @@ void IrLoaderProcessor::Process(const ProcessContext& context, AudioBlock* const
 bool IrLoaderProcessor::LoadIR(const std::string& path, std::string& error)
 {
   return mImpl->bank.LoadIR(path, error);
+}
+
+bool IrLoaderProcessor::LoadIRFromMemory(const unsigned char* data, std::size_t size,
+                                         std::string& error)
+{
+  return mImpl->bank.LoadIRFromMemory(data, size, error);
 }
 
 void IrLoaderProcessor::ClearIR()

@@ -7,6 +7,7 @@ target_include_directories(galahhost INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
 target_sources(galahhost INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/ArchiveResources.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductEditor.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductParameters.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ProductPlugin.cpp

@@ -22,6 +22,7 @@
 #include "IControls.h"
 
 #include "galah/ProcessorRegistry.h"
+#include "galahhost/ArchiveResources.h"
 #include "galahiplug/ChoiceControls.h"
 #include "galahiplug/ConfirmModal.h"
 #include "galahiplug/Controls.h"
@@ -2433,7 +2434,13 @@ galah::SubgraphLoader GalahStudio::MakeSubgraphLoader()
   };
   loader.parse = [](const std::string& json, galah::GraphDesc& graph, std::string& error)
   { return galah::iplug::ParseLabDocumentGraph(json, graph, error); };
-  loader.makeBaseRegistry = []() { return galah::lab::MakeLabRegistry(); };
+  loader.makeBaseRegistry = [this]()
+  {
+    galah::ProcessorRegistry base = galah::lab::MakeLabRegistry();
+    std::vector<std::string> ignored;
+    galah::host::RegisterArchiveResourceLoaders(base, mProject.Resources(), ignored);
+    return base;
+  };
   loader.currentPath.clear();
   return loader;
 }
@@ -2459,6 +2466,9 @@ void GalahStudio::RebuildGraph(bool fade)
 {
 #if IPLUG_DSP
   galah::ProcessorRegistry registry = galah::lab::MakeLabRegistry();
+  std::vector<std::string> resourceErrors;
+  galah::host::RegisterArchiveResourceLoaders(registry, mProject.Resources(),
+                                               resourceErrors);
   galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader();
   std::vector<std::string> subgraphErrors;
 
@@ -2521,7 +2531,7 @@ void GalahStudio::RebuildGraph(bool fade)
 
   SetLatency(mActiveGraph->LatencySamples());
   ApplyPreviewCalculations();
-  mStatus = "ok";
+  mStatus = resourceErrors.empty() ? "ok" : "loader: " + resourceErrors.front();
 #else
   mStatus = "graph edits preview here; audio runs in the DSP module";
 #endif

@@ -1,13 +1,14 @@
 # Galah platform plan
 
-**Status:** in progress (G0-G10 and G13 are implemented and closed; runtime
+**Status:** in progress (G0-G11 and G13 are implemented and closed; runtime
 NAM/IR file selection, host-driven input layout and fit/scale resizable product
 windows are implemented and merged; pedal-vocabulary Phases 0-5 are complete,
 including the project v4 UI element/style set, tap tempo/action footswitches,
 tuner wiring and recipe fixtures; the UI kit follow-up is complete (v4
 controls/schema revised in place); G8 is closed with the pedal-board view deferred to G12 and Dropbear product adoption
-owned by the product repository; G11 is the first product - P0-P8 done, final
-listening acceptance is still a manual check; G12 is not started).
+owned by the product repository; G11 (the first product, Bin Chicken) is
+closed including its final listening acceptance; packaged NAM/IR defaults
+from archive resources are implemented (2026-12-30); G12 is not started).
 **Created:** 2026-12-16.
 **Updated:** 2026-12-30.
 **Dependencies:** G0 review must settle `docs/design/processor-contract.md`
@@ -418,7 +419,7 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     `SetDisabled(true)` blocks input (buttons already did; text entry, slider
     and list now do too) and dims the drawing through iPlug's disabled blend.
     The gallery has a Disabled state row with enabled/disabled twins.
-- [ ] **G11 - The first product.** (Was G10, G9, and G7 before that.)
+- [x] **G11 - The first product.** (Was G10, G9, and G7 before that.)
   Build one complete product instead of a pedal library: a boutique
   black-metal distortion pedal, packaged by `galahhost`. It proves the
   lab-file-to-product design in the G13 split formats; the wider pedal
@@ -504,6 +505,8 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
     transitions) runs from the new `scripts/vst3-validator.ps1`.
   - **2026-12-24 (P8):** P8 is done: `switch_structural` drives structural branch disabling; document-driven bypass/on-off via graph branches and bound footswitch/LED elements; inactive UI controls disable themselves; new `noise_gate`, `compressor`, `reverb` and `band_splitter` composite nodes plus `ir_stereo`/NAM `lite` registration; canvas structural state. Verified with tests and the VST3/CLAP validators.
   - **2026-12-25 (P8 usability rework):** channel layouts are now derived from the graph (external input layout on the lab "in" node; flexible processors inherit along wires; no per-node `channels` toggle). Logic blocks are graph nodes connected by `GraphDesc::controlWires` through parameter input/output sockets (`macro`, `scale_offset`, `math`, `clamp`, `tempo_sync`, `unit_conversion`, `select`); the product-level macros/calculations lists were removed (document v6 migrates them). The input-layout ownership was superseded on 2026-12-28: the host supplies the layout at compile time and it is no longer persisted; the lab/studio footer toggle is a test-only stand-in.
+  - **2026-12-30:** Closed. Final listening acceptance was closed by the user
+    (play-through and lab-vs-app comparison).
 - [ ] **G12 - The effects chain.** Rework the effect chain and pedal-board view
   around the Galah graph model (the pedal-board view deferred from G8): a chain
   becomes a graph document and the board is one view over it. Scope and
@@ -525,6 +528,13 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   2026-12-29 with real mouse drags (LFO output wired into SVF and VCA `Mod`
   sockets, both landing on input port 1 with the preview staying `ok`).
   Formats are listed in `docs/design/state-versions.md`.
+
+**Closed follow-up (2026-12-30):** packaged NAM/IR defaults from product
+archive resources. `state["default"]` can name `resources/<path>` in the
+product archive; `galahnam` gained `LoadModelFromMemory`/`LoadIRFromMemory`
+and `galahhost::RegisterArchiveResourceLoaders` resolves archive bytes during
+compile (ProductRuntime and GalahStudio preview). `state["file"]` still takes
+precedence; missing/malformed resources are reported in compile errors.
 
 The processor, logic and UI vocabulary gaps for covering guitar/bass pedal
 families were completed in Phases 0-5 (2026-12-29), including the pedal-family
@@ -629,3 +639,5 @@ None right now.
 | 2026-12-29 | GalahStudio project v3 | Done | `StudioProject::kProjectVersion` bumped to 3 (adds `file_selector`), v1/v2 project JSON rejected without migration; `BinChicken.galahstudio.zip` updated; docs/tests updated and merged/pushed to Develop |
 | 2026-12-29 | Pedal vocabulary Phase 3-5 | Done | UI kit/Gallery/Studio `selector`/`tuner` elements and styles, project JSON v4 (v1-v3 rejected, BinChicken archive updated), tap-tempo/action footswitch/tuner host wiring verified with captures and validator/CLAP checks, recipe fixtures/tests/docs; plan removed after completion |
 | 2026-12-30 | UI kit follow-up | Done | Numeric entry, dropdown ParameterFields, footswitch designs/label/LED + white LED highlight, toggle styles and `IconToggleControl`, thin sliders, meter bands/defaults/overrides, control removals, preset delete confirmation, gallery final controls, revised v4 (`icon_toggle`, optional fields, meter settings, `selector` removed); release/ASan tests, CLAP state check, VST3 validator and interactive captures passed; plan removed after completion |
+| 2026-12-30 | G11 closed / NAM-IR plan closed | Done | User closed G11 final listening acceptance and the hosted CLAP file-dialog check; local plan file removed |
+| 2026-12-30 | Packaged model/IR defaults | Done | Reopened from the backlog and implemented: `NamLoaderProcessor::LoadModelFromMemory` / `IrLoaderProcessor::LoadIRFromMemory` (NAM JSON and mono/stereo WAV bytes); `galahhost::RegisterArchiveResourceLoaders` resolves `state["default"] = "resources/..."` in ProductRuntime and GalahStudio preview; `state["file"]` precedence and missing/malformed resource errors covered by tests. Release full build, release tests and ASan tests pass (ASan preset also restored `/DWIN32 /D_WINDOWS /EHsc` flags); plan removed after completion |

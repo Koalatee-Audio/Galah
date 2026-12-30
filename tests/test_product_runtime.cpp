@@ -1,6 +1,9 @@
 #include "galahhost/ProductRuntime.h"
 
+#include <cmath>
 #include <cstdint>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <vector>
@@ -86,6 +89,12 @@ int ParameterIndexAtPath(const galah::RuntimeGraph& graph, const std::string& pa
   }
 
   return -1;
+}
+
+std::vector<unsigned char> ReadBytes(const std::string& path)
+{
+  std::ifstream stream(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
 } // namespace
 
@@ -268,6 +277,197 @@ void RunProductRuntimeChecks()
 
     CHECK(differs);
     CHECK(runtime.Graph()->GetDescription().nodes[0].state.at("file") == secondModel);
+  }
+
+  // A loader's state["default"] can name a product archive resource. Both NAM
+  // and IR defaults load from the archive bytes; a user-selected state["file"]
+  // still overrides the default; missing and malformed resources report errors
+  // without crashing.
+  {
+    const std::vector<unsigned char> modelBytes =
+      ReadBytes(std::string(GALAH_NAM_MODELS_DIR) + "/wavenet.nam");
+    const std::vector<unsigned char> irBytes =
+      ReadBytes(std::string(GALAH_SOURCE_DIR) + "/examples/assets/cab.wav");
+    const std::string secondModel =
+      std::string(GALAH_NAM_MODELS_DIR) + "/lstm.nam";
+    CHECK(!modelBytes.empty());
+    CHECK(!irBytes.empty());
+
+    StudioProject project;
+    project.Product().name = "Bundled Default Test";
+    project.Product().uniqueId = "BndD";
+    project.Resources()["models/wavenet.nam"] = modelBytes;
+    project.Resources()["irs/cab.wav"] = irBytes;
+
+    galah::iplug::GraphDocument& document = project.Graph();
+    const std::uint64_t model = document.AddNode("nam_loader", {100.f, 0.f});
+    const std::uint64_t ir = document.AddNode("ir_loader", {200.f, 0.f});
+    const std::uint64_t modelExposed = document.AddNode("exposed_file", {0.f, 0.f});
+    const std::uint64_t irExposed = document.AddNode("exposed_file", {0.f, 120.f});
+
+    galah::FileExposureConfig modelConfig;
+    modelConfig.id = "model";
+    modelConfig.name = "Amp model";
+    modelConfig.extension = "nam";
+    CHECK(document.SetNodeFileExposure(modelExposed, modelConfig));
+    CHECK(document.ConnectFile(modelExposed, model, "file"));
+    CHECK(document.SetState(model, "default", "resources/models/wavenet.nam"));
+
+    galah::FileExposureConfig irConfig;
+    irConfig.id = "ir";
+    irConfig.name = "Cabinet IR";
+    irConfig.extension = "wav";
+    CHECK(document.SetNodeFileExposure(irExposed, irConfig));
+    CHECK(document.ConnectFile(irExposed, ir, "file"));
+    CHECK(document.SetState(ir, "default", "resources/irs/cab.wav"));
+
+    document.SetGraphInput(model, 0);
+    document.Connect(model, 0, ir, 0);
+    document.SetGraphOutput(ir, 0);
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.ExposedFilePath("model") == "resources/models/wavenet.nam");
+    CHECK(runtime.ExposedFilePath("ir") == "resources/irs/cab.wav");
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    auto render = [&runtime]()
+    {
+      std::vector<double> output;
+      galah::RuntimeGraph* graph = runtime.Graph();
+
+      if (graph == nullptr)
+        return output;
+
+      constexpr int frames = 256;
+      std::vector<double> input(frames, 0.0);
+      output.assign(frames, 0.0);
+      input[0] = 1.0;
+
+      for (int frame = 1; frame < frames; ++frame)
+        input[static_cast<std::size_t>(frame)] =
+          0.25 * std::sin(0.1 * frame);
+
+      double* inChannels[1] = {input.data()};
+      double* outChannels[1] = {output.data()};
+      galah::AudioBlock inBlock{inChannels, 1, frames};
+      galah::AudioBlock outBlock{outChannels, 1, frames};
+      galah::AudioBlock* inputs[1] = {&inBlock};
+      galah::AudioBlock* outputs[1] = {&outBlock};
+      graph->Process(galah::ProcessContext{frames}, inputs, outputs);
+      return output;
+    };
+
+    const std::vector<double> defaultOutput = render();
+    bool nonZero = false;
+    bool finite = true;
+
+    for (const double value : defaultOutput)
+    {
+      if (!std::isfinite(value))
+        finite = false;
+      if (std::abs(value) > 1e-9)
+        nonZero = true;
+    }
+
+    CHECK(finite);
+    CHECK(nonZero);
+
+    // A user selection overrides the bundled default while keeping it in state.
+    CHECK(runtime.SetExposedFile("model", secondModel));
+    CHECK(runtime.RebuildRequested());
+    CHECK(runtime.Rebuild(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+    CHECK(runtime.ExposedFilePath("model") == secondModel);
+    CHECK(runtime.ExposedFilePath("ir") == "resources/irs/cab.wav");
+    const std::vector<double> selectedOutput = render();
+    bool differs = false;
+
+    for (std::size_t index = 0;
+         index < defaultOutput.size() && index < selectedOutput.size(); ++index)
+    {
+      if (std::abs(defaultOutput[index] - selectedOutput[index]) > 1e-9)
+        differs = true;
+    }
+
+    CHECK(differs);
+    CHECK(runtime.Graph()->GetDescription().nodes[0].state.at("file") == secondModel);
+    CHECK(runtime.Graph()->GetDescription().nodes[0].state.at("default") ==
+          "resources/models/wavenet.nam");
+    runtime.Collect();
+
+    // Missing archive resources are reported and leave a usable graph.
+    {
+      StudioProject missingProject;
+      missingProject.Product().name = "Missing Resource Test";
+      missingProject.Product().uniqueId = "MssR";
+      const std::uint64_t loader = missingProject.Graph().AddNode("nam_loader", {0.f, 0.f});
+      CHECK(missingProject.Graph().SetState(loader, "default",
+                                            "resources/models/missing.nam"));
+      missingProject.Graph().SetGraphInput(loader, 0);
+      missingProject.Graph().SetGraphOutput(loader, 0);
+
+      ProductRuntime missingRuntime;
+      std::string missingError;
+      CHECK(missingRuntime.LoadArchive(ArchiveOf(missingProject), missingError));
+      CHECK(!missingRuntime.Prepare(registry, setup, missingError));
+      CHECK(missingRuntime.Graph() != nullptr);
+      CHECK(missingError.find("nam_loader") != std::string::npos);
+      CHECK(missingError.find("missing archive resource") != std::string::npos);
+      CHECK(missingError.find("resources/models/missing.nam") != std::string::npos);
+    }
+
+    // Malformed NAM and IR archive resources are reported without crashing.
+    {
+      StudioProject brokenProject;
+      brokenProject.Product().name = "Malformed Resource Test";
+      brokenProject.Product().uniqueId = "MlfR";
+      const std::string badNam = "not a nam model";
+      const std::string badWav = "not a wav";
+      brokenProject.Resources()["models/broken.nam"] =
+        std::vector<unsigned char>(badNam.begin(), badNam.end());
+      brokenProject.Resources()["irs/broken.wav"] =
+        std::vector<unsigned char>(badWav.begin(), badWav.end());
+
+      const std::uint64_t modelLoader =
+        brokenProject.Graph().AddNode("nam_loader", {0.f, 0.f});
+      CHECK(brokenProject.Graph().SetState(modelLoader, "default",
+                                           "resources/models/broken.nam"));
+      brokenProject.Graph().SetGraphInput(modelLoader, 0);
+      brokenProject.Graph().SetGraphOutput(modelLoader, 0);
+
+      ProductRuntime brokenRuntime;
+      std::string brokenError;
+      CHECK(brokenRuntime.LoadArchive(ArchiveOf(brokenProject), brokenError));
+      CHECK(!brokenRuntime.Prepare(registry, setup, brokenError));
+      CHECK(brokenRuntime.Graph() != nullptr);
+      CHECK(brokenError.find("nam_loader") != std::string::npos);
+      CHECK(brokenError.find("resources/models/broken.nam") != std::string::npos);
+      brokenRuntime.Collect();
+
+      StudioProject brokenIrProject;
+      brokenIrProject.Product().name = "Malformed IR Resource Test";
+      brokenIrProject.Product().uniqueId = "MlIR";
+      brokenIrProject.Resources()["irs/broken.wav"] =
+        std::vector<unsigned char>(badWav.begin(), badWav.end());
+      const std::uint64_t irLoader =
+        brokenIrProject.Graph().AddNode("ir_loader", {0.f, 0.f});
+      CHECK(brokenIrProject.Graph().SetState(irLoader, "default",
+                                             "resources/irs/broken.wav"));
+      brokenIrProject.Graph().SetGraphInput(irLoader, 0);
+      brokenIrProject.Graph().SetGraphOutput(irLoader, 0);
+
+      ProductRuntime brokenIrRuntime;
+      std::string brokenIrError;
+      CHECK(brokenIrRuntime.LoadArchive(ArchiveOf(brokenIrProject), brokenIrError));
+      CHECK(!brokenIrRuntime.Prepare(registry, setup, brokenIrError));
+      CHECK(brokenIrRuntime.Graph() != nullptr);
+      CHECK(brokenIrError.find("ir_loader") != std::string::npos);
+      CHECK(brokenIrError.find("resources/irs/broken.wav") != std::string::npos);
+      brokenIrRuntime.Collect();
+    }
   }
 #endif
 

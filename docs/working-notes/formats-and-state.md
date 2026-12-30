@@ -42,7 +42,12 @@ Other ownership rules:
   `ir_loader`); the selected absolute path travels in the loader node's opaque
   state (`state["file"]`), not as a host parameter. `file_selector` UI elements
   bind to the exposed file id, and `ProductRuntime::SetExposedFile()` updates
-  the state and requests a main-thread rebuild.
+  the state and requests a main-thread rebuild. An optional `state["default"]`
+  fallback (used when `file` is unset) is either a filesystem path or a
+  `resources/<path>` archive resource loaded from bytes; the archive resource
+  keys live in the same opaque state map, so no graph/state version changes.
+  Missing/malformed archive defaults surface in `Prepare()`/`Rebuild()` errors
+  and leave the loader pass-through.
 - `galah::ParameterFlags::Output` marks parameters written by a processor for
   the UI (the `meter` node's `levelL`/`levelR`); they stay in the flattened
   namespace and the store but are never registered as host parameters

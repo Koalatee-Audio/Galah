@@ -9,6 +9,8 @@
 #include "galah/Product.h"
 #include "galah/Subgraph.h"
 
+#include "galahhost/ArchiveResources.h"
+
 namespace galah::host
 {
 namespace
@@ -62,6 +64,17 @@ SubgraphLoader MakeArchiveSubgraphLoader(const iplug::StudioProject& project,
   loader.makeBaseRegistry = [base]() { return base; };
   loader.currentPath.clear();
   return loader;
+}
+
+void AppendLoadErrors(std::string& error, const std::vector<std::string>& loadErrors)
+{
+  for (const std::string& message : loadErrors)
+  {
+    if (!error.empty())
+      error += " | ";
+
+    error += message;
+  }
 }
 
 void RequireValidSubgraphs(const iplug::StudioProject& project,
@@ -174,8 +187,10 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
   if (!error.empty())
     return false;
 
+  std::vector<std::string> resourceErrors;
   ProcessorRegistry compileRegistry = registry;
-  RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, registry));
+  RegisterArchiveResourceLoaders(compileRegistry, mProject.Resources(), resourceErrors);
+  RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, compileRegistry));
   GraphDesc graph = mProject.Graph().Description();
 
   for (GraphEndpoint& input : graph.inputs)
@@ -193,7 +208,13 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
 
   // Keep playing on a stale parameter path, but report it: a document that no
   // longer matches its graph is a product bug, not an audio failure.
-  const bool valid = ValidateProject(mProject, mExposedParameters, compiled.graph.get(), error);
+  bool valid = ValidateProject(mProject, mExposedParameters, compiled.graph.get(), error);
+
+  if (!resourceErrors.empty())
+  {
+    AppendLoadErrors(error, resourceErrors);
+    valid = false;
+  }
 
   mStoreIndices.clear();
   mHostStoreIndices.clear();
@@ -243,8 +264,10 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
   if (!error.empty())
     return false;
 
+  std::vector<std::string> resourceErrors;
   ProcessorRegistry compileRegistry = registry;
-  RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, registry));
+  RegisterArchiveResourceLoaders(compileRegistry, mProject.Resources(), resourceErrors);
+  RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, compileRegistry));
   GraphDesc graph = mProject.Graph().Description();
 
   for (GraphEndpoint& input : graph.inputs)
@@ -274,7 +297,13 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
 
   compiled.graph->Prepare(setup);
 
-  const bool valid = ValidateProject(mProject, mExposedParameters, compiled.graph.get(), error);
+  bool valid = ValidateProject(mProject, mExposedParameters, compiled.graph.get(), error);
+
+  if (!resourceErrors.empty())
+  {
+    AppendLoadErrors(error, resourceErrors);
+    valid = false;
+  }
 
   mHandoff.Publish(std::move(compiled.graph));
   return valid;

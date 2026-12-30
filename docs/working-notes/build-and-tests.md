@@ -6,7 +6,11 @@
   Targets: `GalahLab-app`, `GalahStudio-app`, `BinChicken-app`,
   `BinChicken-vst3`, `BinChicken-clap`, `ControlGallery-app`, `galah_tests`;
   executables land in `build/out/`. Presets: `windows-x64`, `release`, `debug`,
-  `asan`, `wasm`.
+  `asan`, `wasm`. The `windows-x64-asan` preset carries the normal MSVC
+  Windows/exception flags (`/DWIN32 /D_WINDOWS /EHsc`) alongside
+  `/fsanitize=address`; replacing CMAKE_CXX_FLAGS with only the sanitizer flag
+  disables C++ exception unwinding and turns any caught loader exception into
+  a `0xC0000409` crash.
 - Never run two MSBuild/`cmake --build` invocations against the same build
   tree at once: `BinChicken-vst3` and `BinChicken-clap` (and other formats)
   share the same intermediate `.lib`/`.exp` and one fails with `LNK1104`.
