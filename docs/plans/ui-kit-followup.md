@@ -1,8 +1,8 @@
 # UI kit follow-up plan: controls, meters and schema v4 revision
 
-**Status:** open.
+**Status:** complete (2026-12-30).
 **Created:** 2026-12-29.
-**Updated:** 2026-12-30 (complete).
+**Updated:** 2026-12-30.
 **Basis:** UI element feedback after the pedal-vocabulary Phases 0-5 completion
 (see `docs/plans/pedal-vocabulary.md`).
 **Rules:** root `AGENTS.md`; keep the one `UiElementFactory` mapping, theme-driven
@@ -122,20 +122,21 @@ Captures and scratch drivers are under the ignored
 `docs/design/state-versions.md`, `docs/design/processor-contract.md`,
 `docs/design/ui-elements.md` and `docs/working-notes/`.
 
-Start with **Phase A** in `examples/ControlGallery`: add the footswitch and
-Boolean-toggle prototypes, capture them in dark/light mode, and settle those
-visual decisions before changing production controls or the schema. Phase C's
-v4 field names (`onIcon`/`offIcon`, knob centre-fill, meter defaults/overrides)
-are proposed names; keep them consistent across `UiSpec.cpp`,
-`UiSpec.h`, `UiElementFactory.cpp`, GalahStudio and tests.
+All phases are complete; follow-up gallery feedback (knob value entry, meter
+design refinements, equal dropdown field width, rapid 220 bpm footswitch taps
+and bipolar slider centring) landed in subsequent commits on the same branch.
+The v4 fields are settled: `design`, `centerFill`, `led`, `onIcon`/`offIcon`,
+and `meter` overrides/defaults (`lowDb`/`highDb`/`idealLowDb`/`idealHighDb`),
+consistent across `UiSpec.cpp`, `UiSpec.h`, `UiElementFactory.cpp`, GalahStudio
+and tests.
 
 Key files:
 - Controls: `libs/galahiplug/include/galahiplug/` (`DialKnobControl.h`,
   `SliderControl.h`, `PedalControls.h`, `GainMeterControl.h`,
   `ParameterField.h` + `src/ParameterField.cpp`, `PresetControls.h`,
-  `IconButtonControl.h`, new `TunerControl.h`, `RotarySelectorControl.h`,
-  `ReadoutLabelControl.h`, `Controls.h`) and `Buttons.h`/`ChoiceControls.h`/
-  `SplitButtonControl.h`/`SegmentStripControl.h` for removals/merges.
+  `IconButtonControl.h`, `TunerControl.h`, `ToggleControls.h`, `NumericEntry.h`,
+  `IconCatalog.h`, `ReadoutLabelControl.h`, `Controls.h`) and
+  `Buttons.h`/`ChoiceControls.h` for the folded/removed controls.
 - Mapping/schema: `libs/galahiplug/include/galahiplug/UiSpec.h`,
   `StudioProject.h`, `UiElementFactory.h`; `libs/galahiplug/src/UiSpec.cpp`,
   `UiElementFactory.cpp`, `StudioProject.cpp`.
