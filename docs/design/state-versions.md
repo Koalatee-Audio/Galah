@@ -87,6 +87,19 @@ product UI browses for a file; `ProductRuntime::SetExposedFile` updates the
 target state and requests a rebuild so the model/IR reloads on the main
 thread.
 
+**Design-owned vs runtime node state (product state v2 and `.galahpreset`
+v2, 2026-12-30):** host capture omits design-owned node state — loader
+`state["default"]` and fixed `nam_model`/`ir` paths (`state["model"]` /
+`state["ir"]`) — and keeps runtime user selections (`state["file"]`).
+`ProductRuntime::RestoreGraph()` overlays design-owned keys from the current
+archive by stable node id (erasing them when the current archive no longer
+defines them), so product updates change bundled defaults while user file
+selections still restore exactly. Older product state blobs and presets that
+still contain design-owned keys are accepted and those values are overwritten
+on restore. No version bump is needed because the chunk/JSON blob schemas and
+opaque state map layout are unchanged; this is an explicit restore rule, not a
+schema migration.
+
 ## Product state migration path
 
 `galah::host::LoadProductState()` checks the magic, then switches on the

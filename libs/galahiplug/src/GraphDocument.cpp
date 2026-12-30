@@ -364,6 +364,24 @@ bool GraphDocument::SetState(std::uint64_t id, const std::string& key, const std
   return true;
 }
 
+bool GraphDocument::RemoveState(std::uint64_t id, const std::string& key)
+{
+  const int index = IndexOf(id);
+
+  if (index < 0)
+    return false;
+
+  NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(index)];
+  const auto it = node.state.find(key);
+
+  if (it == node.state.end())
+    return false;
+
+  node.state.erase(it);
+  ++mRevision;
+  return true;
+}
+
 bool GraphDocument::SetNodeEnabled(std::uint64_t id, bool enabled)
 {
   const int index = IndexOf(id);

@@ -77,6 +77,49 @@ void AppendLoadErrors(std::string& error, const std::vector<std::string>& loadEr
   }
 }
 
+/** Design-owned node state comes from the current product archive, not from
+ *  host state/presets: bundled loader defaults and fixed model/IR paths.
+ *  Loader `state["file"]` stays runtime state owned by the user's session. */
+bool IsDesignOwnedStateKey(const std::string& typeId, const std::string& key)
+{
+  if (typeId == "nam_loader" || typeId == "ir_loader")
+    return key == "default";
+
+  if (typeId == "nam_model")
+    return key == "model";
+
+  if (typeId == "ir")
+    return key == "ir";
+
+  return false;
+}
+
+void StripDesignState(NodeDesc& node)
+{
+  for (auto it = node.state.begin(); it != node.state.end();)
+  {
+    if (IsDesignOwnedStateKey(node.typeId, it->first))
+      it = node.state.erase(it);
+    else
+      ++it;
+  }
+}
+
+void ApplyDesignStateToNode(NodeDesc& node,
+                            const std::map<std::string, std::string>* designState)
+{
+  StripDesignState(node);
+
+  if (designState == nullptr)
+    return;
+
+  for (const auto& [key, value] : *designState)
+  {
+    if (IsDesignOwnedStateKey(node.typeId, key))
+      node.state[key] = value;
+  }
+}
+
 void RequireValidSubgraphs(const iplug::StudioProject& project,
                            const ProcessorRegistry& base, std::string& error)
 {
@@ -133,6 +176,39 @@ void ProductRuntime::RefreshExposedView()
   }
 }
 
+void ProductRuntime::SnapshotDesignState()
+{
+  mDesignState.clear();
+
+  for (const NodeDesc& node : mProject.Graph().Description().nodes)
+  {
+    DesignNodeState design;
+    design.typeId = node.typeId;
+
+    for (const auto& [key, value] : node.state)
+    {
+      if (IsDesignOwnedStateKey(node.typeId, key))
+        design.state.emplace(key, value);
+    }
+
+    mDesignState[node.id] = std::move(design);
+  }
+}
+
+void ProductRuntime::ApplyDesignState(GraphDesc& graph) const
+{
+  for (NodeDesc& node : graph.nodes)
+  {
+    const auto it = mDesignState.find(node.id);
+    const std::map<std::string, std::string>* designState = nullptr;
+
+    if (it != mDesignState.end() && it->second.typeId == node.typeId)
+      designState = &it->second.state;
+
+    ApplyDesignStateToNode(node, designState);
+  }
+}
+
 bool ProductRuntime::LoadArchive(const std::vector<unsigned char>& bytes, std::string& error)
 {
   iplug::StudioProject loaded;
@@ -141,6 +217,7 @@ bool ProductRuntime::LoadArchive(const std::vector<unsigned char>& bytes, std::s
     return false;
 
   mProject = std::move(loaded);
+  SnapshotDesignState();
   RefreshExposedView();
   return true;
 }
@@ -167,6 +244,7 @@ bool ProductRuntime::RestoreGraph(const std::string& json, std::string& error)
     return false;
   }
 
+  ApplyDesignState(description);
   mProject.Graph().ReplaceGraph(std::move(description));
   RefreshExposedView();
   return true;
@@ -174,8 +252,19 @@ bool ProductRuntime::RestoreGraph(const std::string& json, std::string& error)
 
 void ProductRuntime::RestoreGraph(GraphDesc description)
 {
+  ApplyDesignState(description);
   mProject.Graph().ReplaceGraph(std::move(description));
   RefreshExposedView();
+}
+
+GraphDesc ProductRuntime::CaptureGraph() const
+{
+  GraphDesc graph = mProject.Graph().Description();
+
+  for (NodeDesc& node : graph.nodes)
+    StripDesignState(node);
+
+  return graph;
 }
 
 bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSetup& setup,
@@ -189,7 +278,9 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
 
   std::vector<std::string> resourceErrors;
   ProcessorRegistry compileRegistry = registry;
-  RegisterArchiveResourceLoaders(compileRegistry, mProject.Resources(), resourceErrors);
+  RegisterArchiveResourceLoaders(
+    compileRegistry, mProject.Resources(),
+    [&resourceErrors](const std::string& message) { resourceErrors.push_back(message); });
   RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, compileRegistry));
   GraphDesc graph = mProject.Graph().Description();
 
@@ -266,7 +357,9 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
 
   std::vector<std::string> resourceErrors;
   ProcessorRegistry compileRegistry = registry;
-  RegisterArchiveResourceLoaders(compileRegistry, mProject.Resources(), resourceErrors);
+  RegisterArchiveResourceLoaders(
+    compileRegistry, mProject.Resources(),
+    [&resourceErrors](const std::string& message) { resourceErrors.push_back(message); });
   RegisterSubgraph(compileRegistry, MakeArchiveSubgraphLoader(mProject, compileRegistry));
   GraphDesc graph = mProject.Graph().Description();
 

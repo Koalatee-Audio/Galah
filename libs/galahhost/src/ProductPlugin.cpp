@@ -585,7 +585,7 @@ int ProductPlugin::HostIndex(const std::string& exposedId) const
 ProductState ProductPlugin::CaptureState() const
 {
   ProductState state;
-  state.graph = galah::SaveGraphState(mRuntime.Document().Description());
+  state.graph = galah::SaveGraphState(mRuntime.CaptureGraph());
   state.parameters.reserve(static_cast<std::size_t>(NParams()));
 
   for (int index = 0; index < NParams(); ++index)

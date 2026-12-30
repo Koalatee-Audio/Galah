@@ -10,32 +10,45 @@
 
 namespace galah::host
 {
-void RegisterArchiveResourceLoaders(
-  ProcessorRegistry& registry,
-  const std::map<std::string, std::vector<unsigned char>>& resources,
-  std::vector<std::string>& errors)
+void RegisterArchiveResourceLoaders(ProcessorRegistry& registry,
+                                    const std::map<std::string, std::vector<unsigned char>>& resources,
+                                    const ArchiveResourceError& onError)
+{
+  RegisterArchiveResourceLoaders(
+    registry,
+    [&resources](const std::string& relativePath) -> const std::vector<unsigned char>*
+    {
+      const auto it = resources.find(relativePath);
+      return it == resources.end() ? nullptr : &it->second;
+    },
+    onError);
+}
+
+void RegisterArchiveResourceLoaders(ProcessorRegistry& registry,
+                                    const ArchiveResourceLookup& lookup,
+                                    const ArchiveResourceError& onError)
 {
 #ifndef GALAH_HAVE_NAM
   (void)registry;
-  (void)resources;
-  (void)errors;
+  (void)lookup;
+  (void)onError;
 #else
   constexpr std::string_view kResourcePrefix = "resources/";
   const auto isResourcePath = [kResourcePrefix](const std::string& path)
   { return path.rfind(kResourcePrefix, 0) == 0; };
-  const auto findResource =
-    [&resources, kResourcePrefix](const std::string& path)
-    -> const std::vector<unsigned char>*
-  {
-    const auto it = resources.find(path.substr(kResourcePrefix.size()));
-    return it == resources.end() ? nullptr : &it->second;
-  };
   const auto describe = [](const char* type, const NodeDesc& node,
                            const std::string& path)
   {
     return std::string(type) + " node " + std::to_string(node.id) + " (\"" +
            path + "\"): ";
   };
+  const auto reportError = [onError](const std::string& message)
+  {
+    if (onError)
+      onError(message);
+  };
+  const auto findResource = [lookup, kResourcePrefix](const std::string& path)
+  { return lookup ? lookup(path.substr(kResourcePrefix.size())) : nullptr; };
 
   const auto selectedState = [](const NodeDesc& node)
   {
@@ -52,7 +65,7 @@ void RegisterArchiveResourceLoaders(
 
   if (registry.Contains("nam_loader"))
   {
-    registry.Register("nam_loader", [&errors, isResourcePath, findResource,
+    registry.Register("nam_loader", [reportError, isResourcePath, findResource,
                                       describe, selectedState](
                                         const NodeDesc& node)
     {
@@ -64,14 +77,14 @@ void RegisterArchiveResourceLoaders(
         const std::vector<unsigned char>* bytes = findResource(*value);
 
         if (bytes == nullptr)
-          errors.push_back(describe("nam_loader", node, *value) +
-                           "missing archive resource");
+          reportError(describe("nam_loader", node, *value) +
+                      "missing archive resource");
         else
         {
           std::string error;
 
           if (!processor->LoadModelFromMemory(bytes->data(), bytes->size(), error))
-            errors.push_back(describe("nam_loader", node, *value) + error);
+            reportError(describe("nam_loader", node, *value) + error);
         }
       }
       else if (value != nullptr)
@@ -86,7 +99,7 @@ void RegisterArchiveResourceLoaders(
 
   if (registry.Contains("ir_loader"))
   {
-    registry.Register("ir_loader", [&errors, isResourcePath, findResource,
+    registry.Register("ir_loader", [reportError, isResourcePath, findResource,
                                      describe, selectedState](
                                        const NodeDesc& node)
     {
@@ -98,14 +111,14 @@ void RegisterArchiveResourceLoaders(
         const std::vector<unsigned char>* bytes = findResource(*value);
 
         if (bytes == nullptr)
-          errors.push_back(describe("ir_loader", node, *value) +
-                           "missing archive resource");
+          reportError(describe("ir_loader", node, *value) +
+                      "missing archive resource");
         else
         {
           std::string error;
 
           if (!processor->LoadIRFromMemory(bytes->data(), bytes->size(), error))
-            errors.push_back(describe("ir_loader", node, *value) + error);
+            reportError(describe("ir_loader", node, *value) + error);
         }
       }
       else if (value != nullptr)

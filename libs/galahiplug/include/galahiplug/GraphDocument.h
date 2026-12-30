@@ -75,6 +75,9 @@ public:
   /** Sets opaque node state (a file path, a name); bumps Revision(). */
   bool SetState(std::uint64_t id, const std::string& key, const std::string& value);
 
+  /** Removes an opaque node state key; bumps Revision() when it existed. */
+  bool RemoveState(std::uint64_t id, const std::string& key);
+
   /** Enables or disables a node (a structural change: bumps Revision()).
    *  A disabled node stays in the document but compiles to silence. */
   bool SetNodeEnabled(std::uint64_t id, bool enabled);

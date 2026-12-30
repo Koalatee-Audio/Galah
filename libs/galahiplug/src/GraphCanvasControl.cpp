@@ -240,7 +240,9 @@ float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& 
                                      int parameterCount) const
 {
   (void)ports;
-  const float fileRow = info.fileStateKey.empty() ? 0.f : kRowHeight;
+  const float fileRows =
+    (info.fileStateKey.empty() ? 0.f : kRowHeight) +
+    (info.defaultStateKey.empty() ? 0.f : kRowHeight);
   const float exposureRows =
     galah::IsExposedNodeType(info.typeId)
       ? kRowHeight * static_cast<float>(kExposureRowCount)
@@ -248,7 +250,7 @@ float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& 
            ? kRowHeight * static_cast<float>(kFileExposureRowCount)
            : 0.f);
   return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(parameterCount)) +
-         exposureRows + fileRow + kFooterHeight + 6.f;
+         exposureRows + fileRows + kFooterHeight + 6.f;
 }
 
 IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
@@ -794,6 +796,12 @@ IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
       : 1;
   const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(rows);
   return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
+}
+
+IRECT GraphCanvasControl::DefaultFileIconBounds(std::uint64_t id) const
+{
+  const IRECT fileRow = FileIconBounds(id);
+  return fileRow.GetTranslated(0.f, kRowHeight);
 }
 
 std::pair<float, float> GraphCanvasControl::FileSocketCenter(std::uint64_t id,
@@ -1944,6 +1952,14 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
 
     if (!info->fileStateKey.empty() && FileIconBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, false, true};
+
+    if (!info->defaultStateKey.empty() && DefaultFileIconBounds(node.id).Contains(x, y))
+    {
+      Hit hit;
+      hit.node = node.id;
+      hit.defaultFile = true;
+      return hit;
+    }
   }
 
   // Node bodies: boundary nodes are drawn on top, so they win here too.
@@ -2240,6 +2256,26 @@ void GraphCanvasControl::Draw(IGraphics& g)
         IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
       g.DrawText(nameText, FitText(g, name.c_str(), nameText, fileRow.W() - 24.f).Get(),
                  fileRow.GetReducedFromLeft(24.f));
+    }
+
+    if (!info->defaultStateKey.empty())
+    {
+      // Bundled default row: the archive resource assigned at design time.
+      const IRECT defaultRow =
+        DefaultFileIconBounds(node.id).GetTranslated(offsetX, offsetY);
+      g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.accent).WithFont(kRemixIconFont),
+                 kIconRiFolderLine, defaultRow.GetFromLeft(20.f));
+
+      const auto defaultIt = node.state.find(info->defaultStateKey);
+      const std::string name =
+        defaultIt != node.state.end() && !defaultIt->second.empty()
+          ? "Default: " + FileName(defaultIt->second)
+          : std::string("Default: (none)");
+      const IText defaultText =
+        IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+      g.DrawText(defaultText,
+                 FitText(g, name.c_str(), defaultText, defaultRow.W() - 24.f).Get(),
+                 defaultRow.GetReducedFromLeft(24.f));
     }
 
     IconButtonControl::DrawGlyph(
@@ -2569,6 +2605,35 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 
     if (info != nullptr && OnRequestFile)
       OnRequestFile(hit.node, info->fileStateKey, info->fileExtension);
+
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.defaultFile)
+  {
+    const NodeDesc* node = FindNode(hit.node);
+    const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
+    IGraphics* ui = GetUI();
+
+    if (info != nullptr && ui != nullptr && ListDefaultFiles)
+    {
+      mDefaultChoices = ListDefaultFiles(hit.node, info->fileExtension);
+      mDefaultMenu = std::make_unique<IPopupMenu>();
+      mDefaultMenu->AddItem(new IPopupMenu::Item("(none)", IPopupMenu::Item::kNoFlags, 0));
+
+      for (int index = 0; index < static_cast<int>(mDefaultChoices.size()); ++index)
+      {
+        mDefaultMenu->AddItem(new IPopupMenu::Item(
+          mDefaultChoices[static_cast<std::size_t>(index)].c_str(),
+          IPopupMenu::Item::kNoFlags, index + 1));
+      }
+
+      mActiveDefaultNode = hit.node;
+      const IRECT menuBounds =
+        DefaultFileIconBounds(hit.node).GetTranslated(mRECT.L - mPanX, mRECT.T - mPanY);
+      ui->CreatePopupMenu(*this, *mDefaultMenu, menuBounds, 0);
+    }
 
     SetDirty(false);
     return;
@@ -2992,6 +3057,35 @@ void GraphCanvasControl::OnTextEntryCompletion(const char* str, int /*valIdx*/)
 
 void GraphCanvasControl::OnPopupMenuSelection(IPopupMenu* pSelectedMenu, int /*valIdx*/)
 {
+  if (mActiveDefaultNode != 0)
+  {
+    std::string chosen;
+
+    if (pSelectedMenu != nullptr)
+    {
+      IPopupMenu::Item* item = pSelectedMenu->GetChosenItem();
+
+      if (item != nullptr && item->GetTag() > 0)
+      {
+        const int index = item->GetTag() - 1;
+
+        if (index >= 0 && index < static_cast<int>(mDefaultChoices.size()))
+          chosen = mDefaultChoices[static_cast<std::size_t>(index)];
+      }
+    }
+
+    const std::uint64_t node = mActiveDefaultNode;
+    mActiveDefaultNode = 0;
+    mDefaultChoices.clear();
+    mDefaultMenu.reset();
+
+    if (OnDefaultFileChosen)
+      OnDefaultFileChosen(node, chosen);
+
+    SetDirty(false);
+    return;
+  }
+
   if (mActiveExposureNode != 0 && mActiveExposureField == 8)
   {
     if (pSelectedMenu != nullptr)

@@ -48,6 +48,13 @@ Other ownership rules:
   keys live in the same opaque state map, so no graph/state version changes.
   Missing/malformed archive defaults surface in `Prepare()`/`Rebuild()` errors
   and leave the loader pass-through.
+- Design-owned state rule: `ProductRuntime::CaptureGraph()` strips loader
+  `state["default"]` and fixed `nam_model`/`ir` `model`/`ir` state before
+  host state/preset capture; `state["file"]` stays. `RestoreGraph()` overlays
+  design-owned keys from the current archive by node id (removing them if the
+  archive no longer defines them), including for pre-change blobs/presets that
+  still carry stale defaults. `ProductState` v2 and preset v2 keep the same
+  layout (no version bump).
 - `galah::ParameterFlags::Output` marks parameters written by a processor for
   the UI (the `meter` node's `levelL`/`levelR`); they stay in the flattened
   namespace and the store but are never registered as host parameters

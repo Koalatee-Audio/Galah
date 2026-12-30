@@ -23,8 +23,10 @@ Exposed parameters live in the graph as explicit `exposed_value` and
 explicit `exposed_file` node wired to a loader's file socket (`nam_loader` /
 `ir_loader`); a product UI `file_selector` element browses for the file and the
 selected path lives in the loader node's state; an optional `state["default"]`
-may name a bundled `resources/...` model/IR from the product archive. Exposed
-nodes inside a referenced subgraph stay internal to that subgraph; a product that needs to
+may name a bundled `resources/...` model/IR from the product archive (assigned
+in GalahLab or GalahStudio's RESOURCES modal, and treated as design data rather
+than user session state). Exposed nodes inside a referenced subgraph stay
+internal to that subgraph; a product that needs to
 expose one adds its own top-level node in the main graph. Old pre-split product
 documents and descriptors are not supported.
 

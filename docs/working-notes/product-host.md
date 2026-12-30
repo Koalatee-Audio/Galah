@@ -45,11 +45,16 @@
 - Bundled loader defaults: a `nam_loader`/`ir_loader` node's `state["default"]`
   may be `resources/<path>` referring to the product archive's `resources/`
   entry. `galahhost::RegisterArchiveResourceLoaders` (used by `ProductRuntime`
-  compile and GalahStudio's preview compile) overrides the loader factories to
-  call the `galahnam` memory loaders; `state["file"]` from a user selection
-  always takes precedence. A missing/malformed archive resource is reported in
-  the `Prepare()`/`Rebuild()` error (GalahStudio shows `loader: ...`) and leaves
-  the loader unloaded/pass-through; nothing is written to disk.
+  compile, GalahStudio's and GalahLab's preview compiles) overrides the loader
+  factories to call the `galahnam` memory loaders; `state["file"]` from a user
+  selection always takes precedence. A missing/malformed archive resource is
+  reported in the `Prepare()`/`Rebuild()` error (GalahStudio shows `loader: ...`)
+  and leaves the loader unloaded/pass-through; nothing is written to disk.
+- Host state/preset restore keeps only user file selections; loader defaults
+  and fixed model/IR paths are design-owned and re-read from the current
+  archive by stable node id on restore (`ProductRuntime::CaptureGraph()` /
+  `RestoreGraph()`). This makes product updates change bundled defaults without
+  discarding user overrides; older blobs with saved defaults are overridden.
 - Preset dropdown geometry and browser panel scale with the product theme;
   standalone footer controls must stay clear of the corner-resizer hit square.
 - Tap tempo (`galahhost/TapTempo.h`): `ProductPlugin` handles the built-in

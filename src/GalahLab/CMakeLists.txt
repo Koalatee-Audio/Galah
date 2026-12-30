@@ -5,6 +5,7 @@ iplug_add_plugin(GalahLab
     GalahLab.h
     LabRegistry.cpp
     LabRegistry.h
+    ${CMAKE_SOURCE_DIR}/libs/galahhost/src/ArchiveResources.cpp
     resources/resource.h
   RESOURCES
     resources/fonts/Roboto-Regular.ttf
@@ -16,6 +17,9 @@ iplug_add_plugin(GalahLab
     Galah::galah
     Galah::galahiplug
   FORMATS APP WASM)
+
+target_include_directories(_GalahLab-base INTERFACE
+  ${CMAKE_SOURCE_DIR}/libs/galahhost/include)
 
 # Example documents sit next to the standalone executable, ready to load.
 # The example folder is optional: the copy is checked at build time (see

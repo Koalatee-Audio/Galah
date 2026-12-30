@@ -49,8 +49,11 @@ galah (headless DSP, graph, runtime)
    graph and host parameter namespace, and prepares/rebuilds it when required.
    During compile it wraps the registry with `ArchiveResources` so loader
    `state["default"]` entries naming `resources/<path>` load archived model/IR
-   bytes through the `galahnam` memory loaders. `ProductPlugin` is the generic
-   iPlug wrapper around that runtime, chrome, presets and state.
+   bytes through the `galahnam` memory loaders. Host state/presets capture only
+   runtime user selections (`state["file"]`); on restore design-owned node
+   state (loader defaults and fixed model/IR paths) is overlaid from the
+   current archive. `ProductPlugin` is the generic iPlug wrapper around that
+   runtime, chrome, presets and state.
 
 ## Studio product and UI flow
 
@@ -59,7 +62,11 @@ galah (headless DSP, graph, runtime)
   `labs/` subgraphs and `resources/`. Product UI fonts/images and bundled
   loader defaults (`state["default"] = "resources/..."`) come from
   `resources/`; both `ProductRuntime` and GalahStudio's preview resolve them
-  through `galahhost::RegisterArchiveResourceLoaders`.
+  through `galahhost::RegisterArchiveResourceLoaders`. GalahLab's loader nodes
+  show a bundled-default row choosing from the document's adjacent `resources/`
+  folder (state `default`, resolved against that folder for local preview);
+  GalahStudio imports `.nam`/`.wav` resources on lab import and has a RESOURCES
+  modal to add/remove archive files and assign loader defaults.
 - `UiSpec` elements are attached by `galahiplug::AttachUiElements` through
   `UiElementFactory`; the same mapping is used by GalahStudio's preview and
   `galahhost::AttachProductUi`.

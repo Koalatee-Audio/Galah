@@ -30,6 +30,7 @@ class IconButtonControl;
 class IconToggleControl;
 class ListControl;
 class NewProjectModal;
+class ResourcesModal;
 class ThemeModal;
 class UiLayoutControl;
 }
@@ -85,7 +86,7 @@ private:
   void LoadDocument();
   /** Imports a main `.galahlab.json` graph and its resources folder. */
   bool LoadLabFile(const std::filesystem::path& file, std::string& error);
-  galah::SubgraphLoader MakeSubgraphLoader();
+  galah::SubgraphLoader MakeSubgraphLoader(std::vector<std::string>& resourceErrors);
   /** Sends the current graph to the DSP module (split Wasm builds). */
   void SendGraphToDSP();
   /** Compiles the document and hands it to the audio thread. When fade is set
@@ -100,6 +101,15 @@ private:
   /** Opens the add/edit element modal with the current element as a draft. */
   void OpenAddElementModal();
   void OpenEditElementModal();
+  /** Opens the archive resources / loader default modal. */
+  void OpenResourcesModal();
+  /** Copies a .nam/.wav file into the archive resources; returns an error
+   *  message or empty on success. */
+  std::string AddResourceFile(const std::filesystem::path& file);
+  /** Removes an archive resource and clears loader defaults using it. */
+  void RemoveResourceFile(const std::string& key);
+  /** Assigns or clears a loader node's bundled default. */
+  void AssignLoaderDefault(std::uint64_t nodeId, const std::string& path);
   /** Whether an exposed parameter is active in the running graph. */
   bool PreviewParameterActive(const std::string& id) const;
   /** Refreshes disabled states of preview controls bound to inactive params. */
@@ -179,6 +189,8 @@ private:
   galah::iplug::NewProjectModal* mNewProjectModal = nullptr;
   // Owned by IGraphics; the add/edit element modal.
   galah::iplug::ElementEditorModal* mElementEditor = nullptr;
+  // Owned by IGraphics; the archive resources / loader defaults modal.
+  galah::iplug::ResourcesModal* mResourcesModal = nullptr;
   // Unsaved document edits since the last save, load or new project.
   bool mDirty = false;
   // Width of the shared left block (graph palette / product editor sidebar).

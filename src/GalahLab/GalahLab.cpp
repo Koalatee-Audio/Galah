@@ -21,6 +21,7 @@
 #include "IControls.h"
 
 #include "galah/ProcessorRegistry.h"
+#include "galahhost/ArchiveResources.h"
 #include "galahiplug/ChoiceControls.h"
 #include "galahiplug/ConfirmModal.h"
 #include "galahiplug/Controls.h"
@@ -633,6 +634,26 @@ GalahLab::GalahLab(const InstanceInfo& info)
     canvasControl->OnRequestFile =
       [this](std::uint64_t nodeId, const std::string& stateKey, const std::string& extension)
     { RequestFileForNode(nodeId, stateKey, extension); };
+    canvasControl->ListDefaultFiles =
+      [this](std::uint64_t, const std::string& extension)
+    { return ResourceFiles(extension); };
+    canvasControl->OnDefaultFileChosen =
+      [this](std::uint64_t nodeId, const std::string& path)
+    {
+      PushUndo();
+      const bool changed =
+        path.empty() ? mDocument.RemoveState(nodeId, "default")
+                     : mDocument.SetState(nodeId, "default", path);
+
+      if (changed)
+      {
+        mGraphDirty.store(true, std::memory_order_release);
+        mDirty = true;
+        mStatus = path.empty() ? "default file cleared" : "default: " + path;
+        RefreshCanvas();
+        RefreshStatus();
+      }
+    };
     canvasControl->OnRequestInfo = [this](std::uint64_t nodeId)
     {
       const int index = mDocument.IndexOf(nodeId);
@@ -1276,7 +1297,16 @@ void GalahLab::RebuildGraph(bool fade)
 {
 #if IPLUG_DSP
   galah::ProcessorRegistry registry = galah::lab::MakeLabRegistry();
-  galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader();
+  std::map<std::string, std::vector<unsigned char>> resourceCache;
+  std::vector<std::string> resourceErrors;
+  galah::host::RegisterArchiveResourceLoaders(
+    registry,
+    [this, &resourceCache](const std::string& relative)
+    { return LookupResourceBytes(relative, resourceCache); },
+    [&resourceErrors](const std::string& message)
+    { resourceErrors.push_back(message); });
+  galah::SubgraphLoader subgraphLoader =
+    MakeSubgraphLoader(resourceCache, resourceErrors);
   std::vector<std::string> subgraphErrors;
 
   if (!galah::ValidateSubgraphs(mDocument.Description(), subgraphLoader, subgraphErrors))
@@ -1339,7 +1369,7 @@ void GalahLab::RebuildGraph(bool fade)
 
   SetLatency(mActiveGraph->LatencySamples());
   ApplyPreviewCalculations();
-  mStatus = "ok";
+  mStatus = resourceErrors.empty() ? "ok" : "loader: " + resourceErrors.front();
 #else
   mStatus = "graph edits preview here; audio runs in the DSP module";
 #endif
@@ -1589,7 +1619,9 @@ const galah::GraphDesc* GalahLab::ResolveSubgraph(const std::string& relativePat
   return &mSubgraphCache.emplace(relativePath, std::move(graph)).first->second;
 }
 
-galah::SubgraphLoader GalahLab::MakeSubgraphLoader()
+galah::SubgraphLoader GalahLab::MakeSubgraphLoader(
+  std::map<std::string, std::vector<unsigned char>>& resourceCache,
+  std::vector<std::string>& resourceErrors)
 {
   galah::SubgraphLoader loader;
   loader.load = [this](const std::string& relativePath, std::string& json, std::string& error)
@@ -1611,10 +1643,79 @@ galah::SubgraphLoader GalahLab::MakeSubgraphLoader()
   };
   loader.parse = [](const std::string& json, galah::GraphDesc& graph, std::string& error)
   { return galah::iplug::ParseLabDocumentGraph(json, graph, error); };
-  loader.makeBaseRegistry = []() { return galah::lab::MakeLabRegistry(); };
+  loader.makeBaseRegistry = [this, &resourceCache, &resourceErrors]()
+  {
+    galah::ProcessorRegistry base = galah::lab::MakeLabRegistry();
+    galah::host::RegisterArchiveResourceLoaders(
+      base,
+      [this, &resourceCache](const std::string& relative)
+      { return LookupResourceBytes(relative, resourceCache); },
+      [&resourceErrors](const std::string& message)
+      { resourceErrors.push_back(message); });
+    return base;
+  };
   loader.currentPath = mDocumentPath.empty() ? std::string()
                                              : mDocumentPath.filename().generic_string();
   return loader;
+}
+
+std::vector<std::string> GalahLab::ResourceFiles(const std::string& extension) const
+{
+  std::vector<std::string> files;
+  std::error_code error;
+  const std::filesystem::path root =
+    mDocumentPath.empty() ? std::filesystem::current_path(error)
+                          : mDocumentPath.parent_path();
+  const std::filesystem::path resources = root / "resources";
+  const std::string wanted = Lowercase(extension);
+
+  for (const std::filesystem::directory_entry& entry :
+       std::filesystem::recursive_directory_iterator(resources, error))
+  {
+    if (error || !entry.is_regular_file())
+      continue;
+
+    const std::string entryExtension = Lowercase(entry.path().extension().string());
+
+    if (!wanted.empty() && entryExtension != "." + wanted &&
+        entryExtension != wanted)
+      continue;
+
+    std::error_code relativeError;
+    const std::filesystem::path relative =
+      std::filesystem::relative(entry.path(), resources, relativeError);
+
+    if (!relativeError && !relative.empty())
+      files.push_back("resources/" + galah::iplug::Utf8FromPath(relative));
+  }
+
+  std::sort(files.begin(), files.end());
+  return files;
+}
+
+const std::vector<unsigned char>* GalahLab::LookupResourceBytes(
+  const std::string& relativePath,
+  std::map<std::string, std::vector<unsigned char>>& cache) const
+{
+  const auto cached = cache.find(relativePath);
+
+  if (cached != cache.end())
+    return &cached->second;
+
+  std::error_code error;
+  const std::filesystem::path root =
+    mDocumentPath.empty() ? std::filesystem::current_path(error)
+                          : mDocumentPath.parent_path();
+  std::ifstream input(
+    root / "resources" / galah::iplug::PathFromUtf8(relativePath.c_str()),
+    std::ios::binary);
+
+  if (!input)
+    return nullptr;
+
+  std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(input),
+                                   std::istreambuf_iterator<char>()};
+  return &cache.emplace(relativePath, std::move(bytes)).first->second;
 }
 
 galah::iplug::NodePorts GalahLab::SubgraphPorts(const galah::NodeDesc& node)

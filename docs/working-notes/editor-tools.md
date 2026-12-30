@@ -4,7 +4,12 @@
 
 GalahLab is the pure graph editor (`.galahlab.json`). Exposed parameters are
 explicit `exposed_value`/`exposed_output` nodes configured inline on the
-canvas; exposed files use explicit `exposed_file` nodes. Startup hook:
+canvas; exposed files use explicit `exposed_file` nodes. Loader nodes
+(`nam_loader` / `ir_loader`) show both a user file row (`state["file"]`,
+native dialog) and a bundled-default row (`state["default"]`, popup listing
+`.nam`/`.wav` files under the document's adjacent `resources/` folder as
+`resources/<relative>`). GalahLab's preview resolves bundled defaults from
+that folder through the memory loaders. Startup hook:
 `GALAH_LAB_DOCUMENT` opens a pure `.galahlab.json` graph (scripts and captures
 cannot click the file dialog).
 
@@ -46,7 +51,15 @@ Startup hooks:
 - `GALAH_STUDIO_LAYOUT` - start in box-drag mode.
 - `GALAH_STUDIO_LIVE` - start in the interactive live preview.
 - `GALAH_STUDIO_ADD_ELEMENT` - open the add-element modal.
+- `GALAH_STUDIO_RESOURCES` - open the archive resources / loader defaults
+  modal (add/remove `.nam`/`.wav` files and assign `nam_loader`/`ir_loader`
+  `state["default"]` values in the main graph).
 - `GALAH_STUDIO_THEME` - open the theme editor.
+
+GalahStudio's lab import copies `.ttf/.otf/.png/.jpg/.jpeg/.nam/.wav` from the
+lab's adjacent `resources/` folder; the RESOURCES modal (sidebar button) adds
+files at the resource root by filename and removes selected files (clearing
+loader defaults that reference them).
 
 ## Scratch drivers
 

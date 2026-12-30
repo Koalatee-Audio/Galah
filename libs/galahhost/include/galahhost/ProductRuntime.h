@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -33,13 +35,20 @@ public:
   bool LoadArchive(const std::vector<unsigned char>& bytes, std::string& error);
   bool LoadArchive(const unsigned char* data, std::size_t size, std::string& error);
 
-  /** Replaces the project's graph from its graph JSON (state restore). The
-   *  caller re-prepares afterwards. */
+  /** Replaces the project's graph from its graph JSON (state restore). Design-
+   *  owned node state is overlaid from the current archive; runtime user state
+   *  (loader `state["file"]`) is kept. The caller re-prepares afterwards. */
   bool RestoreGraph(const std::string& json, std::string& error);
 
-  /** Replaces the project's graph (state restore). The caller re-prepares
-   *  afterwards. */
+  /** Replaces the project's graph (state restore), overlaying design-owned
+   *  node state from the current archive. The caller re-prepares afterwards. */
   void RestoreGraph(GraphDesc description);
+
+  /** Graph for host state/presets: runtime user selections such as loader
+   *  `state["file"]` are kept; design-owned node state (loader `state["default"]`
+   *  and fixed `nam_model`/`ir` paths) is omitted so restore uses the current
+   *  archive. */
+  GraphDesc CaptureGraph() const;
 
   /**
    * Compiles and prepares the document's graph and resolves every exposed
@@ -114,9 +123,18 @@ public:
   RuntimeGraph* Graph() const { return mHandoff.Active(); }
 
 private:
+  struct DesignNodeState
+  {
+    std::string typeId;
+    std::map<std::string, std::string> state;
+  };
+
   void RefreshExposedView();
+  void SnapshotDesignState();
+  void ApplyDesignState(GraphDesc& graph) const;
 
   iplug::StudioProject mProject;
+  std::map<std::uint64_t, DesignNodeState> mDesignState;
   galah::GraphHandoff mHandoff;
   std::atomic<bool> mRebuildRequested{false};
   std::vector<galah::ExposedParameter> mExposedParameters;

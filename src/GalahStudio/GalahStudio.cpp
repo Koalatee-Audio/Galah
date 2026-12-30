@@ -154,7 +154,8 @@ bool ImportLabProject(const std::filesystem::path& file,
         character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
 
       if (extension != ".ttf" && extension != ".otf" && extension != ".png" &&
-          extension != ".jpg" && extension != ".jpeg")
+          extension != ".jpg" && extension != ".jpeg" && extension != ".nam" &&
+          extension != ".wav")
         continue;
 
       std::ifstream asset(entry.path(), std::ios::binary);
@@ -1502,6 +1503,321 @@ private:
   TextEntryControl* mVersionEntry = nullptr;
   ActionButtonControl* mConfirmButton = nullptr;
 };
+
+/**
+ * Manages the product archive's bundled NAM/IR resources and assigns a
+ * default to each main-graph loader node. Resource bytes live in the studio
+ * archive's resources/ map; loader defaults stay in the graph document's
+ * opaque state (`state["default"] = "resources/<key>"`).
+ */
+class ResourcesModal final : public ModalPopupControl
+{
+public:
+  struct LoaderEntry
+  {
+    std::uint64_t nodeId = 0;
+    std::string typeId;
+    std::string extension;
+    std::string defaultPath;
+  };
+
+  struct Content
+  {
+    std::vector<std::string> resources;
+    std::vector<LoaderEntry> loaders;
+  };
+
+  struct Actions
+  {
+    std::function<Content()> refresh;
+    std::function<std::string(const std::filesystem::path&)> addResource;
+    std::function<void(const std::string&)> removeResource;
+    std::function<void(std::uint64_t, const std::string&)> assignDefault;
+  };
+
+  ResourcesModal(const IRECT& bounds, const IRECT& panelBounds, const Theme& theme,
+                 Actions actions)
+  : ModalPopupControl(bounds, panelBounds, theme)
+  , mTheme(theme)
+  , mActions(std::move(actions))
+  {
+    SetIgnoreMouse(false);
+    SetEscapeAction([this]() { Hide(true); });
+    SetAttachFunc([this](IContainerBase*, const IRECT&) { AttachControls(); });
+  }
+
+  void Show()
+  {
+    mContent = mActions.refresh ? mActions.refresh() : Content{};
+    mSelected.clear();
+    mError.clear();
+    SyncContent();
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    DrawChrome(g);
+    const IText titleText =
+      IText(mTheme.textLarge, EAlign::Center, mTheme.text).WithFont(mTheme.fontDisplay);
+    const IText sectionText =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+    const IText bodyText =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.text).WithFont(mTheme.fontBody);
+    g.DrawText(titleText, "RESOURCES",
+               IRECT(mPanelBounds.L + 20.f, mPanelBounds.T + 14.f, mPanelBounds.R - 20.f,
+                     mPanelBounds.T + 44.f));
+    g.DrawText(sectionText, "ARCHIVE FILES (NAM / WAV)",
+               IRECT(Inner().L, mPanelBounds.T + 58.f, Inner().R, mPanelBounds.T + 74.f));
+
+    if (mContent.resources.empty())
+      g.DrawText(bodyText, "No bundled model or IR files yet. Use ADD to copy one into the archive.",
+                 ListBounds());
+
+    g.DrawText(sectionText, "LOADER DEFAULTS",
+               IRECT(Inner().L, mPanelBounds.T + 254.f, Inner().R, mPanelBounds.T + 270.f));
+
+    if (mContent.loaders.empty())
+    {
+      g.DrawText(bodyText, "No nam_loader or ir_loader nodes in the main graph.",
+                 IRECT(Inner().L, mPanelBounds.T + 280.f, Inner().R, mPanelBounds.T + 298.f));
+    }
+    else
+    {
+      for (std::size_t index = 0; index < mContent.loaders.size(); ++index)
+      {
+        const IRECT row = LoaderRowBounds(static_cast<int>(index));
+        const LoaderEntry& loader = mContent.loaders[index];
+        const std::string label =
+          loader.typeId + " #" + std::to_string(loader.nodeId);
+        g.DrawText(bodyText, FitText(g, label.c_str(), bodyText, row.W() * 0.45f).Get(),
+                   IRECT(row.L, row.T, row.MW(), row.B));
+      }
+    }
+
+    if (!mError.empty())
+    {
+      const IText errorText =
+        IText(mTheme.textSmall, EAlign::Near, mTheme.danger).WithFont(mTheme.fontBody);
+      g.DrawText(errorText, FitText(g, mError.c_str(), errorText, Inner().W()).Get(),
+                 IRECT(Inner().L, mPanelBounds.B - 30.f, Inner().R, mPanelBounds.B - 10.f));
+    }
+  }
+
+private:
+  IRECT Inner() const
+  {
+    return IRECT(mPanelBounds.L + 24.f, mPanelBounds.T, mPanelBounds.R - 24.f, mPanelBounds.B);
+  }
+
+  IRECT ListBounds() const
+  {
+    return IRECT(Inner().L, mPanelBounds.T + 80.f, Inner().R, mPanelBounds.T + 212.f);
+  }
+
+  IRECT AddButtonBounds() const
+  {
+    const IRECT inner = Inner();
+    const float top = mPanelBounds.T + 220.f;
+    return IRECT(inner.L, top, inner.L + 120.f, top + 24.f);
+  }
+
+  IRECT RemoveButtonBounds() const
+  {
+    const IRECT add = AddButtonBounds();
+    return IRECT(add.R + 8.f, add.T, add.R + 116.f, add.B);
+  }
+
+  IRECT LoaderRowBounds(int index) const
+  {
+    const float top = mPanelBounds.T + 280.f + 28.f * static_cast<float>(index);
+    return IRECT(Inner().L, top, Inner().R, top + 24.f);
+  }
+
+  void AttachControls()
+  {
+    const IText buttonText =
+      IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
+    AddChildControl(new ActionButtonControl(
+      AddButtonBounds(), [this](IControl*) { BrowseAdd(); }, "ADD", mTheme, mTheme.accent,
+      buttonText));
+    mRemoveButton = new ActionButtonControl(
+      RemoveButtonBounds(), [this](IControl*) { RemoveSelected(); }, "REMOVE", mTheme,
+      mTheme.panel, buttonText);
+    AddChildControl(mRemoveButton);
+
+    mList = new ListControl(ListBounds(), mTheme, {}, kRemixIconFont);
+    mList->OnSelect = [this](const std::string& id)
+    {
+      mSelected = id;
+
+      if (mRemoveButton != nullptr)
+        mRemoveButton->SetDisabled(id.empty());
+    };
+    AddChildControl(mList);
+  }
+
+  void SyncContent()
+  {
+    if (mList != nullptr)
+    {
+      std::vector<ListItem> items;
+      items.reserve(mContent.resources.size());
+
+      for (const std::string& path : mContent.resources)
+        items.push_back({path, path, "", false, ""});
+
+      mList->SetItems(std::move(items));
+      mList->SetSelected(mSelected);
+    }
+
+    if (mRemoveButton != nullptr)
+      mRemoveButton->SetDisabled(mSelected.empty());
+
+    RebuildLoaderMenus();
+  }
+
+  void RebuildLoaderMenus()
+  {
+    if (mList == nullptr || GetUI() == nullptr)
+      return;
+
+    for (MenuFieldControl* menu : mLoaderMenus)
+    {
+      if (menu != nullptr)
+        RemoveChildControl(menu);
+    }
+
+    mLoaderMenus.clear();
+    const IText fieldText =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.text).WithFont(mTheme.fontBody);
+
+    for (std::size_t index = 0; index < mContent.loaders.size(); ++index)
+    {
+      const LoaderEntry& loader = mContent.loaders[index];
+      const IRECT row = LoaderRowBounds(static_cast<int>(index));
+      const IRECT menuBounds(row.MW(), row.T, row.R, row.B);
+      auto* menu = new MenuFieldControl(menuBounds, fieldText, mTheme);
+      std::vector<std::string> items{"(none)"};
+      const std::string suffix = "." + loader.extension;
+
+      for (const std::string& resource : mContent.resources)
+      {
+        if (Lowercase(std::filesystem::path(resource).extension().string()) == suffix)
+          items.push_back("resources/" + resource);
+      }
+
+      const std::string value =
+        loader.defaultPath.empty() ? std::string("(none)") : loader.defaultPath;
+
+      if (value != "(none)" &&
+          std::find(items.begin(), items.end(), value) == items.end())
+        items.push_back(value);
+
+      menu->SetItems(std::move(items));
+      menu->SetValue(value);
+      menu->OnChange = [this, nodeId = loader.nodeId](const std::string& chosen)
+      {
+        if (mActions.assignDefault)
+          mActions.assignDefault(nodeId, chosen == "(none)" ? std::string() : chosen);
+      };
+      AddChildControl(menu);
+      mLoaderMenus.push_back(menu);
+    }
+  }
+
+  void BrowseAdd()
+  {
+    IGraphics* ui = GetUI();
+
+    if (ui == nullptr)
+      return;
+
+    WDL_String fileName;
+    WDL_String path;
+    ui->PromptForFile(
+      fileName, path, EFileAction::Open, "nam wav",
+      [this](const WDL_String& chosenName, const WDL_String& chosenPath)
+      {
+        if (chosenName.GetLength() == 0)
+          return;
+
+        const std::filesystem::path file =
+          galah::iplug::ResolveDialogPath(chosenName, chosenPath);
+        mError = mActions.addResource ? mActions.addResource(file) : std::string();
+
+        if (mError.empty())
+        {
+          mContent = mActions.refresh ? mActions.refresh() : Content{};
+          SyncContent();
+        }
+
+        SetDirty(false);
+      });
+  }
+
+  void RemoveSelected()
+  {
+    if (mSelected.empty())
+      return;
+
+    const std::string key = mSelected;
+    mSelected.clear();
+
+    if (mActions.removeResource)
+      mActions.removeResource(key);
+
+    mContent = mActions.refresh ? mActions.refresh() : Content{};
+    SyncContent();
+    SetDirty(false);
+  }
+
+  const Theme& mTheme;
+  Actions mActions;
+  Content mContent;
+  std::string mSelected;
+  std::string mError;
+  ListControl* mList = nullptr;
+  ActionButtonControl* mRemoveButton = nullptr;
+  std::vector<MenuFieldControl*> mLoaderMenus;
+};
+
+ResourcesModal::Content MakeResourcesContent(const galah::iplug::StudioProject& project)
+{
+  using Content = ResourcesModal::Content;
+  Content content;
+
+  for (const auto& [path, bytes] : project.Resources())
+  {
+    (void)bytes;
+    const std::string extension = Lowercase(std::filesystem::path(path).extension().string());
+
+    if (extension != ".nam" && extension != ".wav")
+      continue;
+
+    content.resources.push_back(path);
+  }
+
+  std::sort(content.resources.begin(), content.resources.end());
+
+  for (const galah::NodeDesc& node : project.Graph().Description().nodes)
+  {
+    if (node.typeId != "nam_loader" && node.typeId != "ir_loader")
+      continue;
+
+    ResourcesModal::LoaderEntry entry;
+    entry.nodeId = node.id;
+    entry.typeId = node.typeId;
+    entry.extension = node.typeId == "nam_loader" ? "nam" : "wav";
+    const auto it = node.state.find("default");
+
+    if (it != node.state.end())
+      entry.defaultPath = it->second;
+
+    content.loaders.push_back(std::move(entry));
+  }
+
+  return content;
+}
 } // namespace galah::iplug
 
 GalahStudio::GalahStudio(const InstanceInfo& info)
@@ -1596,6 +1912,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     mThemeModal = nullptr;
     mNewProjectModal = nullptr;
     mElementEditor = nullptr;
+    mResourcesModal = nullptr;
     mUiElementList = nullptr;
     mInputButton = nullptr;
     mPreviewMeters.clear();
@@ -1874,11 +2191,32 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       mNewProjectModal->Hide(true);
     };
 
+    const auto attachResources = [&]()
+    {
+      const IRECT panelBounds(bounds.MW() - 350.f, bounds.MH() - 280.f,
+                              bounds.MW() + 350.f, bounds.MH() + 280.f);
+      galah::iplug::ResourcesModal::Actions actions;
+      actions.refresh = [this]()
+      { return galah::iplug::MakeResourcesContent(mProject); };
+      actions.addResource = [this](const std::filesystem::path& file)
+      { return AddResourceFile(file); };
+      actions.removeResource = [this](const std::string& key)
+      { RemoveResourceFile(key); };
+      actions.assignDefault = [this](std::uint64_t nodeId, const std::string& path)
+      { AssignLoaderDefault(nodeId, path); };
+      mResourcesModal =
+        new galah::iplug::ResourcesModal(bounds, panelBounds, theme, std::move(actions));
+      pGraphics->AttachControl(mResourcesModal);
+      mResourcesModal->SetModalStack(&mModalStack);
+      mResourcesModal->Hide(true);
+    };
+
     AttachDesigner(pGraphics, sidebar, canvas, theme);
     attachSidebarDivider();
     attachConfirm();
     attachElementPicker();
     attachNewProject();
+    attachResources();
     attachTheme();
 
     // Capture hook: open the add-element modal without a click.
@@ -1893,6 +2231,10 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
       const char* lab = std::getenv("GALAH_STUDIO_NEW_PROJECT_LAB");
       OpenNewProjectModal(lab != nullptr ? lab : "");
     }
+
+    // Capture hook: open the archive resources modal without a click.
+    if (std::getenv("GALAH_STUDIO_RESOURCES") != nullptr && mResourcesModal != nullptr)
+      OpenResourcesModal();
 
     // Capture hook: open the theme editor without a click.
     if (std::getenv("GALAH_STUDIO_THEME") != nullptr)
@@ -2412,7 +2754,7 @@ bool GalahStudio::LoadLabFile(const std::filesystem::path& file, std::string& er
   return true;
 }
 
-galah::SubgraphLoader GalahStudio::MakeSubgraphLoader()
+galah::SubgraphLoader GalahStudio::MakeSubgraphLoader(std::vector<std::string>& resourceErrors)
 {
   galah::SubgraphLoader loader;
   loader.load = [this](const std::string& relativePath, std::string& json, std::string& error)
@@ -2434,11 +2776,13 @@ galah::SubgraphLoader GalahStudio::MakeSubgraphLoader()
   };
   loader.parse = [](const std::string& json, galah::GraphDesc& graph, std::string& error)
   { return galah::iplug::ParseLabDocumentGraph(json, graph, error); };
-  loader.makeBaseRegistry = [this]()
+  loader.makeBaseRegistry = [this, &resourceErrors]()
   {
     galah::ProcessorRegistry base = galah::lab::MakeLabRegistry();
-    std::vector<std::string> ignored;
-    galah::host::RegisterArchiveResourceLoaders(base, mProject.Resources(), ignored);
+    galah::host::RegisterArchiveResourceLoaders(
+      base, mProject.Resources(),
+      [&resourceErrors](const std::string& message)
+      { resourceErrors.push_back(message); });
     return base;
   };
   loader.currentPath.clear();
@@ -2467,9 +2811,11 @@ void GalahStudio::RebuildGraph(bool fade)
 #if IPLUG_DSP
   galah::ProcessorRegistry registry = galah::lab::MakeLabRegistry();
   std::vector<std::string> resourceErrors;
-  galah::host::RegisterArchiveResourceLoaders(registry, mProject.Resources(),
-                                               resourceErrors);
-  galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader();
+  galah::host::RegisterArchiveResourceLoaders(
+    registry, mProject.Resources(),
+    [&resourceErrors](const std::string& message)
+    { resourceErrors.push_back(message); });
+  galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader(resourceErrors);
   std::vector<std::string> subgraphErrors;
 
   if (!galah::ValidateSubgraphs(mDocument.Description(), subgraphLoader, subgraphErrors))
@@ -3095,6 +3441,102 @@ void GalahStudio::OpenEditElementModal()
   });
 }
 
+void GalahStudio::OpenResourcesModal()
+{
+  if (mResourcesModal == nullptr)
+    return;
+
+  mResourcesModal->Show();
+  mModalStack.Open(mResourcesModal);
+}
+
+std::string GalahStudio::AddResourceFile(const std::filesystem::path& file)
+{
+  const std::string extension = Lowercase(file.extension().string());
+
+  if (extension != ".nam" && extension != ".wav")
+    return "Choose a .nam model or .wav impulse response.";
+
+  std::ifstream input(file, std::ios::binary);
+
+  if (!input)
+    return "Could not read " + galah::iplug::Utf8FromPath(file.filename());
+
+  std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(input),
+                                   std::istreambuf_iterator<char>()};
+  const std::string key = galah::iplug::Utf8FromPath(file.filename());
+
+  if (key.empty() || bytes.empty())
+    return "The chosen file is empty.";
+
+  mProject.Resources()[key] = std::move(bytes);
+  mDirty = true;
+  mStatus = "resource: " + key;
+  RefreshStatus();
+  return {};
+}
+
+void GalahStudio::RemoveResourceFile(const std::string& key)
+{
+  const auto resource = mProject.Resources().find(key);
+
+  if (resource == mProject.Resources().end())
+    return;
+
+  mProject.Resources().erase(resource);
+  const std::string stateValue = "resources/" + key;
+  std::vector<std::uint64_t> cleared;
+
+  for (const galah::NodeDesc& node : mProject.Graph().Description().nodes)
+  {
+    if (node.typeId != "nam_loader" && node.typeId != "ir_loader")
+      continue;
+
+    const auto it = node.state.find("default");
+
+    if (it != node.state.end() && it->second == stateValue)
+      cleared.push_back(node.id);
+  }
+
+  for (const std::uint64_t nodeId : cleared)
+    mProject.Graph().RemoveState(nodeId, "default");
+
+  mDirty = true;
+
+  if (!cleared.empty())
+    mGraphDirty.store(true, std::memory_order_release);
+
+  mStatus = "removed resource: " + key;
+  RefreshStatus();
+}
+
+void GalahStudio::AssignLoaderDefault(std::uint64_t nodeId, const std::string& path)
+{
+  const galah::NodeDesc* node = mProject.Graph().Node(nodeId);
+
+  if (node == nullptr || (node->typeId != "nam_loader" && node->typeId != "ir_loader"))
+    return;
+
+  const auto current = node->state.find("default");
+  const std::string existing = current != node->state.end() ? current->second : std::string();
+
+  if (existing == path)
+    return;
+
+  PushUndo("loader.default." + std::to_string(nodeId));
+  const bool changed =
+    path.empty() ? mProject.Graph().RemoveState(nodeId, "default")
+                 : mProject.Graph().SetState(nodeId, "default", path);
+
+  if (!changed)
+    return;
+
+  mDirty = true;
+  mGraphDirty.store(true, std::memory_order_release);
+  mStatus = path.empty() ? "default cleared" : "default: " + path;
+  RefreshStatus();
+}
+
 void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
                                  const IRECT& canvas, const galah::iplug::Theme& theme)
 {
@@ -3111,8 +3553,8 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
   IRECT column = sidebar.GetPadded(-10.f);
   const IRECT actionsArea = column.GetFromBottom(24.f);
   column = column.GetReducedFromBottom(32.f);
-  const IRECT canvasArea = column.GetFromBottom(108.f);
-  column = column.GetReducedFromBottom(116.f);
+  const IRECT canvasArea = column.GetFromBottom(136.f);
+  column = column.GetReducedFromBottom(144.f);
 
   pGraphics->AttachControl(new ITextControl(column.GetFromTop(16.f), "UI ELEMENTS", smallText));
   IRECT metaRows = column.GetReducedFromTop(22.f);
@@ -3340,6 +3782,12 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
       ApplyPreviewCalculations();
     }
   });
+
+  const IRECT resourcesRow = canvasRows.GetFromTop(24.f);
+  canvasRows = canvasRows.GetReducedFromTop(28.f);
+  pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
+    resourcesRow, [this](IControl*) { OpenResourcesModal(); }, "RESOURCES", theme,
+    theme.header, fieldText));
 
   const IRECT toggleRow = canvasRows.GetFromTop(24.f);
   const float halfWidth = (toggleRow.W() - 6.f) * 0.5f;

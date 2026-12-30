@@ -29,6 +29,9 @@ namespace galah::iplug
   std::string description;
   /** True when an exposed_file node can drive this type's "file" slot. */
   bool fileSlot = false;
+  /** Opaque state key holding a bundled default resource path (for example
+   *  "default" on the loader types); empty when the type takes none. */
+  std::string defaultStateKey;
 };
 
 /** What the editor needs to know about one processor type. */
@@ -44,6 +47,9 @@ struct NodeTypeInfo
   std::string description;
   /** True when an exposed_file node can drive this type's "file" slot. */
   bool fileSlot = false;
+  /** Opaque state key holding a bundled default resource path, empty when
+   *  the type takes none. */
+  std::string defaultStateKey;
 };
 
 /** Port surface of one node, resolved from its configured parameters. */
@@ -88,6 +94,7 @@ public:
       info.fileExtension = type.fileExtension;
       info.description = type.description;
       info.fileSlot = type.fileSlot;
+      info.defaultStateKey = type.defaultStateKey;
       mTypes.emplace(type.typeId, std::move(info));
     }
   }

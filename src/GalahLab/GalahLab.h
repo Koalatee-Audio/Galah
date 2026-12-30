@@ -94,7 +94,16 @@ private:
   void ShowNodeInfo(const std::string& typeId);
   /** Resolves/loads a referenced subgraph lab file from disk (cached). */
   const galah::GraphDesc* ResolveSubgraph(const std::string& relativePath);
-  galah::SubgraphLoader MakeSubgraphLoader();
+  galah::SubgraphLoader MakeSubgraphLoader(
+    std::map<std::string, std::vector<unsigned char>>& resourceCache,
+    std::vector<std::string>& resourceErrors);
+  /** Bundled resource files under the document's resources/ folder matching
+   *  the extension, as state values ("resources/<relative path>"). */
+  std::vector<std::string> ResourceFiles(const std::string& extension) const;
+  /** Reads one resource file for preview compilation (cached per rebuild). */
+  const std::vector<unsigned char>* LookupResourceBytes(
+    const std::string& relativePath,
+    std::map<std::string, std::vector<unsigned char>>& cache) const;
   galah::iplug::NodePorts SubgraphPorts(const galah::NodeDesc& node);
   /** Bindable rows of a subgraph node: only the exposed nodes of the
    *  referenced lab, keyed by their inner parameter path. */

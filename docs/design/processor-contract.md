@@ -371,18 +371,19 @@ Implemented in `galah/GraphState.h`:
 - File selection: `exposed_file` nodes carry `FileExposureConfig` inline;
   `GraphDesc::fileWires` targets a loader node's `"file"` slot (validated
   against `Processor::HasFileSlot`). The selected absolute path stays in the
-  target node's opaque state (`state["file"]`), so host state and presets carry
-  it with the graph. An optional `state["default"]` is the fallback when
-  `state["file"]` is unset: a plain filesystem path, or a `resources/<path>`
-  entry from the product archive. Archive resources load from the archive
-  bytes by the main-thread rebuild through `LoadModelFromMemory()` /
-  `LoadIRFromMemory()` (the path loaders and memory loaders accept the same
-  .nam and WAV formats); missing or malformed defaults are reported in the
-  `Prepare()`/`Rebuild()` error and leave the loader unloaded (pass-through)
-  while the graph still compiles. Changing a file does not use the numeric
-  parameter store: `ProductRuntime::SetExposedFile()` updates the node state
-  and requests a main-thread rebuild; the UI binds a `file_selector` element
-  to the exposed file id.
+  target node's opaque state (`state["file"]`) and is the only loader state
+  carried by host state and presets; host restore keeps it and overlays
+  design-owned state from the current archive. An optional `state["default"]`
+  is the design-time fallback when `state["file"]` is unset: a plain filesystem
+  path, or a `resources/<path>` entry from the product archive. Archive
+  resources load from the archive bytes by the main-thread rebuild through
+  `LoadModelFromMemory()` / `LoadIRFromMemory()` (the path loaders and memory
+  loaders accept the same .nam and WAV formats); missing or malformed defaults
+  are reported in the `Prepare()`/`Rebuild()` error and leave the loader
+  unloaded (pass-through) while the graph still compiles. Changing a file does
+  not use the numeric parameter store: `ProductRuntime::SetExposedFile()`
+  updates the node state and requests a main-thread rebuild; the UI binds a
+  `file_selector` element to the exposed file id.
 - A disabled node stays in the document with its parameters and wiring, but
   `Compile` runs it as a port-matched silence: the real processor is never
   executed, so a switched-off branch costs nothing on the audio thread. Its

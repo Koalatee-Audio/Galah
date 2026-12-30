@@ -56,6 +56,11 @@ public:
   std::function<void(std::uint64_t, const std::string&, double)> OnParameterChanged;
   /** A node asked for a file: (node, state key, extension). */
   std::function<void(std::uint64_t, const std::string&, const std::string&)> OnRequestFile;
+  /** Bundled resource paths offered for a node's default row, filtered by
+   *  extension (empty accepts any). */
+  std::function<std::vector<std::string>(std::uint64_t, const std::string&)> ListDefaultFiles;
+  /** A bundled default resource was chosen for a node; empty clears it. */
+  std::function<void(std::uint64_t, const std::string&)> OnDefaultFileChosen;
   /** An exposed node's inline exposure configuration changed. */
   std::function<void(std::uint64_t)> OnExposureChanged;
   /** The explode action on a subgraph node was clicked. */
@@ -100,6 +105,7 @@ private:
     bool power = false;
     bool info = false;
     bool explode = false;
+    bool defaultFile = false;
     int exposure = -1;
     int wire = -1;           // index into GraphDesc::wires
     int boundary = 0;        // 1 = graph input wire, 2 = graph output wire
@@ -141,6 +147,7 @@ private:
   ::iplug::igraphics::IRECT InfoBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT ExplodeBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT FileIconBounds(std::uint64_t id) const;
+  ::iplug::igraphics::IRECT DefaultFileIconBounds(std::uint64_t id) const;
   std::pair<float, float> FileSocketCenter(std::uint64_t id, bool output) const;
   std::pair<float, float> PortCenter(std::uint64_t id, int port, bool output) const;
 
@@ -260,5 +267,8 @@ private:
   std::uint64_t mActiveExposureNode = 0;
   int mActiveExposureField = -1;
   std::unique_ptr<::iplug::igraphics::IPopupMenu> mExposureMenu;
+  std::uint64_t mActiveDefaultNode = 0;
+  std::vector<std::string> mDefaultChoices;
+  std::unique_ptr<::iplug::igraphics::IPopupMenu> mDefaultMenu;
 };
 } // namespace galah::iplug

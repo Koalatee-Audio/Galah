@@ -469,6 +469,137 @@ void RunProductRuntimeChecks()
       brokenIrRuntime.Collect();
     }
   }
+
+  // Host state/presets persist only runtime user selections: design-owned
+  // loader defaults and fixed model/IR paths are omitted on capture and
+  // overlaid from the current archive on restore.
+  {
+    const auto makeProject = [](const std::string& namDefault,
+                                const std::string& irDefault,
+                                const std::string& fixedModel,
+                                const std::string& fixedIr)
+    {
+      StudioProject project;
+      project.Product().name = "Design State Test";
+      project.Product().uniqueId = "DsSt";
+      galah::iplug::GraphDocument& document = project.Graph();
+      const std::uint64_t namLoader = document.AddNode("nam_loader", {0.f, 0.f});
+      const std::uint64_t irLoader = document.AddNode("ir_loader", {0.f, 80.f});
+      const std::uint64_t namModel = document.AddNode("nam_model", {0.f, 160.f});
+      const std::uint64_t fixedIrNode = document.AddNode("ir", {0.f, 240.f});
+
+      if (!namDefault.empty())
+        CHECK(document.SetState(namLoader, "default", namDefault));
+      if (!irDefault.empty())
+        CHECK(document.SetState(irLoader, "default", irDefault));
+      if (!fixedModel.empty())
+        CHECK(document.SetState(namModel, "model", fixedModel));
+      if (!fixedIr.empty())
+        CHECK(document.SetState(fixedIrNode, "ir", fixedIr));
+
+      return project;
+    };
+
+    ProductRuntime runtime;
+    std::string error;
+    const StudioProject oldProject =
+      makeProject("resources/models/old.nam", "resources/irs/old.wav",
+                  "C:/models/fixed-old.nam", "C:/irs/fixed-old.wav");
+    CHECK(runtime.LoadArchive(ArchiveOf(oldProject), error));
+
+    // Capture removes all design-owned state.
+    galah::GraphDesc saved = runtime.CaptureGraph();
+    CHECK_EQ(saved.nodes.size(), std::size_t{4});
+
+    for (const galah::NodeDesc& node : saved.nodes)
+      CHECK(node.state.empty());
+
+    // Simulate a user selection, which is runtime state and must persist.
+    const std::string chosenNam = "C:/Users/test/chosen.nam";
+    const std::string chosenIr = "C:/Users/test/chosen.wav";
+
+    for (galah::NodeDesc& node : saved.nodes)
+    {
+      if (node.typeId == "nam_loader")
+        node.state["file"] = chosenNam;
+      else if (node.typeId == "ir_loader")
+        node.state["file"] = chosenIr;
+    }
+
+    // A pre-change payload could carry stale design-owned values as well.
+    galah::GraphDesc oldSaved = saved;
+
+    for (galah::NodeDesc& node : oldSaved.nodes)
+    {
+      if (node.typeId == "nam_loader")
+        node.state["default"] = "resources/models/stale.nam";
+      else if (node.typeId == "ir_loader")
+        node.state["default"] = "resources/irs/stale.wav";
+      else if (node.typeId == "nam_model")
+        node.state["model"] = "C:/models/stale.nam";
+      else if (node.typeId == "ir")
+        node.state["ir"] = "C:/irs/stale.wav";
+    }
+
+    // Restoring into an updated archive uses the current archive's design
+    // state while keeping the saved user selections.
+    const StudioProject newProject =
+      makeProject("resources/models/new.nam", "resources/irs/new.wav",
+                  "C:/models/fixed-new.nam", "C:/irs/fixed-new.wav");
+    CHECK(runtime.LoadArchive(ArchiveOf(newProject), error));
+    runtime.RestoreGraph(oldSaved);
+
+    for (const galah::NodeDesc& node : runtime.Document().Description().nodes)
+    {
+      if (node.typeId == "nam_loader")
+      {
+        CHECK(node.state.at("default") == "resources/models/new.nam");
+        CHECK(node.state.at("file") == chosenNam);
+      }
+      else if (node.typeId == "ir_loader")
+      {
+        CHECK(node.state.at("default") == "resources/irs/new.wav");
+        CHECK(node.state.at("file") == chosenIr);
+      }
+      else if (node.typeId == "nam_model")
+        CHECK(node.state.at("model") == "C:/models/fixed-new.nam");
+      else if (node.typeId == "ir")
+        CHECK(node.state.at("ir") == "C:/irs/fixed-new.wav");
+    }
+
+    // Capture after restore again omits design state.
+    const galah::GraphDesc recaptured = runtime.CaptureGraph();
+
+    for (const galah::NodeDesc& node : recaptured.nodes)
+    {
+      if (node.typeId == "nam_loader")
+        CHECK(node.state.at("file") == chosenNam);
+      else if (node.typeId == "ir_loader")
+        CHECK(node.state.at("file") == chosenIr);
+
+      CHECK(node.state.find("default") == node.state.end());
+      CHECK(node.state.find("model") == node.state.end());
+      CHECK(node.state.find("ir") == node.state.end());
+    }
+
+    // Restoring into an archive that no longer defines a design value removes
+    // the stale value instead of resurrecting it from the saved graph.
+    const StudioProject emptyProject = makeProject("", "", "", "");
+    CHECK(runtime.LoadArchive(ArchiveOf(emptyProject), error));
+    runtime.RestoreGraph(oldSaved);
+
+    for (const galah::NodeDesc& node : runtime.Document().Description().nodes)
+    {
+      CHECK(node.state.find("default") == node.state.end());
+      CHECK(node.state.find("model") == node.state.end());
+      CHECK(node.state.find("ir") == node.state.end());
+
+      if (node.typeId == "nam_loader")
+        CHECK(node.state.at("file") == chosenNam);
+      else if (node.typeId == "ir_loader")
+        CHECK(node.state.at("file") == chosenIr);
+    }
+  }
 #endif
 
   // A host parameter change on an exposed value driving a RequiresPrepare

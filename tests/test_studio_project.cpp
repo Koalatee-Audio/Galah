@@ -110,6 +110,11 @@ void RunStudioProjectChecks()
     CHECK(document.SetNodeFileExposure(exposed, config));
     CHECK(document.ConnectFile(exposed, loader, "file"));
     CHECK(document.SetState(loader, "file", "C:/models/amp.nam"));
+    CHECK(document.SetState(loader, "default", "resources/amp.nam"));
+    CHECK(document.RemoveState(loader, "default"));
+    CHECK(!document.RemoveState(loader, "default"));
+    CHECK(document.Description().nodes[1].state.find("default") ==
+          document.Description().nodes[1].state.end());
     CHECK_EQ(document.Description().fileWires.size(), std::size_t{1});
     CHECK_EQ(document.ExposedFiles().size(), std::size_t{1});
 

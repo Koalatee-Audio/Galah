@@ -1,4 +1,4 @@
-﻿#include "LabRegistry.h"
+#include "LabRegistry.h"
 
 #include <memory>
 #include <string>
@@ -345,11 +345,11 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"nam_model", "model", "nam", "Models",
      "A neural amp model: emulates an amp or pedal from a trained model."},
     {"nam_loader", "file", "nam", "Models",
-     "A neural amp model with a file the product UI can change: wire an exposed file node "
-     "to its file socket.", true},
+     "A neural amp model with a bundled default or a file the product UI can change: wire "
+     "an exposed file node to its file socket.", true, "default"},
     {"ir_loader", "file", "wav", "Models",
-     "An impulse response with a file the product UI can change: wire an exposed file node "
-     "to its file socket.", true},
+     "An impulse response with a bundled default or a file the product UI can change: wire "
+     "an exposed file node to its file socket.", true, "default"},
     {"ir", "ir", "wav", "Models",
      "An impulse response, usually a speaker cabinet, convolved with the signal."},
   };
