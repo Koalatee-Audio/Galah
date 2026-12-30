@@ -18,8 +18,8 @@ cannot click the file dialog).
 GalahStudio is one unified designer view:
 
 - The left block has product metadata, the UI element list with
-  add/edit/duplicate/delete/order actions, and canvas size/tempo/theme/layout
-  controls.
+  add/edit/duplicate/delete/order actions, canvas size/tempo controls and the
+  RESOURCES, THEME and LAYOUT/LIVE buttons.
 - The main area is the preview canvas: layout box editing is the default and
   LIVE toggles the interactive preview.
 - Add/edit open a modal built on `ModalPopupControl`, with a `ListControl` of

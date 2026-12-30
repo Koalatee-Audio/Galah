@@ -105,8 +105,8 @@ the standard registry entries.
   The packaged NAM/IR defaults follow-up closed on 2026-12-30.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
-- Completed plans (pedal vocabulary Phases 0-5 and the UI kit follow-up) are
-  reflected in the design docs and commit history; their plan files were
-  removed after completion.
+- Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the
+  packaged NAM/IR defaults follow-up) are reflected in the design docs and
+  commit history; their plan files were removed after completion.
 - Exact format versions, migration rules and rejection policy:
   `docs/design/state-versions.md`.
