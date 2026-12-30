@@ -4,9 +4,8 @@
 NAM/IR file selection, host-driven input layout and fit/scale resizable product
 windows are implemented and merged; pedal-vocabulary Phases 0-5 are complete,
 including the project v4 UI element/style set, tap tempo/action footswitches,
-tuner wiring and recipe fixtures; the UI kit follow-up plan in
-`docs/plans/ui-kit-followup.md` is complete (v4 controls/schema revised in
-place); G8 is closed with the pedal-board view deferred to G12 and Dropbear product adoption
+tuner wiring and recipe fixtures; the UI kit follow-up is complete (v4
+controls/schema revised in place); G8 is closed with the pedal-board view deferred to G12 and Dropbear product adoption
 owned by the product repository; G11 is the first product - P0-P8 done, final
 listening acceptance is still a manual check; G12 is not started).
 **Created:** 2026-12-16.
@@ -528,13 +527,12 @@ headless; `galahiplug` is the only place that may include iPlug2/IGraphics.
   Formats are listed in `docs/design/state-versions.md`.
 
 The processor, logic and UI vocabulary gaps for covering guitar/bass pedal
-families, with staged additions and acceptance, are planned in
-[`docs/plans/pedal-vocabulary.md`](pedal-vocabulary.md); all of its Phases 0-5
-are complete, including the pedal-family recipe fixtures and conventions in
-`tests/test_recipes.cpp` and `examples/std-effects/README.md` (2026-12-29).
-Follow-up UI kit cleanups, control redesigns, numeric entry, meter ranges and
-the in-place project v4 schema revision are complete; see
-[`docs/plans/ui-kit-followup.md`](ui-kit-followup.md).
+families were completed in Phases 0-5 (2026-12-29), including the pedal-family
+recipe fixtures and conventions in `tests/test_recipes.cpp` and
+`examples/std-effects/README.md`. Follow-up UI kit cleanups, control redesigns,
+numeric entry, meter ranges and the in-place project v4 schema revision are
+complete (2026-12-30). Those completed plan files were removed after
+completion; their details live in `docs/design/` and git history.
 
 Each phase must leave Dropbear Loader shippable; never a big-bang rewrite.
 
@@ -629,5 +627,5 @@ None right now.
 | 2026-12-28 | Host-driven input layout | Done | External input layouts are no longer persisted; `ProductRuntime::Prepare/Rebuild` take the host layout (DAW channel count or standalone input setting); GalahLab and GalahStudio footers carry status, test-only Mono/Stereo toggle and settings cog, with the resize-corner space reserved; merged into Develop |
 | 2026-12-28 | Product fit/scale windows | Done | Products fit/scale the designed `UiSpec` canvas centered on resize like GalahStudio's preview; `ProductPlugin` rebuilds scaled layout/theme/chrome, examples set `PLUG_HOST_RESIZE 1`, Windows standalone gets a resizable frame; merged into Develop |
 | 2026-12-29 | GalahStudio project v3 | Done | `StudioProject::kProjectVersion` bumped to 3 (adds `file_selector`), v1/v2 project JSON rejected without migration; `BinChicken.galahstudio.zip` updated; docs/tests updated and merged/pushed to Develop |
-| 2026-12-29 | Pedal vocabulary Phase 3-5 | Done | UI kit/Gallery/Studio `selector`/`tuner` elements and styles, project JSON v4 (v1-v3 rejected, BinChicken archive updated), tap-tempo/action footswitch/tuner host wiring verified with captures and validator/CLAP checks, recipe fixtures/tests/docs; see `docs/plans/pedal-vocabulary.md` |
-| 2026-12-30 | UI kit follow-up | Done | Numeric entry, dropdown ParameterFields, footswitch designs/label/LED + white LED highlight, toggle styles and `IconToggleControl`, thin sliders, meter bands/defaults/overrides, control removals, preset delete confirmation, gallery final controls, revised v4 (`icon_toggle`, optional fields, meter settings, `selector` removed); release/ASan tests, CLAP state check, VST3 validator and interactive captures passed; see `docs/plans/ui-kit-followup.md` |
+| 2026-12-29 | Pedal vocabulary Phase 3-5 | Done | UI kit/Gallery/Studio `selector`/`tuner` elements and styles, project JSON v4 (v1-v3 rejected, BinChicken archive updated), tap-tempo/action footswitch/tuner host wiring verified with captures and validator/CLAP checks, recipe fixtures/tests/docs; plan removed after completion |
+| 2026-12-30 | UI kit follow-up | Done | Numeric entry, dropdown ParameterFields, footswitch designs/label/LED + white LED highlight, toggle styles and `IconToggleControl`, thin sliders, meter bands/defaults/overrides, control removals, preset delete confirmation, gallery final controls, revised v4 (`icon_toggle`, optional fields, meter settings, `selector` removed); release/ASan tests, CLAP state check, VST3 validator and interactive captures passed; plan removed after completion |

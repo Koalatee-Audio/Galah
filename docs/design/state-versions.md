@@ -47,9 +47,9 @@ documented step instead of a silent reinterpretation.
   field's meaning or chunk layout still bumps the affected version with an
   explicit migration or rejection.
 - **Approved pre-release revision (2026-12-29, applied 2026-12-30):** project
-  JSON v4 is revised in place by `docs/plans/ui-kit-followup.md` (removing
-  `selector`, adding `icon_toggle`, Boolean `toggle` styles and optional v4
-  fields for footswitch design/LED, knob centre fill, icon toggles and meter
+  JSON v4 is revised in place by the UI kit follow-up (removing `selector`,
+  adding `icon_toggle`, Boolean `toggle` styles and optional v4 fields for
+  footswitch design/LED, knob centre fill, icon toggles and meter
   defaults/overrides) because the next work continues the UI element set
   directly rather than starting a development cycle. No v5 bump is added for
   this exception; once v4 ships, schema changes bump the version normally.

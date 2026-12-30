@@ -88,14 +88,12 @@ the standard registry entries.
 
 ## Current work/status pointers
 
-- Pedal vocabulary plan (`docs/plans/pedal-vocabulary.md`): Phases 0-5
-  complete.
-- UI kit follow-up (`docs/plans/ui-kit-followup.md`): complete (2026-12-30);
-  controls, meters, numeric entry, footers, gallery and the in-place project
-  v4 revision landed.
 - Platform plan (`docs/plans/galah-platform.md`): G0-G10 and G13 closed; G11
   final listening acceptance and G12 effects-chain/pedal-board remain.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
+- Completed plans (pedal vocabulary Phases 0-5 and the UI kit follow-up) are
+  reflected in the design docs and commit history; their plan files were
+  removed after completion.
 - Exact format versions, migration rules and rejection policy:
   `docs/design/state-versions.md`.

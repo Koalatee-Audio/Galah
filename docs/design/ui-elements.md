@@ -3,9 +3,9 @@
 **Last reviewed:** 2026-12-30.
 This is the single lookup table for `UiSpec`/`UiElementType` mapping. Keep it
 current in the same change as `UiSpec.h/.cpp`, `UiElementFactory.cpp`, validation,
-host/preview consumers or gallery rows. Project JSON v4 was revised in place by
-`docs/plans/ui-kit-followup.md` (replacing `selector` with `icon_toggle`, the
-Boolean toggle styles and the new optional element/meter fields).
+host/preview consumers or gallery rows. Project JSON v4 was revised in place
+(2026-12-30; replacing `selector` with `icon_toggle`, the Boolean toggle styles
+and the new optional element/meter fields).
 
 | Element type (JSON) | Styles (`UiStyleName` index order) | Default size (w x h) | Binding / validation | Factory mapping (`UiElementFactory`) | Host / preview consumers and notes |
 |---|---|---|---|---|---|
@@ -57,7 +57,7 @@ size, validation rule, factory control or host/tool consumer:
 1. Update `UiSpec.h/.cpp`, `UiElementFactory.cpp`, GalahStudio element editor
    and tests (`tests/test_ui_spec.cpp`, `tests/test_studio_project.cpp`,
    `tests/test_product_runtime.cpp` as applicable).
-2. Update this table and `docs/plans/ui-kit-followup.md` or the active plan.
+2. Update this table and the active plan in `docs/plans/` if one exists.
 3. Update the Gallery row and capture dark/light if a control changed.
 4. If the UI document schema changes, update `docs/design/state-versions.md`
    and the BinChicken archive as required by the current version policy.

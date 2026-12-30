@@ -118,12 +118,9 @@ current architecture and registry responsibilities are in
 element/style lookup is in
 [`docs/design/ui-elements.md`](docs/design/ui-elements.md). The
 platform plan lives in
-[`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), the processor,
-logic and UI vocabulary plan for guitar/bass pedals in
-[`docs/plans/pedal-vocabulary.md`](docs/plans/pedal-vocabulary.md), UI kit
-refinements in [`docs/plans/ui-kit-followup.md`](docs/plans/ui-kit-followup.md),
-and deferred ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md). Practical
-build, tooling and iPlug2 notes are collected in
+[`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), and deferred
+ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md). Practical build,
+tooling and iPlug2 notes are collected in
 [`docs/working-notes/README.md`](docs/working-notes/README.md).
 
 ## Installer (Windows)
