@@ -69,9 +69,11 @@ public:
     ClearStaleMeter();
 
     DrawBackground(g, mRECT);
+    DrawWidget(g);
+    // Desired/clip zones sit semi-transparent above the bars so their
+    // boundaries stay readable while the level bar is inside them.
     DrawClipZone(g, mWidgetBounds, false, nullptr);
     DrawIdealBand(g, mWidgetBounds, false, nullptr);
-    DrawWidget(g);
     DrawScale(g);
     DrawPeakOverlay(g);
     DrawClipLabel(g);
@@ -256,23 +258,35 @@ private:
       if (field.W() <= 0.f || field.H() <= 0.f)
         return;
 
-      DrawClipZone(g, field, true, pBlend);
-      DrawIdealBand(g, field, true, pBlend);
-
+      const bool vertical = mRECT.H() > mRECT.W() * 1.25f;
       const float level = std::max(left, right);
 
       if (level > 0.001f)
       {
-        const IRECT fill(field.L, field.T + 1.f, field.L + field.W() * level, field.B - 1.f);
+        const IRECT fill =
+          vertical
+            ? IRECT(field.L + 1.f, field.B - field.H() * level, field.R - 1.f, field.B)
+            : IRECT(field.L, field.T + 1.f, field.L + field.W() * level, field.B - 1.f);
         g.FillRect(level >= 0.999f ? mTheme.danger : mTheme.dimText, fill, pBlend);
       }
+
+      DrawClipZone(g, field, !vertical, pBlend);
+      DrawIdealBand(g, field, !vertical, pBlend);
 
       const float peak = std::max(mPeakValues[0], mPeakValues[1]);
 
       if (peak > 0.0001f)
       {
-        const float x = field.L + field.W() * std::clamp(peak, 0.f, 1.f);
-        g.DrawLine(mTheme.text, x, field.T, x, field.B, pBlend, 2.f);
+        if (vertical)
+        {
+          const float y = field.B - field.H() * std::clamp(peak, 0.f, 1.f);
+          g.DrawLine(mTheme.text, field.L, y, field.R, y, pBlend, 2.f);
+        }
+        else
+        {
+          const float x = field.L + field.W() * std::clamp(peak, 0.f, 1.f);
+          g.DrawLine(mTheme.text, x, field.T, x, field.B, pBlend, 2.f);
+        }
       }
 
       DrawStyledLabel(g, labelHeight, clipping, pBlend);
@@ -313,9 +327,6 @@ private:
     if (field.W() <= 0.f || field.H() <= 0.f)
       return;
 
-    DrawClipZone(g, field, false, pBlend);
-    DrawIdealBand(g, field, false, pBlend);
-
     const float barWidth = std::clamp(field.W() * 0.44f, 6.f, 22.f);
     const IRECT bar(field.MW() - barWidth * 0.5f, field.T + 1.f, field.MW() + barWidth * 0.5f,
                     field.B - 1.f);
@@ -327,11 +338,8 @@ private:
                  IRECT(bar.L, bar.B - height, bar.R, bar.B), pBlend);
     }
 
-    if (mPeakValues[0] > 0.0001f)
-    {
-      const float y = bar.B - bar.H() * std::clamp(mPeakValues[0], 0.f, 1.f);
-      g.DrawLine(mTheme.text, bar.L - 4.f, y, bar.R + 4.f, y, pBlend, 2.5f);
-    }
+    DrawClipZone(g, field, false, pBlend);
+    DrawIdealBand(g, field, false, pBlend);
 
     if (showScale)
     {
@@ -371,6 +379,12 @@ private:
       }
     }
 
+    if (mPeakValues[0] > 0.0001f)
+    {
+      const float y = bar.B - bar.H() * std::clamp(mPeakValues[0], 0.f, 1.f);
+      g.DrawLine(mTheme.text, bar.L - 4.f, y, bar.R + 4.f, y, pBlend, 2.5f);
+    }
+
     DrawStyledLabel(g, labelHeight, clipping, pBlend, body);
 
     if (clipping)
@@ -390,9 +404,6 @@ private:
     if (field.W() <= 0.f || field.H() <= 0.f)
       return;
 
-    DrawClipZone(g, field, true, pBlend);
-    DrawIdealBand(g, field, true, pBlend);
-
     const float gap = std::clamp(field.H() * 0.12f, 3.f, 6.f);
     const float barHeight = std::clamp((field.H() - gap) * 0.34f, 4.f, 14.f);
     const float totalHeight = barHeight * 2.f + gap;
@@ -403,20 +414,16 @@ private:
       const float top = barsTop + static_cast<float>(channel) * (barHeight + gap);
       const IRECT bar(field.L, top, field.R, top + barHeight);
       const float value = channel == 0 ? left : right;
-      const float peak = mPeakValues[static_cast<std::size_t>(channel)];
 
       if (value > 0.001f)
       {
         const IRECT fill(bar.L, bar.T + 1.f, bar.L + bar.W() * value, bar.B - 1.f);
         g.FillRect(value >= 0.999f ? mTheme.danger : mTheme.dimText, fill, pBlend);
       }
-
-      if (peak > 0.0001f)
-      {
-        const float x = bar.L + bar.W() * std::clamp(peak, 0.f, 1.f);
-        g.DrawLine(mTheme.text, x, bar.T - 1.f, x, bar.B + 1.f, pBlend, 2.5f);
-      }
     }
+
+    DrawClipZone(g, field, true, pBlend);
+    DrawIdealBand(g, field, true, pBlend);
 
     if (showScale)
     {
@@ -452,6 +459,19 @@ private:
           IText(fontSize, EAlign::Center, db == 0 ? mTheme.text : mTheme.dimText.WithOpacity(0.85f))
             .WithFont(mTheme.fontBody);
         g.DrawText(labelText, str.Get(), labelRect, pBlend);
+      }
+    }
+
+    for (int channel = 0; channel < 2; ++channel)
+    {
+      const float top = barsTop + static_cast<float>(channel) * (barHeight + gap);
+      const IRECT bar(field.L, top, field.R, top + barHeight);
+      const float peak = mPeakValues[static_cast<std::size_t>(channel)];
+
+      if (peak > 0.0001f)
+      {
+        const float x = bar.L + bar.W() * std::clamp(peak, 0.f, 1.f);
+        g.DrawLine(mTheme.text, x, bar.T - 1.f, x, bar.B + 1.f, pBlend, 2.5f);
       }
     }
 

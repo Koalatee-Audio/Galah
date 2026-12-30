@@ -403,6 +403,31 @@ private:
   const galah::iplug::Theme& mTheme;
 };
 
+/** Plain themed panel backdrop used to show a control's fill clearly. */
+class BackdropControl final : public ::iplug::igraphics::IControl
+{
+public:
+  BackdropControl(const ::iplug::igraphics::IRECT& bounds,
+                  const ::iplug::igraphics::IColor& fill,
+                  const ::iplug::igraphics::IColor& border)
+  : ::iplug::igraphics::IControl(bounds)
+  , mFill(fill)
+  , mBorder(border)
+  {
+    mIgnoreMouse = true;
+  }
+
+  void Draw(::iplug::igraphics::IGraphics& g) override
+  {
+    g.FillRoundRect(mFill, mRECT, 6.f);
+    g.DrawRoundRect(mBorder, mRECT, 6.f, nullptr, 1.f);
+  }
+
+private:
+  ::iplug::igraphics::IColor mFill;
+  ::iplug::igraphics::IColor mBorder;
+};
+
 /** FitText at shrinking widths, plus the rect helpers. */
 class TextHelpersControl final : public ::iplug::igraphics::IControl
 {
@@ -1416,6 +1441,9 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       new galah::iplug::DialKnobControl(knobTone, kKnobTone, theme, "Tone", knobStyle, false,
                                         false, EDirection::Vertical, 3, false),
       knobTone);
+    const IRECT fillBackdrop(knobFill.L + 4.f, knobFill.T, knobFill.R - 4.f, knobFill.B);
+    pViewport->AddChild(
+      new BackdropControl(fillBackdrop, theme.panel, theme.panelBorder), fillBackdrop);
     pViewport->AddChild(
       new galah::iplug::DialKnobControl(knobFill, kKnobFill, theme, "Filled", knobStyle, false,
                                         false, EDirection::Vertical, 0, true),
@@ -1432,16 +1460,18 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       "settings resolved from element override -> UiSpec product defaults -> built-in meter "
       "math. TunerControl(bounds, theme, label): SetPitch(frequencyHz, level) draws the nearest "
       "note, a centre-zero cents needle and an in-tune indicator; a product feeds it from "
-      "pitch_detector output parameters. The CUSTOM example uses a narrower scale and desired "
-      "band to show per-instance range settings.");
+      "pitch_detector output parameters. Mono is sized at half the stereo meter width; Compact "
+      "adapts to horizontal or vertical bounds; the CUSTOM example uses a narrower scale and "
+      "desired band to show per-instance range settings.");
     const IVStyle meterStyle = DEFAULT_STYLE.WithShowValue(false).WithLabelText(
       IText(theme.textSmall, EAlign::Center, theme.dimText).WithFont(theme.fontBody));
     const IRECT defaultRect(area.L, area.T, area.L + 72.f, area.T + 150.f);
-    const IRECT monoRect(area.L + 84.f, area.T, area.L + 164.f, area.T + 150.f);
-    const IRECT horizontalRect(area.L + 176.f, area.T, area.L + 376.f, area.T + 96.f);
-    const IRECT compactRect(area.L + 176.f, area.T + 108.f, area.L + 376.f, area.T + 132.f);
-    const IRECT tunerRect(area.L + 392.f, area.T, std::min(area.L + 592.f, area.R), area.B);
-    const IRECT customRect(area.L + 608.f, area.T, std::min(area.L + 680.f, area.R), area.T + 150.f);
+    const IRECT monoRect(area.L + 84.f, area.T, area.L + 124.f, area.T + 150.f);
+    const IRECT horizontalRect(area.L + 136.f, area.T, area.L + 336.f, area.T + 96.f);
+    const IRECT compactRect(area.L + 136.f, area.T + 108.f, area.L + 336.f, area.T + 132.f);
+    const IRECT compactVerticalRect(area.L + 348.f, area.T, area.L + 372.f, area.T + 150.f);
+    const IRECT tunerRect(area.L + 388.f, area.T, std::min(area.L + 588.f, area.R), area.B);
+    const IRECT customRect(area.L + 604.f, area.T, std::min(area.L + 676.f, area.R), area.T + 150.f);
 
     auto* defaultMeter =
       new galah::iplug::GainMeterControl(defaultRect, "OUT", meterStyle, theme);
@@ -1466,14 +1496,23 @@ void ControlGallery::Layout(IGraphics* pGraphics)
       static_cast<float>(galah::iplug::meter::kIdealLowDb),
       static_cast<float>(galah::iplug::meter::kIdealHighDb),
       galah::iplug::GainMeterControl::kCompactStyle);
+    auto* compactVerticalMeter = new galah::iplug::GainMeterControl(
+      compactVerticalRect, "", meterStyle, theme, galah::iplug::MeterScaleSide::Left,
+      static_cast<float>(galah::iplug::meter::kLowRangeDb),
+      static_cast<float>(galah::iplug::meter::kHighRangeDb),
+      static_cast<float>(galah::iplug::meter::kIdealLowDb),
+      static_cast<float>(galah::iplug::meter::kIdealHighDb),
+      galah::iplug::GainMeterControl::kCompactStyle);
     auto* customMeter = new galah::iplug::GainMeterControl(
       customRect, "CUSTOM", meterStyle, theme, galah::iplug::MeterScaleSide::Left, -60.f, 0.f,
       -30.f, -18.f, galah::iplug::GainMeterControl::kDefaultStyle);
-    mMeters = {defaultMeter, monoMeter, horizontalMeter, compactMeter, customMeter};
+    mMeters = {defaultMeter, monoMeter, horizontalMeter, compactMeter, compactVerticalMeter,
+               customMeter};
     pViewport->AddChild(defaultMeter, defaultRect);
     pViewport->AddChild(monoMeter, monoRect);
     pViewport->AddChild(horizontalMeter, horizontalRect);
     pViewport->AddChild(compactMeter, compactRect);
+    pViewport->AddChild(compactVerticalMeter, compactVerticalRect);
     pViewport->AddChild(customMeter, customRect);
     mTuner = new galah::iplug::TunerControl(tunerRect, theme, "TUNER");
     pViewport->AddChild(mTuner, tunerRect);

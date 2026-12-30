@@ -122,15 +122,15 @@ public:
 
     if (mSliderStyle == kBipolarStyle)
     {
-      const float fillLeft = std::min(position, track.MH());
-      const float fillRight = std::max(position, track.MH());
+      const float fillLeft = std::min(position, track.MW());
+      const float fillRight = std::max(position, track.MW());
 
       if (fillRight - fillLeft > 0.01f)
         g.FillRoundRect(mTheme.accent,
                         ::iplug::igraphics::IRECT(fillLeft, track.T, fillRight, track.B), 2.f,
                         pBlend);
 
-      g.DrawLine(mTheme.dimText, track.MH(), track.T - 3.f, track.MH(), track.B + 3.f, pBlend,
+      g.DrawLine(mTheme.dimText, track.MW(), track.T - 3.f, track.MW(), track.B + 3.f, pBlend,
                  1.f);
     }
     else
