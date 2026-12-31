@@ -21,7 +21,9 @@ Product authoring is split across three parts:
 Exposed parameters live in the graph as explicit `exposed_value` and
 `exposed_output` nodes configured inline in GalahLab. Exposed files use an
 explicit `exposed_file` node wired to a loader's file socket (`nam_loader` /
-`ir_loader`); a product UI `file_selector` element browses for the file and the
+`ir_loader`); graph sections can be level-calibrated with `level_probe` and
+`level_normalize` nodes (GalahLab calibrate action, GalahStudio CALIBRATE).
+A product UI `file_selector` element browses for the file and the
 selected path lives in the loader node's state; an optional `state["default"]`
 may name a bundled `resources/...` model/IR from the product archive (assigned
 in GalahLab or GalahStudio's RESOURCES modal, and treated as design data rather

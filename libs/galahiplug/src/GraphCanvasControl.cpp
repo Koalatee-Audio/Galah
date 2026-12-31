@@ -209,12 +209,28 @@ void GraphCanvasControl::UpdateLiveValues()
 
     for (int row = 0; row < static_cast<int>(parameters.size()); ++row)
     {
+      const std::string& parameterId = parameters[static_cast<std::size_t>(row)].id;
+
+      if (NodePickerField* picker = FindPickerField(node.id, row))
+      {
+        picker->SetReadOnly(IsParameterDriven(node.id, parameterId));
+
+        if (picker == mActivePickerField)
+          continue;
+
+        double value = 0.0;
+
+        if (ReadLiveParameter && ReadLiveParameter(node.id, parameterId, value))
+          picker->SetValue(value);
+
+        continue;
+      }
+
       ParameterField* field = FindField(node.id, row);
 
       if (field == nullptr)
         continue;
 
-      const std::string& parameterId = parameters[static_cast<std::size_t>(row)].id;
       field->SetReadOnly(IsParameterDriven(node.id, parameterId));
 
       if (field == mActiveField)
@@ -232,7 +248,17 @@ void GraphCanvasControl::RefreshFields()
 {
   mFieldsRevision = -1;
   mActiveField = nullptr;
+  mActivePickerField = nullptr;
   RebuildFields();
+  SetDirty(false);
+}
+
+void GraphCanvasControl::SetCalibratingNode(std::uint64_t nodeId)
+{
+  if (mCalibratingNode == nodeId)
+    return;
+
+  mCalibratingNode = nodeId;
   SetDirty(false);
 }
 
@@ -340,6 +366,10 @@ IRECT GraphCanvasControl::ParameterRowBounds(std::uint64_t id, int row) const
 IRECT GraphCanvasControl::ParameterValueBounds(std::uint64_t id, int row) const
 {
   const IRECT bounds = ParameterRowBounds(id, row);
+
+  if (const ::galah::iplug::NodePickerField* picker = FindPickerField(id, row))
+    return picker->ValueBounds(bounds);
+
   const ::galah::iplug::ParameterField* field = FindField(id, row);
   return field != nullptr ? field->ValueBounds(bounds)
                           : bounds.GetFromRight(92.f).GetPadded(0.f, -3.f, 0.f, -3.f);
@@ -629,7 +659,9 @@ void GraphCanvasControl::RebuildFields()
 
   mFieldsRevision = mDocument.Revision();
   mFields.clear();
+  mPickerFields.clear();
   mActiveField = nullptr;
+  mActivePickerField = nullptr;
 
   for (const NodeDesc& node : mDocument.Description().nodes)
   {
@@ -699,6 +731,29 @@ void GraphCanvasControl::RebuildFields()
       }
 
       value = galah::SnapToDomain(desc, value);
+
+      if (node.typeId == "level_normalize" && desc.id == "probe")
+      {
+        auto picker = std::make_unique<::galah::iplug::NodePickerField>(
+          desc, mTheme, [this]() { return ProbeChoices(); });
+        picker->SetValue(value);
+        picker->OnChange = [this, nodeId = node.id, parameterId = desc.id](double newValue)
+        {
+          if (OnBeforeEdit)
+            OnBeforeEdit("param:" + std::to_string(nodeId) + ":" + parameterId);
+
+          mDocument.SetParameter(nodeId, parameterId, newValue);
+          ApplyParameterLimits(nodeId, parameterId);
+
+          if (OnParameterChanged)
+            OnParameterChanged(nodeId, parameterId, newValue);
+
+          SetDirty(false);
+        };
+        mPickerFields[{node.id, row}] = std::move(picker);
+        continue;
+      }
+
       auto field = std::make_unique<::galah::iplug::ParameterField>(desc, mTheme);
       if (galah::IsSubgraphNodeType(node.typeId) && !desc.name.empty())
         field->SetLabel(desc.name);
@@ -812,6 +867,40 @@ void GraphCanvasControl::ApplyParameterLimits(std::uint64_t id,
   return it != mFields.end() ? it->second.get() : nullptr;
 }
 
+::galah::iplug::NodePickerField* GraphCanvasControl::FindPickerField(std::uint64_t id,
+                                                                     int row) const
+{
+  const auto it = mPickerFields.find({id, row});
+  return it != mPickerFields.end() ? it->second.get() : nullptr;
+}
+
+std::vector<::galah::iplug::NodePickerItem> GraphCanvasControl::ProbeChoices() const
+{
+  std::vector<::galah::iplug::NodePickerItem> items;
+  const std::vector<galah::NodeDesc>& nodes = mDocument.Description().nodes;
+
+  for (int index = 0; index < static_cast<int>(nodes.size()); ++index)
+  {
+    const galah::NodeDesc& node = nodes[static_cast<std::size_t>(index)];
+
+    if (node.typeId != "level_probe")
+      continue;
+
+    std::string label = node.name;
+
+    if (label.empty())
+    {
+      const std::string typeTitle = UpperCase(node.typeId);
+      const std::uint64_t shownId = node.id != 0 ? node.id : static_cast<std::uint64_t>(index + 1);
+      label = typeTitle + " #" + std::to_string(shownId);
+    }
+
+    items.push_back({static_cast<double>(node.id), label});
+  }
+
+  return items;
+}
+
 IRECT GraphCanvasControl::TrashBounds(std::uint64_t id) const
 {
   const IRECT bounds = NodeBounds(id);
@@ -836,6 +925,11 @@ IRECT GraphCanvasControl::ExplodeBounds(std::uint64_t id) const
 {
   const IRECT bounds = NodeBounds(id);
   return IRECT(bounds.R - 50.f, bounds.T + 7.f, bounds.R - 32.f, bounds.T + 25.f);
+}
+
+IRECT GraphCanvasControl::CalibrateBounds(std::uint64_t id) const
+{
+  return ExplodeBounds(id);
 }
 
 IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
@@ -2012,6 +2106,14 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
       return hit;
     }
 
+    if (node.typeId == "level_normalize" && CalibrateBounds(node.id).Contains(x, y))
+    {
+      Hit hit;
+      hit.node = node.id;
+      hit.calibrate = true;
+      return hit;
+    }
+
     if (!info->fileStateKey.empty() && FileIconBounds(node.id).Contains(x, y))
       return {node.id, -1, -1, false, false, true};
 
@@ -2215,6 +2317,16 @@ void GraphCanvasControl::Draw(IGraphics& g)
           IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(kRemixIconFont),
           kIconRiNodeTree, false, mTheme.text);
       }
+
+      if (node.typeId == "level_normalize")
+      {
+        const bool busy = mCalibratingNode == node.id;
+        IconButtonControl::DrawGlyph(
+          g, CalibrateBounds(node.id).GetTranslated(offsetX, offsetY),
+          IText(mTheme.textSmall, EAlign::Center, busy ? mTheme.accent : mTheme.dimText)
+            .WithFont(kRemixIconFont),
+          busy ? kIconRiLoader4Line : kIconRiEqualizerLine, false, mTheme.text);
+      }
     }
 
     if (info == nullptr)
@@ -2245,10 +2357,14 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     for (int row = 0; row < static_cast<int>(parameters.size()); ++row)
     {
-      ::galah::iplug::ParameterField* field = FindField(node.id, row);
-
-      if (field != nullptr)
+      if (::galah::iplug::NodePickerField* picker = FindPickerField(node.id, row))
+      {
+        picker->Draw(g, ParameterRowBounds(node.id, row).GetTranslated(offsetX, offsetY));
+      }
+      else if (::galah::iplug::ParameterField* field = FindField(node.id, row))
+      {
         field->Draw(g, ParameterRowBounds(node.id, row).GetTranslated(offsetX, offsetY));
+      }
 
       // Control sockets sit on short stems outside the row edges so they
       // never crowd the parameter label or value field.
@@ -2701,6 +2817,15 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     return;
   }
 
+  if (hit.calibrate)
+  {
+    if (OnCalibrateNode)
+      OnCalibrateNode(hit.node);
+
+    SetDirty(false);
+    return;
+  }
+
   if (hit.file)
   {
     const NodeDesc* node = FindNode(hit.node);
@@ -2835,11 +2960,16 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
       return;
     }
 
-    if (::galah::iplug::ParameterField* field = FindField(hit.node, hit.parameter))
-    {
-      const IRECT row = ParameterRowBounds(hit.node, hit.parameter)
-                          .GetTranslated(mRECT.L - mPanX, mRECT.T - mPanY);
+    const IRECT row = ParameterRowBounds(hit.node, hit.parameter)
+                        .GetTranslated(mRECT.L - mPanX, mRECT.T - mPanY);
 
+    if (::galah::iplug::NodePickerField* picker = FindPickerField(hit.node, hit.parameter))
+    {
+      mActivePickerField = picker;
+      picker->OpenEditor(*this, row);
+    }
+    else if (::galah::iplug::ParameterField* field = FindField(hit.node, hit.parameter))
+    {
       mActiveField = field;
       field->OpenEditor(*this, row);
     }
@@ -3226,6 +3356,11 @@ void GraphCanvasControl::OnPopupMenuSelection(IPopupMenu* pSelectedMenu, int /*v
     mActiveExposureNode = 0;
     mActiveExposureField = -1;
     mExposureMenu.reset();
+  }
+  else if (mActivePickerField != nullptr)
+  {
+    mActivePickerField->CompleteMenu(pSelectedMenu);
+    mActivePickerField = nullptr;
   }
   else if (mActiveField != nullptr)
   {

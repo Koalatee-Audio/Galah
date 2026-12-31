@@ -41,9 +41,13 @@ an optional product-level `meter` object with the same four dB keys.
 - `OuterRoundedTabSwitchControl` is the rounded tab-strip variant
   (`TabSwitchControl.h`), currently toolkit/gallery-only.
 - `DialKnobControl`, `SliderControl`, `GainMeterControl`, `ParameterField`,
-  `Dialog`/modal controls, `PresetDropdownControl`/`PresetMenuModal` (delete
-  opens the shared `ConfirmModal`), `ProductChromePlaceholderControl` and
-  drawing helpers are demonstrated in `examples/ControlGallery`.
+  `NodePickerField` (editor node-reference dropdown used for `level_normalize`
+  `probe`, with live names and `TYPE #id` fallback), `Dialog`/modal controls,
+  `PresetDropdownControl`/`PresetMenuModal` (delete opens the shared
+  `ConfirmModal`), `ProductChromePlaceholderControl` and drawing helpers are
+  demonstrated in `examples/ControlGallery`. `CalibrationRunner` is the shared
+  headless async runner behind the GalahLab/GalahStudio calibration actions;
+  it is not a UI element.
 - `PresetMenuModal` delete now opens the shared `ConfirmModal`; cancelling
   returns to the preset browser and confirming deletes the loaded user preset.
 - `UiSpec` colors are plain `UiColor` data because `UiSpec.cpp` compiles

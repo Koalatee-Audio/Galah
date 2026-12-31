@@ -59,8 +59,10 @@ handoff are implemented and documented below.
   enabled flags, resolved ports/layouts, internal wiring, target settings and
   `ProcessSetup`, excluding names, positions and the target's own `gain_db`.
   Diagnostics name the affected `level_normalize` node; nested dependency
-  cycles and failed inner normalizers produce per-node errors. Unit-tested by
-  `tests/test_graph_calibration.cpp`.
+  cycles and failed inner normalizers produce per-node errors. Each result
+  lists `innerNormalizerIds` for nested normalizers inside its slice, and the
+  optional final `cancelled` callback lets a UI job stop between render blocks.
+  Unit-tested by `tests/test_graph_calibration.cpp`.
 - `galah/RuntimeGraph.h` - `Compile` diagnostics and `RuntimeGraph`, which is
   itself a `Processor`: dependency-order evaluation (strongly connected
   components run sample by sample), liveness-based buffer reuse, PDC delay

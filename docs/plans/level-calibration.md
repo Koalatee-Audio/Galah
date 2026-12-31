@@ -1,6 +1,6 @@
 # Graph level calibration and normalization
 
-**Status:** in progress (Phases 1-3 implemented; interactive rename click check pending; Phase 4 next)
+**Status:** in progress (Phases 0-4 implemented/verified; Phase 5 next)
 **Created:** 2026-12-30.
 **Updated:** 2026-12-31.
 **Dependencies:** none beyond the current build; Phase 0 (node names/format
@@ -238,7 +238,7 @@ read-only layout query API on `RuntimeGraph`).
 
 ## Implementation phases
 
-- [ ] **Phase 0 - Node names and format bump.**
+- [x] **Phase 0 - Node names and format bump.**
   - [x] `NodeDesc::name`; graph chunk/JSON v10, GalahLab doc v12, migrations
     from graph v7-v9 and lab v9-v11 (empty names), codec round-trip/migration/
     rejection tests, `GraphDocument::SetNodeName` (no revision bump);
@@ -246,8 +246,9 @@ read-only layout query API on `RuntimeGraph`).
     embedded-graph coverage. Built, `ctest --preset release` passed.
   - [x] Canvas header name display (type caption when renamed) + inline name
     row rename with undo/dirty wiring; off-screen capture verified layout for
-    named, unnamed and exposed nodes. Click-to-edit text-entry interaction is
-    covered by the shared text-entry path but still needs a manual/Roam check.
+    named, unnamed and exposed nodes. Interactive click-to-edit rename and
+    Ctrl+Z undo verified in Roam (2026-12-31), including live picker-label
+    update on rename.
   - [x] Docs-sync for `state-versions.md`, `architecture.md`, README,
     working notes and this plan.
 - [x] **Phase 1 - Calibration math engine.**
@@ -273,12 +274,17 @@ read-only layout query API on `RuntimeGraph`).
     diagnostic queries, `Processor::Diagnostic()`/`TailSeconds()` (IR and
     reverb tails), loader diagnostic capture in all three registries and
     `ArchiveResources`, and tests in `tests/test_graph_calibration.cpp`.
-- [ ] **Phase 4 - Editor integration (GalahLab + GalahStudio).**
+- [x] **Phase 4 - Editor integration (GalahLab + GalahStudio).**
   - Node picker control, names in picker, calibration action, async runner with
     cancel/stale-result rejection, UI parameter update/redraw; Gallery row and
     `ui-elements.md` if public control; build, off-screen captures for names,
     picker and calibration result readout; interactive check only in Roam or
-    with explicit approval if needed.
+    with explicit approval if needed. Implemented `NodePickerField` and the
+    `CalibrationRunner`/apply helpers in `galahiplug`; GalahLab has per-node
+    picker and calibrate action with live output readout, GalahStudio has a
+    CALIBRATE action updating the packaged lab and preview, and the Control
+    Gallery has a picker row. Built and captured (release/ASan pending for
+    Phase 6); interactions verified in Roam.
 - [ ] **Phase 5 - Host integration.**
   - `ProductRuntime`/`ProductPlugin` calibration action `normalize:<id>`,
     exposed-gain UI/host-parameter sync, `auto_recalibrate` rebuild hook and
@@ -314,3 +320,4 @@ read-only layout query API on `RuntimeGraph`).
 | 2026-12-31 | Phase 1 | Implemented | Added `galah/LevelCalibration.h/.cpp`: deterministic pink probe with shared left seed, tail sizing, streaming meter (RMS/power level, BS.1770-style K-weighted gated loudness, 4x oversampled peak with flush), latency discard and gain/ceiling/max-gain/floor rules. Stereo averages channel power for level and loudness (mono-compatible) and takes peak as channel max. Unit tests cover probe determinism/levels, tail, known signal levels, stereo, latency/chunking/idempotent finish, loudness/K-weight/gating/absolute gate, inter-sample peak, and all clamp rules. Release and ASan test suites passed. |
 | 2026-12-31 | Phase 2 | Implemented | Added `galah/LevelCalibrationNodes.h/.cpp` (`level_probe` bit-identical passthrough; `level_normalize` with probe/targets/limits/metric/auto-recalibrate/gain_db and Output result parameters, 10 ms gain smoothing), `Processor::ValidateNodeReferences` compile-time probe-reference checking (integer id of an existing `level_probe` in the same graph, `InvalidParameter` otherwise), and registration in both lab registries with palette descriptions plus the standard registry. Unit tests cover descriptors/defaults/labels, mono/stereo passthrough and gain, smoothing/Reset, graph write-through, layout propagation, probe validation errors and registry entries. Built; release and ASan test suites passed. |
 | 2026-12-31 | Phase 3 | Implemented | Added `galah/GraphCalibration.h/.cpp` (slice extraction, scratch compile/prepare/render, current-value and effective-enabled copy, silent boundary inputs preserving live layouts, nested bottom-up gains with cycle/inner-failure diagnostics, result and fingerprint APIs) and `tests/test_graph_calibration.cpp`. Added `RuntimeGraph` resolved layout/port-count/tail/diagnostic queries, `Processor::TailSeconds()` for IR/reverb tails and `SetDiagnostic()` captured during compilation, and loader diagnostic capture in all registries and `ArchiveResources` (also fixed the map-overload lookup lifetime). Release and ASan test suites passed. |
+| 2026-12-31 | Phase 4 | Implemented | Added `galahiplug/NodePickerField` (probe picker with live labels, fallback `TYPE #id` and missing/none display), `galahiplug/CalibrationRunner` (worker thread, cancellation/supersede, UI-thread validation and fingerprint-checked apply helpers with nested-normalizer consistency), `GraphCalibration` cancellation + `innerNormalizerIds`, GalahLab per-node calibrate action/busy glyph/result readout, GalahStudio CALIBRATE action over the packaged lab, and a Control Gallery picker row. Release build/tests passed; Roam captures verified renamed header/picker label, picker dropdown, calibration readout and Studio action; ASan verification carries to Phase 6. |

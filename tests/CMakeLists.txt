@@ -62,6 +62,7 @@ target_compile_features(galah_tests PRIVATE cxx_std_20)
 # compile into the test executable without iPlug2 or the editor.
 if(TARGET galahhost)
   target_sources(galah_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/CalibrationRunner.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/GraphDocument.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/StudioProject.cpp
     ${CMAKE_SOURCE_DIR}/libs/galahiplug/src/UiSpec.cpp

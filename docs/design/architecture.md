@@ -56,7 +56,13 @@ galah (headless DSP, graph, runtime)
    `level_normalize` node's probe-to-input slice, renders the deterministic
    probe through a scratch graph built with the same registry and resolved
    layouts, and returns per-node gain/measurement/fingerprint results without
-   touching the live audio graph.
+   touching the live audio graph. `galahiplug/CalibrationRunner` wraps it for
+   tools: a worker thread with cancellation/supersede, UI-thread completion
+   polling, fingerprint-checked stale rejection, and shared apply helpers that
+   update `GraphDocument` plus the live parameter store (including nested
+   normalizer gains). GalahLab exposes a per-node picker/calibrate action and
+   live result readout; GalahStudio exposes a CALIBRATE action for the packaged
+   lab graph and preview.
 4. **Products:** `ProductRuntime` loads a `StudioProject` archive, builds the
    graph and host parameter namespace, and prepares/rebuilds it when required.
    During compile it wraps the registry with `ArchiveResources` so loader
@@ -119,16 +125,19 @@ the standard registry entries.
   calibration/normalization (`level_probe` + `level_normalize`, shared offline
   calibration pass). Phase 0 (node display names, graph chunk/JSON v10,
   GalahLab document v12, inline name row) is implemented and built/tested with
-  layout capture; interactive rename click check remains before closing the
-  phase. Phase 1 (calibration math engine `galah/LevelCalibration`: probe,
+  layout capture; interactive rename click-to-edit and undo were verified in
+  Roam. Phase 1 (calibration math engine `galah/LevelCalibration`: probe,
   meter, gain rules) is implemented and built/tested (release and ASan). Phase
   2 (`level_probe`/`level_normalize` nodes, parameter/output descriptors,
   `probe` reference validation and registrations) is implemented and
   built/tested (release and ASan). Phase 3 (slice extraction and calibration
   service `galah/GraphCalibration`, runtime layout/tail/diagnostic queries and
-  tests) is implemented and built/tested (release and ASan); Phase 4 (editor
-  integration in GalahLab/GalahStudio) is next. G12 waits until the plan is
-  done or paused.
+  tests) is implemented and built/tested (release and ASan). Phase 4 (editor
+  integration in GalahLab/GalahStudio: `NodePickerField`, `CalibrationRunner`,
+  per-node calibrate action, Studio CALIBRATE action, Gallery picker row) is
+  implemented, built/tested and captured, with Roam interaction verified;
+  ASan verification carries into Phase 6. Phase 5 (host integration) is next.
+  G12 waits until the plan is done or paused.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the

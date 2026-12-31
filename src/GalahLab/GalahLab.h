@@ -15,6 +15,7 @@
 #include "galah/RuntimeGraph.h"
 #include "galah/Subgraph.h"
 
+#include "galahiplug/CalibrationRunner.h"
 #include "galahiplug/GraphDocument.h"
 #include "galahiplug/Modal.h"
 #include "galahiplug/NodeCatalog.h"
@@ -110,6 +111,17 @@ private:
   std::vector<galah::ParameterDesc> SubgraphParameters(const galah::NodeDesc& node);
   /** Flattens a subgraph node into the current graph. */
   void ExplodeSubgraphNode(std::uint64_t nodeId);
+  /** Starts async level calibration for one `level_normalize` node. */
+  void CalibrateNode(std::uint64_t nodeId);
+  /** Compiles and prepares a stable live clone for the calibration worker. */
+  bool CompileCalibrationGraph(const galah::GraphDesc& snapshot,
+                               const galah::ProcessSetup& setup,
+                               galah::ProcessorRegistry& registry,
+                               std::shared_ptr<const galah::RuntimeGraph>& live,
+                               std::string& error);
+  galah::ProcessSetup CurrentProcessSetup() const;
+  void CancelCalibration();
+  void ApplyCalibrationCompletion(const galah::iplug::CalibrationCompletion& completion);
 
   // Undo/redo: full snapshots of the graph document.
   struct DocumentSnapshot
@@ -176,6 +188,7 @@ private:
   galah::GraphHandoff mHandoff;
   galah::RuntimeGraph* mActiveGraph = nullptr; // Owned by mHandoff.
   std::vector<galah::ParameterInfo> mParameters;
+  galah::iplug::CalibrationRunner mCalibrationRunner;
   DocumentHistory mGraphHistory;
   std::string mStatus;
   std::atomic<bool> mGraphDirty{false};

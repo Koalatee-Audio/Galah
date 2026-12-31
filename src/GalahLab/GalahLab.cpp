@@ -666,6 +666,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
       if (index >= 0)
         ShowNodeInfo(mDocument.Description().nodes[static_cast<std::size_t>(index)].typeId);
     };
+    canvasControl->OnCalibrateNode = [this](std::uint64_t nodeId) { CalibrateNode(nodeId); };
     canvasControl->OnRequestRemoveNode = [this](std::uint64_t nodeId)
     {
       mConfirm->Show("Remove node?", "The node and its connections are removed.", "DELETE",
@@ -956,6 +957,8 @@ void GalahLab::OnIdle()
 #endif
   }
 
+  mCalibrationRunner.Poll();
+
 #if IPLUG_DSP
   // A retired graph may still be fading out; collect only once it is done.
   if (mFadeRemaining.load(std::memory_order_acquire) == 0)
@@ -1075,6 +1078,7 @@ void GalahLab::AddNode(const std::string& typeId)
 
 void GalahLab::NewDocument()
 {
+  CancelCalibration();
   ClearHistories();
   mRequiresPrepareSync.store(false, std::memory_order_release);
   mDocumentPath.clear();
@@ -1196,6 +1200,7 @@ void GalahLab::LoadDocument()
 
       if (mDocument.LoadGraphDocumentJson(json, error))
       {
+        CancelCalibration();
         ClearHistories();
         mRequiresPrepareSync.store(false, std::memory_order_release);
         mDocumentPath = file;
@@ -1381,6 +1386,222 @@ void GalahLab::RebuildGraph(bool fade)
   RefreshStatus();
 }
 
+galah::ProcessSetup GalahLab::CurrentProcessSetup() const
+{
+  const double sampleRate = mSampleRate.load(std::memory_order_relaxed);
+  return {sampleRate > 0.0 ? sampleRate : 48000.0, kMaxBlockSize};
+}
+
+bool GalahLab::CompileCalibrationGraph(const galah::GraphDesc& snapshot,
+                                       const galah::ProcessSetup& setup,
+                                       galah::ProcessorRegistry& registry,
+                                       std::shared_ptr<const galah::RuntimeGraph>& live,
+                                       std::string& error)
+{
+#if IPLUG_DSP
+  registry = galah::lab::MakeLabRegistry();
+  std::map<std::string, std::vector<unsigned char>> resourceCache;
+  std::vector<std::string> resourceErrors;
+  galah::host::RegisterArchiveResourceLoaders(
+    registry,
+    [this, &resourceCache](const std::string& relative)
+    { return LookupResourceBytes(relative, resourceCache); },
+    [&resourceErrors](const std::string& message) { resourceErrors.push_back(message); });
+  galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader(resourceCache, resourceErrors);
+  std::vector<std::string> subgraphErrors;
+
+  if (!galah::ValidateSubgraphs(snapshot, subgraphLoader, subgraphErrors))
+  {
+    error = subgraphErrors.empty() ? "subgraph error" : subgraphErrors.front();
+    return false;
+  }
+
+  galah::RegisterSubgraph(registry, std::move(subgraphLoader));
+  galah::CompileResult compiled = galah::Compile(snapshot, registry);
+
+  if (!compiled.graph)
+  {
+    error = "compile failed";
+
+    for (const galah::GraphError& compileError : compiled.errors)
+      error += " | " + compileError.message;
+
+    return false;
+  }
+
+  compiled.graph->Prepare(setup);
+  compiled.graph->Reset();
+  live = std::shared_ptr<const galah::RuntimeGraph>(std::move(compiled.graph));
+  return true;
+#else
+  (void)snapshot;
+  (void)setup;
+  (void)registry;
+  (void)live;
+  error = "calibration needs the standalone editor";
+  return false;
+#endif
+}
+
+void GalahLab::CancelCalibration()
+{
+  mCalibrationRunner.Cancel();
+
+  if (mCanvas != nullptr)
+    mCanvas->SetCalibratingNode(0);
+}
+
+void GalahLab::CalibrateNode(std::uint64_t nodeId)
+{
+#if IPLUG_DSP
+  const int index = mDocument.IndexOf(nodeId);
+
+  if (index < 0 ||
+      mDocument.Description().nodes[static_cast<std::size_t>(index)].typeId !=
+        "level_normalize")
+    return;
+
+  if (mActiveGraph == nullptr)
+  {
+    mStatus = "calibrate: graph is not compiled";
+    RefreshStatus();
+    return;
+  }
+
+  if (mGraphDirty.exchange(false, std::memory_order_acq_rel))
+  {
+    if (mRequiresPrepareSync.exchange(false, std::memory_order_acq_rel))
+      SyncRequiresPrepareToDocument();
+
+    RebuildGraph(false);
+    RefreshCanvas();
+
+    if (mActiveGraph == nullptr)
+      return;
+  }
+
+  const galah::NodeDesc& node =
+    mDocument.Description().nodes[static_cast<std::size_t>(index)];
+  const std::uint64_t targetStableId = node.id;
+
+  if (targetStableId == 0)
+  {
+    mStatus = "calibrate: node has no stable id";
+    RefreshStatus();
+    return;
+  }
+
+  const galah::ProcessSetup setup = CurrentProcessSetup();
+  const galah::GraphDesc snapshot = mActiveGraph->CaptureState();
+  galah::ProcessorRegistry registry;
+  std::shared_ptr<const galah::RuntimeGraph> live;
+  std::string error;
+
+  if (!CompileCalibrationGraph(snapshot, setup, registry, live, error))
+  {
+    mStatus = "calibrate: " + error;
+    RefreshStatus();
+    return;
+  }
+
+  if (mCanvas != nullptr)
+    mCanvas->SetCalibratingNode(targetStableId);
+
+  mStatus = "calibrating...";
+  RefreshStatus();
+
+  mCalibrationRunner.Start(
+    targetStableId, snapshot, std::move(live), std::move(registry), setup,
+    [this, targetStableId, setup](const galah::GraphCalibrationResult& result)
+    {
+      if (mActiveGraph == nullptr)
+        return false;
+
+      const galah::GraphDesc current = mActiveGraph->CaptureState();
+      const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResults(
+        current, *mActiveGraph, setup, result, targetStableId);
+      return !accepted.empty();
+    },
+    [this](galah::iplug::CalibrationCompletion completion)
+    { ApplyCalibrationCompletion(completion); });
+  RefreshCanvas();
+#else
+  (void)nodeId;
+#endif
+}
+
+void GalahLab::ApplyCalibrationCompletion(
+  const galah::iplug::CalibrationCompletion& completion)
+{
+#if IPLUG_DSP
+  if (mCanvas != nullptr)
+    mCanvas->SetCalibratingNode(0);
+
+  const galah::NodeCalibrationResult* target =
+    completion.result.FindByStableId(completion.nodeStableId);
+
+  if (target != nullptr && !target->Succeeded())
+  {
+    mStatus = "calibrate failed: " + target->error;
+    RefreshCanvas();
+    RefreshStatus();
+    return;
+  }
+
+  if (completion.stale)
+  {
+    mStatus = "calibration stale: the graph changed";
+    RefreshCanvas();
+    RefreshStatus();
+    return;
+  }
+
+  if (mActiveGraph == nullptr)
+  {
+    mStatus = "calibration stale: the graph is not compiled";
+    RefreshCanvas();
+    RefreshStatus();
+    return;
+  }
+
+  const galah::GraphDesc current = mActiveGraph->CaptureState();
+  const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResults(
+    current, *mActiveGraph, CurrentProcessSetup(), completion.result,
+    completion.nodeStableId);
+
+  if (accepted.empty())
+  {
+    mStatus = "calibration stale: the graph changed";
+    RefreshCanvas();
+    RefreshStatus();
+    return;
+  }
+
+  PushUndo();
+  const galah::iplug::CalibrationApplyReport report = galah::iplug::ApplyCalibrationResults(
+    mDocument, mActiveGraph, completion.result, accepted, completion.nodeStableId);
+
+  if (report.applied)
+  {
+    mDirty = true;
+    char text[160] = {};
+    std::snprintf(text, sizeof(text), "calibrated: gain %+.1f dB, measured %.1f dB%s",
+                  report.gainDb, report.measuredDb, report.clamped ? " (limited)" : "");
+    mStatus = text;
+  }
+  else
+  {
+    mStatus = report.error.empty() ? "calibration stale: the graph changed"
+                                   : "calibrate failed: " + report.error;
+  }
+
+  RefreshCanvas();
+  RefreshStatus();
+#else
+  (void)completion;
+#endif
+}
+
 void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId,
                                     double value)
 {
@@ -1434,6 +1655,7 @@ void GalahLab::RefreshCanvas()
   if (mCanvas != nullptr)
   {
     mCanvas->RefreshFields();
+    mCanvas->SetCalibratingNode(mCalibrationRunner.ActiveNode());
 
     if (mActiveGraph != nullptr)
     {
@@ -1539,6 +1761,7 @@ void GalahLab::PushUndo(const std::string& key)
 
 void GalahLab::Restore(const DocumentSnapshot& snapshot)
 {
+  CancelCalibration();
   mRequiresPrepareSync.store(false, std::memory_order_release);
   mDocument = snapshot.document;
   mDirty = true;

@@ -16,6 +16,7 @@
 #include "galah/Subgraph.h"
 
 #include "galahhost/TapTempo.h"
+#include "galahiplug/CalibrationRunner.h"
 #include "galahiplug/StudioProject.h"
 #include "galahiplug/Modal.h"
 #include "galahiplug/TunerControl.h"
@@ -23,6 +24,7 @@
 
 namespace galah::iplug
 {
+class ActionButtonControl;
 class ConfirmModal;
 class ElementEditorModal;
 class GainMeterControl;
@@ -144,6 +146,18 @@ private:
   /** Seeds the editable theme overrides from the preview and opens the theme
    *  editor. */
   void OpenThemeEditor();
+  /** Runs the shared async calibration service for the project's
+   *  `level_normalize` nodes and applies the results to the packaged lab. */
+  void CalibrateGraphLevels();
+  bool CompileCalibrationGraph(const galah::GraphDesc& snapshot,
+                               const galah::ProcessSetup& setup,
+                               galah::ProcessorRegistry& registry,
+                               std::shared_ptr<const galah::RuntimeGraph>& live,
+                               std::string& error);
+  galah::ProcessSetup CurrentProcessSetup() const;
+  void CancelCalibration();
+  void ApplyCalibrationCompletion(const galah::iplug::CalibrationCompletion& completion);
+  void RefreshCalibrateButton();
 
   // Undo/redo: full snapshots of the project graph and the UI element
   // selection.
@@ -177,6 +191,7 @@ private:
   galah::iplug::ListControl* mUiElementList = nullptr;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::IconToggleControl* mInputButton = nullptr;
+  galah::iplug::ActionButtonControl* mCalibrateButton = nullptr;
   // Element list scroll offset, kept across the layout rebuilds a selection
   // triggers so the selected row stays visible.
   float mUiElementListScroll = 0.f;
@@ -239,6 +254,7 @@ private:
   galah::GraphHandoff mHandoff;
   galah::RuntimeGraph* mActiveGraph = nullptr; // Owned by mHandoff.
   std::vector<galah::ParameterInfo> mParameters;
+  galah::iplug::CalibrationRunner mCalibrationRunner;
   // Preview meters fed from the graph store in OnIdle (rebuilt on every layout).
   struct PreviewMeter
   {

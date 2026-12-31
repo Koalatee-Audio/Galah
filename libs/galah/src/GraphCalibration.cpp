@@ -698,9 +698,15 @@ std::string JoinCompileErrors(const std::vector<GraphError>& errors)
 
 bool RenderScratch(const GraphDesc& scratch, const ScratchInfo& info, const GraphDesc& working,
                    const RuntimeGraph& live, const ProcessSetup& setup, NodeId targetNode,
-                   const ProcessorRegistry& registry, CalibrationMeasurement& measurement,
-                   std::string& reason)
+                   const ProcessorRegistry& registry, const CalibrationCancelFunc& cancelled,
+                   CalibrationMeasurement& measurement, std::string& reason)
 {
+  if (cancelled && cancelled())
+  {
+    reason = "calibration cancelled";
+    return false;
+  }
+
   CompileResult compiled = Compile(scratch, registry);
 
   if (!compiled.graph)
@@ -830,6 +836,12 @@ bool RenderScratch(const GraphDesc& scratch, const ScratchInfo& info, const Grap
 
   for (int rendered = 0; rendered < totalFrames;)
   {
+    if (cancelled && cancelled())
+    {
+      reason = "calibration cancelled";
+      return false;
+    }
+
     const int frames = std::min(setup.maxBlockSize, totalFrames - rendered);
 
     for (int index = 0; index < inputCount; ++index)
@@ -920,7 +932,8 @@ std::uint64_t ComputeCalibrationFingerprint(const GraphDesc& graph, const Runtim
 
 GraphCalibrationResult CalibrateGraph(const GraphDesc& graph, const RuntimeGraph& live,
                                       const ProcessorRegistry& registry,
-                                      const ProcessSetup& setup)
+                                      const ProcessSetup& setup,
+                                      const CalibrationCancelFunc& cancelled)
 {
   GraphCalibrationResult result;
   std::vector<NodeId> normalizeNodes;
@@ -975,6 +988,13 @@ GraphCalibrationResult CalibrateGraph(const GraphDesc& graph, const RuntimeGraph
     }
 
     info.sliceValid = true;
+
+    for (const NodeId sliceNode : info.slice.nodes)
+    {
+      if (working.nodes[static_cast<std::size_t>(sliceNode)].typeId == "level_normalize")
+        entry.innerNormalizerIds.push_back(
+          working.nodes[static_cast<std::size_t>(sliceNode)].id);
+    }
   }
 
   // Containment dependencies: B in A's slice means B must be calibrated before
@@ -1084,6 +1104,13 @@ GraphCalibrationResult CalibrateGraph(const GraphDesc& graph, const RuntimeGraph
 
     const NodeId target = normalizeNodes[static_cast<std::size_t>(index)];
     const std::string prefix = NodePrefix(working, target);
+
+    if (cancelled && cancelled())
+    {
+      entry.error = prefix + ": calibration cancelled";
+      continue;
+    }
+
     entry.fingerprint = HashSlice(working, live, info.slice, target, setup);
 
     // A would-be inner normalizer with no usable result cannot contribute a
@@ -1126,8 +1153,8 @@ GraphCalibrationResult CalibrateGraph(const GraphDesc& graph, const RuntimeGraph
 
     CalibrationMeasurement measurement;
 
-    if (!RenderScratch(scratch, scratchInfo, working, live, setup, target, registry, measurement,
-                       reason))
+    if (!RenderScratch(scratch, scratchInfo, working, live, setup, target, registry, cancelled,
+                       measurement, reason))
     {
       entry.error = prefix + ": " + reason;
       continue;

@@ -10,6 +10,7 @@
 
 #include "galahiplug/GraphDocument.h"
 #include "galahiplug/NodeCatalog.h"
+#include "galahiplug/NodePickerField.h"
 #include "galahiplug/ParameterField.h"
 #include "galahiplug/Theme.h"
 
@@ -26,7 +27,9 @@ namespace galah::iplug
  * - click an input port to disconnect what feeds it
  * - click a node's name row to set its display name (empty falls back to the
  *   type title in the header)
- * - click a parameter value to edit it (text entry, or a menu for enums)
+ * - click a parameter value to edit it (text entry, menu for enums, or the
+ *   probe-node picker on a `level_normalize` node)
+ * - click the calibrate icon on a `level_normalize` node
  * - click the trash can in a node's footer to remove it
  *
  * Icons are drawn with the Remix Icon font (`kRemixIconFont`), so the editor
@@ -74,6 +77,8 @@ public:
   std::function<void(std::uint64_t)> OnRequestRemoveNode;
   /** The node's info button was clicked: show what the type does. */
   std::function<void(std::uint64_t)> OnRequestInfo;
+  /** The calibrate action on a `level_normalize` node was clicked. */
+  std::function<void(std::uint64_t)> OnCalibrateNode;
   /** Reads a live parameter value from the running graph for display: returns
    *  false when the graph has no such parameter yet. */
   std::function<bool(std::uint64_t nodeId, const std::string& parameterId, double& value)>
@@ -97,6 +102,10 @@ public:
    *  graph revision bump). */
   void RefreshFields();
 
+  /** Marks a `level_normalize` node as calibrating so its action icon shows
+   *  the busy glyph; pass 0 when no calibration is running. */
+  void SetCalibratingNode(std::uint64_t nodeId);
+
 private:
   struct Hit
   {
@@ -109,6 +118,7 @@ private:
     bool power = false;
     bool info = false;
     bool explode = false;
+    bool calibrate = false;
     bool defaultFile = false;
     bool name = false;
     int exposure = -1;
@@ -154,6 +164,7 @@ private:
   ::iplug::igraphics::IRECT PowerBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT InfoBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT ExplodeBounds(std::uint64_t id) const;
+  ::iplug::igraphics::IRECT CalibrateBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT FileIconBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT DefaultFileIconBounds(std::uint64_t id) const;
   std::pair<float, float> FileSocketCenter(std::uint64_t id, bool output) const;
@@ -222,6 +233,8 @@ private:
    *  and endpoints that reference ports the node no longer has. */
   void ApplyParameterLimits(std::uint64_t id, const std::string& changedId);
   ::galah::iplug::ParameterField* FindField(std::uint64_t id, int row) const;
+  ::galah::iplug::NodePickerField* FindPickerField(std::uint64_t id, int row) const;
+  std::vector<::galah::iplug::NodePickerItem> ProbeChoices() const;
 
   GraphDocument& mDocument;
   const NodeCatalog& mCatalog;
@@ -270,8 +283,12 @@ private:
   // Editable parameter rows, rebuilt when the document's structure changes.
   std::map<std::pair<std::uint64_t, int>, std::unique_ptr<::galah::iplug::ParameterField>>
     mFields;
+  std::map<std::pair<std::uint64_t, int>, std::unique_ptr<::galah::iplug::NodePickerField>>
+    mPickerFields;
   int mFieldsRevision = -1;
   ::galah::iplug::ParameterField* mActiveField = nullptr;
+  ::galah::iplug::NodePickerField* mActivePickerField = nullptr;
+  std::uint64_t mCalibratingNode = 0;
   std::uint64_t mActiveNameNode = 0;
   std::uint64_t mActiveExposureNode = 0;
   int mActiveExposureField = -1;

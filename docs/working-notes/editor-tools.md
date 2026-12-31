@@ -14,9 +14,16 @@ canvas; exposed files use explicit `exposed_file` nodes. Loader nodes
 native dialog) and a bundled-default row (`state["default"]`, popup listing
 `.nam`/`.wav` files under the document's adjacent `resources/` folder as
 `resources/<relative>`). GalahLab's preview resolves bundled defaults from
-that folder through the memory loaders. Startup hook:
-`GALAH_LAB_DOCUMENT` opens a pure `.galahlab.json` graph (scripts and captures
-cannot click the file dialog).
+that folder through the memory loaders. `level_normalize` nodes show their
+`probe` as a live node-picker dropdown (probe nodes listed by name, fallback
+`TYPE #id`, refreshed on rename/add/remove) and a calibrate icon in the header
+(equalizer; loader glyph while busy). Calibration runs asynchronously through
+`galahiplug/CalibrationRunner`; results update `gain_db` and the measured
+output readouts in both the document and live graph, mark the document dirty,
+and show a status line. Starting another calibration supersedes the previous
+one; stale results are rejected by fingerprint and show a status message.
+Startup hook: `GALAH_LAB_DOCUMENT` opens a pure `.galahlab.json` graph (scripts
+and captures cannot click the file dialog).
 
 ## GalahStudio
 
@@ -24,7 +31,10 @@ GalahStudio is one unified designer view:
 
 - The left block has product metadata, the UI element list with
   add/edit/duplicate/delete/order actions, canvas size/tempo controls and the
-  RESOURCES, THEME and LAYOUT/LIVE buttons.
+  RESOURCES, CALIBRATE, THEME and LAYOUT/LIVE buttons. CALIBRATE runs the shared
+  calibration service for the project graph's `level_normalize` nodes and
+  applies consistent results to the packaged lab and live preview (shown as
+  `CALIBRATING...` until the UI poll completes).
 - The main area is the preview canvas: layout box editing is the default and
   LIVE toggles the interactive preview.
 - Add/edit open a modal built on `ModalPopupControl`, with a `ListControl` of

@@ -23,6 +23,7 @@
 #include "galahiplug/GraphCanvasControl.h"
 #include "galahiplug/InfoModal.h"
 #include "galahiplug/MenuFieldControl.h"
+#include "galahiplug/NodePickerField.h"
 #include "galahiplug/PedalControls.h"
 #include "galahiplug/PresetControls.h"
 #include "galahiplug/ProductChrome.h"
@@ -557,6 +558,56 @@ private:
 
   std::vector<std::unique_ptr<galah::iplug::ParameterField>> mFields;
   galah::iplug::ParameterField* mActive = nullptr;
+};
+
+/** One NodePickerField row over a small fixed target list. */
+class PickerInspectorControl final : public ::iplug::igraphics::IControl
+{
+public:
+  PickerInspectorControl(const ::iplug::igraphics::IRECT& bounds,
+                         const galah::iplug::Theme& theme)
+  : ::iplug::igraphics::IControl(bounds)
+  , mField(MakeDesc(), theme,
+           []()
+           {
+             return std::vector<galah::iplug::NodePickerItem>{
+               {3.0, "Input Probe"}, {7.0, "LEVEL_PROBE #7"}};
+           })
+  {
+    mField.SetValue(3.0);
+    mField.OnChange = [this](double) { SetDirty(false); };
+  }
+
+  void Draw(::iplug::igraphics::IGraphics& g) override { mField.Draw(g, mRECT); }
+
+  void OnMouseDown(float x, float y, const ::iplug::igraphics::IMouseMod&) override
+  {
+    if (mField.ValueBounds(mRECT).Contains(x, y))
+      mField.OpenEditor(*this, mRECT);
+
+    SetDirty(false);
+  }
+
+  void OnPopupMenuSelection(::iplug::igraphics::IPopupMenu* pSelectedMenu,
+                            int /*valIdx*/) override
+  {
+    mField.CompleteMenu(pSelectedMenu);
+    SetDirty(false);
+  }
+
+private:
+  static galah::ParameterDesc MakeDesc()
+  {
+    galah::ParameterDesc desc;
+    desc.id = "probe";
+    desc.name = "Probe";
+    desc.description = "Level Probe node that starts the measured section.";
+    desc.minValue = 0.0;
+    desc.maxValue = 9007199254740992.0;
+    return desc;
+  }
+
+  galah::iplug::NodePickerField mField;
 };
 
 /** A modal with a title, a body line and a close button on the shared stack. */
@@ -1129,6 +1180,18 @@ void ControlGallery::Layout(IGraphics* pGraphics)
     descs.push_back(drive);
 
     pViewport->AddChild(new FieldInspectorControl(area, theme, std::move(descs)), area);
+  }
+
+  // Node picker field for node-reference parameters such as level_normalize probe.
+  {
+    const IRECT area = nextRow(
+      80.f, "galah::iplug::NodePickerField",
+      "(ParameterDesc desc, const Theme& theme, ItemsFunc items). Draw(g, bounds); "
+      "ValueBounds(bounds); OpenEditor(IControl& owner, bounds) opens a popup of the current "
+      "choices; CompleteMenu(menu); OnChange(value). The items provider is queried on every "
+      "draw/open, so renamed/added/removed targets update without rebuilding the field. "
+      "Value 0 shows (none); an unknown id shows missing #id.");
+    pViewport->AddChild(new PickerInspectorControl(area, theme), area);
   }
 
   // Text entry.

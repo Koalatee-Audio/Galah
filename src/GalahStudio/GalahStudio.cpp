@@ -1915,6 +1915,7 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     mResourcesModal = nullptr;
     mUiElementList = nullptr;
     mInputButton = nullptr;
+    mCalibrateButton = nullptr;
     mPreviewMeters.clear();
     mPreviewTuners.clear();
     mPreviewAttached.clear();
@@ -2494,6 +2495,7 @@ void GalahStudio::OnIdle()
 #endif
   }
 
+  mCalibrationRunner.Poll();
   UpdatePreviewMeters();
 
 #if IPLUG_DSP
@@ -2628,6 +2630,7 @@ void GalahStudio::OpenNewProjectModal(const std::string& initialLab)
   mNewProjectModal->Show(
     [this](galah::iplug::StudioProject project, const std::filesystem::path& labFile)
     {
+      CancelCalibration();
       ClearHistories();
       mRequiresPrepareSync.store(false, std::memory_order_release);
       mProject = std::move(project);
@@ -2717,6 +2720,7 @@ void GalahStudio::LoadDocument()
 
       if (loaded.LoadArchiveFile(file, error))
       {
+        CancelCalibration();
         ClearHistories();
         mRequiresPrepareSync.store(false, std::memory_order_release);
         mProject = std::move(loaded);
@@ -2882,6 +2886,227 @@ void GalahStudio::RebuildGraph(bool fade)
   mStatus = "graph edits preview here; audio runs in the DSP module";
 #endif
   RefreshStatus();
+}
+
+galah::ProcessSetup GalahStudio::CurrentProcessSetup() const
+{
+  const double sampleRate = mSampleRate.load(std::memory_order_relaxed);
+  return {sampleRate > 0.0 ? sampleRate : 48000.0, kMaxBlockSize};
+}
+
+bool GalahStudio::CompileCalibrationGraph(
+  const galah::GraphDesc& snapshot, const galah::ProcessSetup& setup,
+  galah::ProcessorRegistry& registry, std::shared_ptr<const galah::RuntimeGraph>& live,
+  std::string& error)
+{
+#if IPLUG_DSP
+  registry = galah::lab::MakeLabRegistry();
+  std::vector<std::string> resourceErrors;
+  galah::host::RegisterArchiveResourceLoaders(
+    registry, mProject.Resources(),
+    [&resourceErrors](const std::string& message) { resourceErrors.push_back(message); });
+  galah::SubgraphLoader subgraphLoader = MakeSubgraphLoader(resourceErrors);
+  std::vector<std::string> subgraphErrors;
+
+  if (!galah::ValidateSubgraphs(snapshot, subgraphLoader, subgraphErrors))
+  {
+    error = subgraphErrors.empty() ? "subgraph error" : subgraphErrors.front();
+    return false;
+  }
+
+  galah::RegisterSubgraph(registry, std::move(subgraphLoader));
+  galah::CompileResult compiled = galah::Compile(snapshot, registry);
+
+  if (!compiled.graph)
+  {
+    error = "compile failed";
+
+    for (const galah::GraphError& compileError : compiled.errors)
+      error += " | " + compileError.message;
+
+    return false;
+  }
+
+  compiled.graph->Prepare(setup);
+  compiled.graph->Reset();
+  live = std::shared_ptr<const galah::RuntimeGraph>(std::move(compiled.graph));
+  return true;
+#else
+  (void)snapshot;
+  (void)setup;
+  (void)registry;
+  (void)live;
+  error = "calibration needs the standalone editor";
+  return false;
+#endif
+}
+
+void GalahStudio::RefreshCalibrateButton()
+{
+#if IPLUG_EDITOR
+  if (mCalibrateButton == nullptr)
+    return;
+
+  const bool busy = mCalibrationRunner.Busy();
+  mCalibrateButton->SetLabel(busy ? "CALIBRATING..." : "CALIBRATE");
+  mCalibrateButton->SetColor(busy ? mTheme.accent : mTheme.header);
+#endif
+}
+
+void GalahStudio::CancelCalibration()
+{
+  mCalibrationRunner.Cancel();
+  RefreshCalibrateButton();
+}
+
+void GalahStudio::CalibrateGraphLevels()
+{
+#if IPLUG_DSP
+  if (mActiveGraph == nullptr)
+  {
+    mStatus = "calibrate: graph is not compiled";
+    RefreshStatus();
+    return;
+  }
+
+  if (mGraphDirty.exchange(false, std::memory_order_acq_rel))
+  {
+    if (mRequiresPrepareSync.exchange(false, std::memory_order_acq_rel))
+      SyncRequiresPrepareToDocument();
+
+    RebuildGraph(false);
+    UpdatePreviewUiState();
+
+    if (mActiveGraph == nullptr)
+      return;
+  }
+
+  bool hasNormalize = false;
+
+  for (const galah::NodeDesc& node : mDocument.Description().nodes)
+    hasNormalize = hasNormalize || node.typeId == "level_normalize";
+
+  if (!hasNormalize)
+  {
+    mStatus = "no level_normalize nodes";
+    RefreshStatus();
+    return;
+  }
+
+  const galah::ProcessSetup setup = CurrentProcessSetup();
+  const galah::GraphDesc snapshot = mActiveGraph->CaptureState();
+  galah::ProcessorRegistry registry;
+  std::shared_ptr<const galah::RuntimeGraph> live;
+  std::string error;
+
+  if (!CompileCalibrationGraph(snapshot, setup, registry, live, error))
+  {
+    mStatus = "calibrate: " + error;
+    RefreshStatus();
+    return;
+  }
+
+  mStatus = "calibrating...";
+  RefreshStatus();
+  RefreshCalibrateButton();
+
+  mCalibrationRunner.Start(
+    0, snapshot, std::move(live), std::move(registry), setup,
+    [this, setup](const galah::GraphCalibrationResult& result)
+    {
+      if (mActiveGraph == nullptr)
+        return false;
+
+      const galah::GraphDesc current = mActiveGraph->CaptureState();
+      const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResults(
+        current, *mActiveGraph, setup, result, 0);
+      return !accepted.empty();
+    },
+    [this](galah::iplug::CalibrationCompletion completion)
+    { ApplyCalibrationCompletion(completion); });
+  RefreshCalibrateButton();
+#else
+#endif
+}
+
+void GalahStudio::ApplyCalibrationCompletion(
+  const galah::iplug::CalibrationCompletion& completion)
+{
+#if IPLUG_DSP
+  RefreshCalibrateButton();
+
+  bool anySuccess = false;
+  std::string firstError;
+
+  for (const galah::NodeCalibrationResult& node : completion.result.nodes)
+  {
+    if (node.Succeeded())
+      anySuccess = true;
+    else if (firstError.empty())
+      firstError = node.error;
+  }
+
+  if (!anySuccess)
+  {
+    mStatus = firstError.empty() ? "calibrate failed: no results"
+                                 : "calibrate failed: " + firstError;
+    RefreshStatus();
+    return;
+  }
+
+  if (completion.stale || mActiveGraph == nullptr)
+  {
+    mStatus = "calibration stale: the graph changed";
+    RefreshStatus();
+    return;
+  }
+
+  const galah::GraphDesc current = mActiveGraph->CaptureState();
+  const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResults(
+    current, *mActiveGraph, CurrentProcessSetup(), completion.result, 0);
+
+  if (accepted.empty())
+  {
+    mStatus = "calibration stale: the graph changed";
+    RefreshStatus();
+    return;
+  }
+
+  PushUndo();
+  const galah::iplug::CalibrationApplyReport report = galah::iplug::ApplyCalibrationResults(
+    mDocument, mActiveGraph, completion.result, accepted, 0);
+
+  if (report.applied)
+  {
+    mDirty = true;
+    char text[160] = {};
+
+    if (report.appliedNodes.size() == 1)
+    {
+      std::snprintf(text, sizeof(text),
+                    "calibrated %zu node: gain %+.1f dB, measured %.1f dB%s",
+                    report.appliedNodes.size(), report.gainDb, report.measuredDb,
+                    report.clamped ? " (limited)" : "");
+    }
+    else
+    {
+      const std::size_t failed = completion.result.nodes.size() - accepted.size();
+      std::snprintf(text, sizeof(text), "calibrated %zu nodes%s%s", report.appliedNodes.size(),
+                    failed > 0 ? ", " : "", failed > 0 ? "some failed" : "");
+    }
+
+    mStatus = text;
+  }
+  else
+  {
+    mStatus = report.error.empty() ? "calibration stale: the graph changed"
+                                   : "calibrate failed: " + report.error;
+  }
+
+  RefreshStatus();
+#else
+  (void)completion;
+#endif
 }
 
 void GalahStudio::RefreshStatus()
@@ -3553,8 +3778,8 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
   IRECT column = sidebar.GetPadded(-10.f);
   const IRECT actionsArea = column.GetFromBottom(24.f);
   column = column.GetReducedFromBottom(32.f);
-  const IRECT canvasArea = column.GetFromBottom(136.f);
-  column = column.GetReducedFromBottom(144.f);
+  const IRECT canvasArea = column.GetFromBottom(164.f);
+  column = column.GetReducedFromBottom(172.f);
 
   pGraphics->AttachControl(new ITextControl(column.GetFromTop(16.f), "UI ELEMENTS", smallText));
   IRECT metaRows = column.GetReducedFromTop(22.f);
@@ -3788,6 +4013,14 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
   pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
     resourcesRow, [this](IControl*) { OpenResourcesModal(); }, "RESOURCES", theme,
     theme.header, fieldText));
+
+  const IRECT calibrateRow = canvasRows.GetFromTop(24.f);
+  canvasRows = canvasRows.GetReducedFromTop(28.f);
+  auto* calibrateButton = new galah::iplug::ActionButtonControl(
+    calibrateRow, [this](IControl*) { CalibrateGraphLevels(); }, "CALIBRATE", theme,
+    theme.header, fieldText);
+  pGraphics->AttachControl(calibrateButton);
+  mCalibrateButton = calibrateButton;
 
   const IRECT toggleRow = canvasRows.GetFromTop(24.f);
   const float halfWidth = (toggleRow.W() - 6.f) * 0.5f;
@@ -4266,6 +4499,7 @@ void GalahStudio::Restore(const DocumentSnapshot& snapshot)
   if (mThemeModal != nullptr && mModalStack.IsOpen(mThemeModal))
     mReopenThemeModal = true;
 
+  CancelCalibration();
   mRequiresPrepareSync.store(false, std::memory_order_release);
   mDocument = snapshot.document;
   mSelectedUiElement = snapshot.selectedUiElement;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,9 @@ struct NodeCalibrationResult
   /** Slice fingerprint for dirty tracking and stale-result rejection; 0 when
    *  the slice could not be resolved. */
   std::uint64_t fingerprint = 0;
+  /** Stable ids of nested `level_normalize` nodes inside this node's slice;
+   *  their fresh gains are frozen into this result's measurement. */
+  std::vector<std::uint64_t> innerNormalizerIds;
   /** Empty when this node calibrated; otherwise diagnostics naming it. */
   std::string error;
 
@@ -86,11 +90,16 @@ struct GraphCalibrationResult
  * `RuntimeGraph::CaptureState()`), `live` is the prepared graph compiled from
  * it (used for resolved layouts and effective enabled state), and `setup`
  * must match the live graph's process setup. The live graph is never modified.
- * Safe off the audio thread; may allocate and load resources.
+ * Safe off the audio thread; may allocate and load resources. When supplied,
+ * `cancelled` is polled between render blocks so a UI job can stop early; a
+ * cancelled node reports an error.
  */
+using CalibrationCancelFunc = std::function<bool()>;
+
 GraphCalibrationResult CalibrateGraph(const GraphDesc& graph, const RuntimeGraph& live,
                                       const ProcessorRegistry& registry,
-                                      const ProcessSetup& setup);
+                                      const ProcessSetup& setup,
+                                      const CalibrationCancelFunc& cancelled = {});
 
 /**
  * Stable hash of everything that can change one node's calibration result:

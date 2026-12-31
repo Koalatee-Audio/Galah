@@ -1,6 +1,7 @@
 #include "galah/GraphCalibration.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -32,6 +34,8 @@
 #ifdef GALAH_TESTS_HAVE_GALAHHOST
 #include "galahhost/ArchiveResources.h"
 #include "galahhost/StandardRegistry.h"
+#include "galahiplug/CalibrationRunner.h"
+#include "galahiplug/GraphDocument.h"
 #endif
 
 namespace
@@ -346,6 +350,13 @@ void TestGainChainAndLayoutQueries()
   CHECK(result.FindByStableId(3) == &calibrated);
   CHECK(result.FindByNode(2) == &calibrated);
   CHECK(result.FindByStableId(99) == nullptr);
+
+  const galah::GraphCalibrationResult cancelled =
+    galah::CalibrateGraph(snapshot, *live, registry, kSetup, []() { return true; });
+  CHECK(!cancelled.Succeeded());
+
+  if (!cancelled.nodes.empty())
+    CHECK(cancelled.nodes[0].error.find("cancelled") != std::string::npos);
 
   // Applying the computed gain lands the full graph at the output target.
   CHECK(SetGraphParameter(*live, 2, "gain_db", calibrated.gainDb));
@@ -722,6 +733,8 @@ void TestNestedNormalizersAndCycle()
     return;
 
   CHECK(inner->gainDb < -15.0);
+  CHECK(outer->innerNormalizerIds == std::vector<std::uint64_t>{5});
+  CHECK(inner->innerNormalizerIds.empty());
   CHECK(outer->measuredDb < -20.0);
   CHECK_NEAR(outer->measuredDb,
              -12.0 + 20.0 * std::log10(2.0) + inner->gainDb - 0.34795, 0.15);
@@ -1204,6 +1217,186 @@ void TestReverbLoudnessTail()
 #endif // GALAH_TESTS_HAVE_NAM
 
 #ifdef GALAH_TESTS_HAVE_GALAHHOST
+void TestCalibrationRunnerAndApply()
+{
+  const galah::ProcessorRegistry registry = MakeRegistry();
+  galah::iplug::GraphDocument document;
+  const std::uint64_t probeId = document.AddNode("level_probe", {20.f, 20.f});
+  const std::uint64_t gainId = document.AddNode("gain_db", {160.f, 20.f});
+  const std::uint64_t normalizeId = document.AddNode("level_normalize", {300.f, 20.f});
+  CHECK(document.Connect(probeId, 0, gainId, 0));
+  CHECK(document.Connect(gainId, 0, normalizeId, 0));
+  CHECK(document.SetGraphInput(probeId, 0));
+  CHECK(document.SetGraphOutput(normalizeId, 0));
+  CHECK(document.SetParameter(gainId, "gain", 6.0));
+  CHECK(document.SetParameter(normalizeId, "probe", static_cast<double>(probeId)));
+  CHECK(document.SetParameter(normalizeId, "output_target_db", -20.0));
+
+  galah::GraphDesc snapshot = document.Description();
+  snapshot.inputs.front().layout = galah::ChannelLayout::Mono;
+  std::unique_ptr<galah::RuntimeGraph> live = CompilePrepared(snapshot, registry);
+  CHECK(live != nullptr);
+
+  if (!live)
+    return;
+
+  std::shared_ptr<const galah::RuntimeGraph> clone =
+    std::shared_ptr<const galah::RuntimeGraph>(CompilePrepared(snapshot, registry));
+  CHECK(clone != nullptr);
+
+  if (!clone)
+    return;
+
+  galah::iplug::CalibrationRunner runner;
+  bool completed = false;
+  galah::iplug::CalibrationCompletion completion;
+  int callbacks = 0;
+
+  runner.Start(
+    normalizeId, snapshot, clone, registry, kSetup,
+    [&](const galah::GraphCalibrationResult& result)
+    {
+      const galah::GraphDesc current = live->CaptureState();
+      return !galah::iplug::ConsistentCalibrationResults(current, *live, kSetup, result,
+                                                         normalizeId)
+                .empty();
+    },
+    [&](galah::iplug::CalibrationCompletion value)
+    {
+      completion = std::move(value);
+      completed = true;
+      ++callbacks;
+    });
+
+  for (int attempt = 0; attempt < 5000 && !completed; ++attempt)
+  {
+    runner.Poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  CHECK(completed);
+  CHECK_EQ(callbacks, 1);
+  CHECK(!completion.stale);
+  CHECK(!runner.Busy());
+
+  if (completed)
+  {
+    const galah::NodeCalibrationResult* target =
+      completion.result.FindByStableId(normalizeId);
+    CHECK(target != nullptr);
+
+    if (target != nullptr && target->Succeeded())
+    {
+      const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResults(
+        live->CaptureState(), *live, kSetup, completion.result, normalizeId);
+      CHECK(!accepted.empty());
+
+      const galah::iplug::CalibrationApplyReport report =
+        galah::iplug::ApplyCalibrationResults(document, live.get(), completion.result,
+                                              accepted, normalizeId);
+      CHECK(report.applied);
+      CHECK(report.appliedNodes == std::vector<std::uint64_t>{normalizeId});
+
+      const galah::NodeDesc* node = document.Node(normalizeId);
+      CHECK(node != nullptr);
+
+      if (node != nullptr)
+      {
+        double gain = 0.0;
+
+        for (const galah::ParameterValue& parameter : node->parameters)
+        {
+          if (parameter.id == "gain_db")
+            gain = parameter.value;
+        }
+
+        CHECK_NEAR(gain, target->gainDb, 1e-12);
+      }
+
+      const int normalizeIndex = document.IndexOf(normalizeId);
+      const int liveGain =
+        galah::FindParameterIndex(*live, "n" + std::to_string(normalizeIndex) + "/gain_db");
+      CHECK(liveGain >= 0);
+
+      if (liveGain >= 0)
+        CHECK_NEAR(live->GetParameter(liveGain), target->gainDb, 1e-12);
+    }
+  }
+
+  // A validation failure marks the completion stale but still delivers it.
+  completed = false;
+  completion = {};
+  runner.Start(
+    normalizeId, snapshot, clone, registry, kSetup,
+    [](const galah::GraphCalibrationResult&) { return false; },
+    [&](galah::iplug::CalibrationCompletion value)
+    {
+      completion = std::move(value);
+      completed = true;
+    });
+
+  for (int attempt = 0; attempt < 5000 && !completed; ++attempt)
+  {
+    runner.Poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  CHECK(completed);
+  CHECK(completion.stale);
+
+  // Superseding a pending job drops the first result and delivers the second.
+  completed = false;
+  completion = {};
+  callbacks = 0;
+  const auto validator = [](const galah::GraphCalibrationResult&) { return true; };
+  const auto callback = [&](galah::iplug::CalibrationCompletion value)
+  {
+    completion = std::move(value);
+    completed = true;
+    ++callbacks;
+  };
+
+  runner.Start(normalizeId, snapshot, clone, registry, kSetup, validator, callback);
+  runner.Start(normalizeId, snapshot, clone, registry, kSetup, validator, callback);
+
+  for (int attempt = 0; attempt < 5000 && !completed; ++attempt)
+  {
+    runner.Poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  CHECK(completed);
+  CHECK_EQ(callbacks, 1);
+
+  // Cancelling clears busy state and suppresses the result.
+  completed = false;
+  callbacks = 0;
+  runner.Start(normalizeId, snapshot, clone, registry, kSetup, validator, callback);
+  CHECK(runner.Busy());
+  runner.Cancel();
+  CHECK(!runner.Busy());
+
+  for (int attempt = 0; attempt < 50; ++attempt)
+  {
+    runner.Poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  CHECK(!completed);
+  CHECK_EQ(callbacks, 0);
+
+  // A stale fingerprint result is rejected before applying.
+  const auto result = galah::CalibrateGraph(snapshot, *live, registry, kSetup);
+  galah::GraphDesc changed = snapshot;
+  SetSnapshotParameter(changed, 1, "gain", 12.0);
+  CHECK(galah::iplug::ConsistentCalibrationResults(changed, *live, kSetup, result,
+                                                   normalizeId)
+          .empty());
+  CHECK(!galah::iplug::ConsistentCalibrationResults(snapshot, *live, kSetup, result,
+                                                    normalizeId)
+           .empty());
+}
+
 #if defined(GALAH_TESTS_HAVE_NAM)
 void TestMissingArchiveResource()
 {
@@ -1262,6 +1455,7 @@ void RunGraphCalibrationChecks()
   TestReverbLoudnessTail();
 #endif
 #ifdef GALAH_TESTS_HAVE_GALAHHOST
+  TestCalibrationRunnerAndApply();
 #if defined(GALAH_TESTS_HAVE_NAM)
   TestMissingArchiveResource();
 #endif

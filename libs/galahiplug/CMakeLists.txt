@@ -15,8 +15,10 @@ target_include_directories(galahiplug INTERFACE
   ${CMAKE_CURRENT_SOURCE_DIR}/../../external/json)
 
 target_sources(galahiplug INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/CalibrationRunner.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/GraphCanvasControl.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/GraphDocument.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/NodePickerField.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ParameterField.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/StudioProject.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp
