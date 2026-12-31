@@ -54,6 +54,8 @@ const char* const kExposureRowLabels[kExposureRowCount] = {
   "id", "group", "min", "max", "skew", "unit", "scale", "kind", "labels"};
 constexpr int kFileExposureRowCount = 3;
 const char* const kFileExposureRowLabels[kFileExposureRowCount] = {"id", "group", "ext"};
+constexpr int kActionExposureRowCount = 1;
+const char* const kActionExposureRowLabels[kActionExposureRowCount] = {"id"};
 
 IRECT DeleteBoundsAt(std::pair<float, float> center)
 {
@@ -275,24 +277,28 @@ void GraphCanvasControl::SetCalibratingNode(std::uint64_t nodeId)
 }
 
 float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& ports,
-                                     int parameterCount, int subgraphFileSlots) const
+                                     int parameterCount, int subgraphFileSlots,
+                                     int subgraphActionSlots) const
 {
   (void)ports;
   const float fileRows =
     (info.fileStateKey.empty() ? 0.f : kRowHeight) +
     (info.defaultStateKey.empty() ? 0.f : kRowHeight) +
     kRowHeight * static_cast<float>(std::max(0, subgraphFileSlots));
+  const float actionRows = kRowHeight * static_cast<float>(std::max(0, subgraphActionSlots));
   const float exposureRows =
     galah::IsExposedNodeType(info.typeId)
       ? kRowHeight * static_cast<float>(kExposureRowCount)
       : (galah::IsFileExposedNodeType(info.typeId)
            ? kRowHeight * static_cast<float>(kFileExposureRowCount)
-           : 0.f);
+           : (galah::IsActionExposedNodeType(info.typeId)
+                ? kRowHeight * static_cast<float>(kActionExposureRowCount)
+                : 0.f));
   const float calibrationRow = info.typeId == "level_normalize" ? kRowHeight : 0.f;
   // The first body row is the editable node-name row; parameters follow.
   return kHeaderHeight + kRowHeight +
          kRowHeight * static_cast<float>(BodyRows(parameterCount)) + exposureRows + fileRows +
-         calibrationRow + kFooterHeight + 6.f;
+         actionRows + calibrationRow + kFooterHeight + 6.f;
 }
 
 IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
@@ -313,7 +319,8 @@ IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
     if (info != nullptr)
       height = NodeHeight(*info, mCatalog.Ports(*node),
                           static_cast<int>(mCatalog.Parameters(*node).size()),
-                          static_cast<int>(mCatalog.FileSlots(*node).size()));
+                          static_cast<int>(mCatalog.FileSlots(*node).size()),
+                          static_cast<int>(mCatalog.ActionSlots(*node).size()));
   }
 
   return IRECT(position.x, position.y, position.x + kNodeWidth, position.y + height);
@@ -399,8 +406,11 @@ IRECT GraphCanvasControl::ExposureRowBounds(std::uint64_t id, int row) const
 
   const bool numeric = galah::IsExposedNodeType(node->typeId);
   const bool file = galah::IsFileExposedNodeType(node->typeId);
+  const bool action = galah::IsActionExposedNodeType(node->typeId);
+  const int rows = numeric ? kExposureRowCount
+                           : (file ? kFileExposureRowCount : kActionExposureRowCount);
 
-  if ((!numeric && !file) || row >= (numeric ? kExposureRowCount : kFileExposureRowCount))
+  if ((!numeric && !file && !action) || row >= rows)
     return IRECT();
 
   const int parameterRows = static_cast<int>(mCatalog.Parameters(*node).size());
@@ -432,6 +442,9 @@ std::string GraphCanvasControl::ExposureFieldText(const galah::NodeDesc& node, i
       default: return {};
     }
   }
+
+  if (galah::IsActionExposedNodeType(node.typeId))
+    return row == 0 ? node.actionExposure.id : std::string();
 
   const galah::ExposureConfig& config = node.exposure;
 
@@ -515,6 +528,26 @@ void GraphCanvasControl::ApplyExposureText(const std::string& text)
                    std::to_string(fileField));
 
     mDocument.SetNodeFileExposure(mActiveExposureNode, fileConfig);
+    mFieldsRevision = -1;
+
+    if (OnExposureChanged)
+      OnExposureChanged(mActiveExposureNode);
+
+    return;
+  }
+
+  if (galah::IsActionExposedNodeType(node->typeId))
+  {
+    galah::ActionExposureConfig actionConfig = node->actionExposure;
+
+    if (mActiveExposureField == 0)
+      actionConfig.id = text;
+
+    if (OnBeforeEdit)
+      OnBeforeEdit("actionExposure:" + std::to_string(mActiveExposureNode) + ":" +
+                   std::to_string(mActiveExposureField));
+
+    mDocument.SetNodeActionExposure(mActiveExposureNode, actionConfig);
     mFieldsRevision = -1;
 
     if (OnExposureChanged)
@@ -978,6 +1011,58 @@ IRECT GraphCanvasControl::SubgraphFileRowBounds(std::uint64_t id, int slotIndex)
   return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
 
+IRECT GraphCanvasControl::SubgraphActionRowBounds(std::uint64_t id, int slotIndex) const
+{
+  const NodeDesc* node = FindNode(id);
+
+  if (node == nullptr || mCatalog.Find(node->typeId) == nullptr || slotIndex < 0)
+    return IRECT();
+
+  const NodeTypeInfo* info = mCatalog.Find(node->typeId);
+
+  if (info == nullptr)
+    return IRECT();
+
+  const int parameterRows = static_cast<int>(mCatalog.Parameters(*node).size());
+  const int bodyRows = BodyRows(parameterRows);
+  const int genericFileRows = (info->fileStateKey.empty() ? 0 : 1) +
+                              (info->defaultStateKey.empty() ? 0 : 1);
+  const int fileSlots = static_cast<int>(mCatalog.FileSlots(*node).size());
+  const IRECT bounds = NodeBounds(id);
+  const float top =
+    bounds.T + kHeaderHeight +
+    kRowHeight * static_cast<float>(bodyRows + 1 + genericFileRows + fileSlots + slotIndex);
+  return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
+}
+
+std::pair<float, float> GraphCanvasControl::ActionSocketCenter(std::uint64_t id, bool output,
+                                                               const std::string& slot) const
+{
+  const IRECT bounds = NodeBounds(id);
+
+  if (output)
+  {
+    // Exposed-action source socket on the right edge of its id row.
+    return {bounds.R + kSocketOffset, ExposureRowBounds(id, 0).MH()};
+  }
+
+  const NodeDesc* node = FindNode(id);
+
+  if (node != nullptr && galah::IsSubgraphNodeType(node->typeId) && !slot.empty())
+  {
+    const std::vector<NodeActionSlot>& slots = mCatalog.ActionSlots(*node);
+
+    for (int index = 0; index < static_cast<int>(slots.size()); ++index)
+    {
+      if (slots[static_cast<std::size_t>(index)].slot == slot)
+        return {bounds.L - kSocketOffset, SubgraphActionRowBounds(id, index).MH()};
+    }
+  }
+
+  // LevelNormalize destination socket on the left edge of its calibrate row.
+  return {bounds.L - kSocketOffset, CalibrateButtonBounds(id).MH()};
+}
+
 std::pair<float, float> GraphCanvasControl::FileSocketCenter(std::uint64_t id,
                                                              bool output,
                                                              const std::string& slot) const
@@ -1070,6 +1155,18 @@ GraphCanvasControl::WireEnd GraphCanvasControl::FileEnd(std::uint64_t nodeId,
                                                          const std::string& slot) const
 {
   const auto point = FileSocketCenter(nodeId, output, slot);
+  WireEnd end;
+  end.x = point.first;
+  end.y = point.second;
+  end.dx = output ? 1.f : -1.f;
+  return end;
+}
+
+GraphCanvasControl::WireEnd GraphCanvasControl::ActionEnd(std::uint64_t nodeId,
+                                                           bool output,
+                                                           const std::string& slot) const
+{
+  const auto point = ActionSocketCenter(nodeId, output, slot);
   WireEnd end;
   end.x = point.first;
   end.y = point.second;
@@ -1714,6 +1811,18 @@ IRECT GraphCanvasControl::FileWireDeleteBounds(const FileWire& wire) const
   return DeleteBoundsAt(WireMidpoint(path));
 }
 
+IRECT GraphCanvasControl::ActionWireDeleteBounds(const ActionWire& wire) const
+{
+  const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
+  const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
+
+  if (from == 0 || to == 0)
+    return IRECT();
+
+  const WirePath path = RouteWire(ActionEnd(from, true), ActionEnd(to, false, wire.toSlot));
+  return DeleteBoundsAt(WireMidpoint(path));
+}
+
 IRECT GraphCanvasControl::BoundaryDeleteBounds(bool output) const
 {
   const GraphDesc& graph = mDocument.Description();
@@ -1777,7 +1886,7 @@ GraphDocument::Position GraphCanvasControl::SpawnPosition(const NodeTypeInfo& in
 {
   const float width = kNodeWidth;
   const float height = NodeHeight(info, NodePorts{},
-                                   static_cast<int>(info.parameters.size()), 0);
+                                   static_cast<int>(info.parameters.size()), 0, 0);
   const IRECT view(mPanX, mPanY, mPanX + mRECT.W(), mPanY + mRECT.H());
   const IRECT usable = view.GetPadded(-kNodeOuterMargin);
   const GraphDocument::Position center = CenterPosition(width, height);
@@ -2011,6 +2120,19 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
     }
   }
 
+  for (int index = static_cast<int>(graph.actionWires.size()) - 1; index >= 0; --index)
+  {
+    const IRECT button =
+      ActionWireDeleteBounds(graph.actionWires[static_cast<std::size_t>(index)]);
+
+    if (button.W() > 0.f && button.Contains(x, y))
+    {
+      Hit hit;
+      hit.actionWire = index;
+      return hit;
+    }
+  }
+
   const IRECT inputButton = BoundaryDeleteBounds(false);
 
   if (inputButton.W() > 0.f && inputButton.Contains(x, y))
@@ -2117,6 +2239,55 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
       }
     }
 
+    if (galah::IsActionExposedNodeType(node.typeId))
+    {
+      const auto socket = ActionSocketCenter(node.id, true);
+
+      if (Distance(x, y, socket.first, socket.second) <= kControlSocketHit)
+      {
+        Hit hit;
+        hit.node = node.id;
+        hit.actionNode = node.id;
+        hit.actionOutput = true;
+        return hit;
+      }
+    }
+
+    if (node.typeId == "level_normalize")
+    {
+      const auto socket = ActionSocketCenter(node.id, false, "calibrate");
+
+      if (Distance(x, y, socket.first, socket.second) <= kControlSocketHit)
+      {
+        Hit hit;
+        hit.node = node.id;
+        hit.actionNode = node.id;
+        hit.actionOutput = false;
+        hit.actionSlot = "calibrate";
+        return hit;
+      }
+    }
+
+    if (galah::IsSubgraphNodeType(node.typeId))
+    {
+      const std::vector<NodeActionSlot>& slots = mCatalog.ActionSlots(node);
+
+      for (const NodeActionSlot& slot : slots)
+      {
+        const auto socket = ActionSocketCenter(node.id, false, slot.slot);
+
+        if (Distance(x, y, socket.first, socket.second) <= kControlSocketHit)
+        {
+          Hit hit;
+          hit.node = node.id;
+          hit.actionNode = node.id;
+          hit.actionOutput = false;
+          hit.actionSlot = slot.slot;
+          return hit;
+        }
+      }
+    }
+
     const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(node);
 
     // Control sockets sit just inside each parameter row's left and right
@@ -2165,11 +2336,14 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
       return hit;
     }
 
-    if (galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId))
+    if (galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId) ||
+        galah::IsActionExposedNodeType(node.typeId))
     {
-      const int exposureRows = galah::IsFileExposedNodeType(node.typeId)
-                                 ? kFileExposureRowCount
-                                 : kExposureRowCount;
+      const int exposureRows =
+        galah::IsFileExposedNodeType(node.typeId)
+          ? kFileExposureRowCount
+          : (galah::IsActionExposedNodeType(node.typeId) ? kActionExposureRowCount
+                                                         : kExposureRowCount);
 
       for (int row = 0; row < exposureRows; ++row)
       {
@@ -2327,6 +2501,21 @@ void GraphCanvasControl::Draw(IGraphics& g)
              hovered ? 2.2f : 1.5f);
   }
 
+  // Action wires: exposed action source to target action slot.
+  for (int index = 0; index < static_cast<int>(graph.actionWires.size()); ++index)
+  {
+    const ActionWire& wire = graph.actionWires[static_cast<std::size_t>(index)];
+    const std::uint64_t fromId = mDocument.NodeIdAt(wire.fromNode);
+    const std::uint64_t toId = mDocument.NodeIdAt(wire.toNode);
+
+    if (fromId == 0 || toId == 0)
+      continue;
+
+    const bool hovered = mHoverActionWire == index;
+    DrawWire(g, ActionEnd(fromId, true), ActionEnd(toId, false, wire.toSlot), mTheme.text,
+             hovered ? 2.2f : 1.5f);
+  }
+
   // The graph boundary as wires from the in/out nodes.
   if (!graph.inputs.empty())
   {
@@ -2360,7 +2549,8 @@ void GraphCanvasControl::Draw(IGraphics& g)
     const IRECT bounds = NodeBounds(node.id).GetTranslated(offsetX, offsetY);
     const bool selected = mDocument.Selected() == node.id;
     const bool exposedValue =
-      galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId);
+      galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId) ||
+      galah::IsActionExposedNodeType(node.typeId);
 
     g.FillRoundRect(mTheme.panel, bounds, 5.f);
 
@@ -2512,12 +2702,19 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     // Inline exposure configuration on explicit exposed nodes: field label on
     // the left, editable value box on the right.
-    if (galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId))
+    if (galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId) ||
+        galah::IsActionExposedNodeType(node.typeId))
     {
       const bool fileExposure = galah::IsFileExposedNodeType(node.typeId);
-      const int exposureRows = fileExposure ? kFileExposureRowCount : kExposureRowCount;
+      const bool actionExposure = galah::IsActionExposedNodeType(node.typeId);
+      const int exposureRows = fileExposure
+                                 ? kFileExposureRowCount
+                                 : (actionExposure ? kActionExposureRowCount
+                                                   : kExposureRowCount);
       const char* const* labels =
-        fileExposure ? kFileExposureRowLabels : kExposureRowLabels;
+        fileExposure
+          ? kFileExposureRowLabels
+          : (actionExposure ? kActionExposureRowLabels : kExposureRowLabels);
 
       for (int row = 0; row < exposureRows; ++row)
       {
@@ -2568,6 +2765,70 @@ void GraphCanvasControl::Draw(IGraphics& g)
         bool connected = false;
 
         for (const FileWire& wire : graph.fileWires)
+        {
+          if (wire.toNode == mDocument.IndexOf(node.id) && wire.toSlot == slot.slot)
+          {
+            connected = true;
+            break;
+          }
+        }
+
+        const float sx = socket.first + offsetX;
+        const float sy = socket.second + offsetY;
+        g.DrawLine(mTheme.dimText, bounds.L, sy, sx, sy, nullptr, 2.f);
+        g.FillCircle(connected ? mTheme.accent : mTheme.panel, sx, sy, kControlSocketRadius);
+        g.DrawCircle(mTheme.dimText, sx, sy, kControlSocketRadius, nullptr, 1.f);
+      }
+    }
+
+    // Action sockets: exposed_action sources on the right; level_normalize
+    // calibrate/subgraph action slots on the left.
+    if (galah::IsActionExposedNodeType(node.typeId))
+    {
+      const auto socket = ActionSocketCenter(node.id, true);
+      bool connected = false;
+
+      for (const ActionWire& wire : graph.actionWires)
+      {
+        if (wire.fromNode == mDocument.IndexOf(node.id))
+          connected = true;
+      }
+
+      const float sx = socket.first + offsetX;
+      const float sy = socket.second + offsetY;
+      g.DrawLine(mTheme.dimText, bounds.R, sy, sx, sy, nullptr, 2.f);
+      g.FillCircle(connected ? mTheme.accent : mTheme.panel, sx, sy, kControlSocketRadius);
+      g.DrawCircle(mTheme.dimText, sx, sy, kControlSocketRadius, nullptr, 1.f);
+    }
+
+    if (node.typeId == "level_normalize")
+    {
+      const auto socket = ActionSocketCenter(node.id, false, "calibrate");
+      bool connected = false;
+
+      for (const ActionWire& wire : graph.actionWires)
+      {
+        if (wire.toNode == mDocument.IndexOf(node.id) && wire.toSlot == "calibrate")
+          connected = true;
+      }
+
+      const float sx = socket.first + offsetX;
+      const float sy = socket.second + offsetY;
+      g.DrawLine(mTheme.dimText, bounds.L, sy, sx, sy, nullptr, 2.f);
+      g.FillCircle(connected ? mTheme.accent : mTheme.panel, sx, sy, kControlSocketRadius);
+      g.DrawCircle(mTheme.dimText, sx, sy, kControlSocketRadius, nullptr, 1.f);
+    }
+
+    if (galah::IsSubgraphNodeType(node.typeId))
+    {
+      const std::vector<NodeActionSlot>& slots = mCatalog.ActionSlots(node);
+
+      for (const NodeActionSlot& slot : slots)
+      {
+        const auto socket = ActionSocketCenter(node.id, false, slot.slot);
+        bool connected = false;
+
+        for (const ActionWire& wire : graph.actionWires)
         {
           if (wire.toNode == mDocument.IndexOf(node.id) && wire.toSlot == slot.slot)
           {
@@ -2659,6 +2920,25 @@ void GraphCanvasControl::Draw(IGraphics& g)
         const IText slotText =
           IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
         g.DrawText(slotText, FitText(g, name.c_str(), slotText, row.W() - 24.f).Get(),
+                   row.GetReducedFromLeft(24.f));
+      }
+    }
+
+    if (galah::IsSubgraphNodeType(node.typeId))
+    {
+      const std::vector<NodeActionSlot>& slots = mCatalog.ActionSlots(node);
+
+      for (int slotIndex = 0; slotIndex < static_cast<int>(slots.size()); ++slotIndex)
+      {
+        const NodeActionSlot& slot = slots[static_cast<std::size_t>(slotIndex)];
+        const IRECT row =
+          SubgraphActionRowBounds(node.id, slotIndex).GetTranslated(offsetX, offsetY);
+        g.DrawText(
+          IText(mTheme.textNormal, EAlign::Center, mTheme.accent).WithFont(kRemixIconFont),
+          kIconRiFlashlightLine, row.GetFromLeft(20.f));
+        const IText slotText =
+          IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+        g.DrawText(slotText, FitText(g, slot.label.c_str(), slotText, row.W() - 24.f).Get(),
                    row.GetReducedFromLeft(24.f));
       }
     }
@@ -2768,6 +3048,12 @@ void GraphCanvasControl::Draw(IGraphics& g)
              2.f);
   }
 
+  if (mDrag == Drag::ActionWire && mActionFromNode != 0)
+  {
+    DrawWire(g, ActionEnd(mActionFromNode, true),
+             WireEnd{mActionX, mActionY, 0.f, 0.f}, mTheme.text, 2.f);
+  }
+
   // The delete affordance appears only on the hovered wire at its actual
   // routed midpoint, keeping dense graphs readable.
   if (mHoverControlWire >= 0 &&
@@ -2781,6 +3067,13 @@ void GraphCanvasControl::Draw(IGraphics& g)
   {
     const FileWire& wire = graph.fileWires[static_cast<std::size_t>(mHoverFileWire)];
     DrawWireDelete(g, FileWireDeleteBounds(wire).GetTranslated(offsetX, offsetY), true);
+  }
+
+  if (mHoverActionWire >= 0 &&
+      mHoverActionWire < static_cast<int>(graph.actionWires.size()))
+  {
+    const ActionWire& wire = graph.actionWires[static_cast<std::size_t>(mHoverActionWire)];
+    DrawWireDelete(g, ActionWireDeleteBounds(wire).GetTranslated(offsetX, offsetY), true);
   }
 
   if (mHoverWire >= 0 && mHoverWire < static_cast<int>(graph.wires.size()))
@@ -2861,6 +3154,19 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     return;
   }
 
+  if (hit.actionWire >= 0)
+  {
+    if (OnBeforeEdit)
+      OnBeforeEdit("graph");
+
+    if (mDocument.RemoveActionWire(hit.actionWire) && OnStructureChanged)
+      OnStructureChanged();
+
+    ClampPan();
+    SetDirty(false);
+    return;
+  }
+
   if (hit.controlNode != 0 && hit.controlOutput)
   {
     mDrag = Drag::ControlWire;
@@ -2878,6 +3184,16 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     mFileFromNode = hit.fileNode;
     mFileX = worldX;
     mFileY = worldY;
+    SetDirty(false);
+    return;
+  }
+
+  if (hit.actionNode != 0 && hit.actionOutput)
+  {
+    mDrag = Drag::ActionWire;
+    mActionFromNode = hit.actionNode;
+    mActionX = worldX;
+    mActionY = worldY;
     SetDirty(false);
     return;
   }
@@ -3202,6 +3518,12 @@ void GraphCanvasControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*
     mFileY = worldY;
     SetDirty(false);
   }
+  else if (mDrag == Drag::ActionWire)
+  {
+    mActionX = worldX;
+    mActionY = worldY;
+    SetDirty(false);
+  }
   else if (mDrag == Drag::Pan)
   {
     // Absolute, not the event deltas: a wheel message leaves iPlug's last
@@ -3299,6 +3621,24 @@ void GraphCanvasControl::OnMouseUp(float x, float y, const IMouseMod& /*mod*/)
 
     mFileFromNode = 0;
   }
+  else if (mDrag == Drag::ActionWire)
+  {
+    const Hit hit = HitTest(worldX, worldY);
+    bool changed = false;
+
+    if (hit.actionNode != 0 && !hit.actionOutput && !hit.actionSlot.empty())
+    {
+      if (OnBeforeEdit)
+        OnBeforeEdit("graph");
+
+      changed = mDocument.ConnectAction(mActionFromNode, hit.actionNode, hit.actionSlot);
+    }
+
+    if (changed && OnStructureChanged)
+      OnStructureChanged();
+
+    mActionFromNode = 0;
+  }
 
   mDrag = Drag::None;
   mDragNode = 0;
@@ -3322,9 +3662,10 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
   int hoverControlWire = hit.controlWire;
   int hoverBoundary = hit.boundary;
   int hoverFileWire = hit.fileWire;
+  int hoverActionWire = hit.actionWire;
 
   if (hoverWire < 0 && hoverControlWire < 0 && hoverBoundary == 0 && hoverFileWire < 0 &&
-      hit.node == 0)
+      hoverActionWire < 0 && hit.node == 0)
   {
     float nearest = kHoverDistance;
 
@@ -3348,6 +3689,7 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
         hoverControlWire = -1;
         hoverBoundary = 0;
         hoverFileWire = -1;
+        hoverActionWire = -1;
       }
     }
 
@@ -3374,6 +3716,7 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
         hoverControlWire = index;
         hoverBoundary = 0;
         hoverFileWire = -1;
+        hoverActionWire = -1;
       }
     }
 
@@ -3396,6 +3739,30 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
         hoverControlWire = -1;
         hoverBoundary = 0;
         hoverFileWire = index;
+        hoverActionWire = -1;
+      }
+    }
+
+    for (int index = 0; index < static_cast<int>(graph.actionWires.size()); ++index)
+    {
+      const ActionWire& wire = graph.actionWires[static_cast<std::size_t>(index)];
+      const std::uint64_t from = mDocument.NodeIdAt(wire.fromNode);
+      const std::uint64_t to = mDocument.NodeIdAt(wire.toNode);
+
+      if (from == 0 || to == 0)
+        continue;
+
+      const WirePath path = RouteWire(ActionEnd(from, true), ActionEnd(to, false, wire.toSlot));
+      const float distance = WireDistance(path, worldX, worldY);
+
+      if (distance < nearest)
+      {
+        nearest = distance;
+        hoverWire = -1;
+        hoverControlWire = -1;
+        hoverBoundary = 0;
+        hoverFileWire = -1;
+        hoverActionWire = index;
       }
     }
 
@@ -3433,19 +3800,21 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
         hoverControlWire = -1;
         hoverBoundary = boundary;
         hoverFileWire = -1;
+        hoverActionWire = -1;
       }
     }
   }
 
   if (hoverTrash != mHoverTrash || hoverWire != mHoverWire ||
       hoverBoundary != mHoverBoundary || hoverControlWire != mHoverControlWire ||
-      hoverFileWire != mHoverFileWire)
+      hoverFileWire != mHoverFileWire || hoverActionWire != mHoverActionWire)
   {
     mHoverTrash = hoverTrash;
     mHoverWire = hoverWire;
     mHoverBoundary = hoverBoundary;
     mHoverControlWire = hoverControlWire;
     mHoverFileWire = hoverFileWire;
+    mHoverActionWire = hoverActionWire;
     SetDirty(false);
   }
 }
@@ -3455,13 +3824,14 @@ void GraphCanvasControl::OnMouseOut()
   ::iplug::igraphics::IControl::OnMouseOut();
 
   if (mHoverTrash != 0 || mHoverWire >= 0 || mHoverBoundary != 0 || mHoverControlWire >= 0 ||
-      mHoverFileWire >= 0)
+      mHoverFileWire >= 0 || mHoverActionWire >= 0)
   {
     mHoverTrash = 0;
     mHoverWire = -1;
     mHoverBoundary = 0;
     mHoverControlWire = -1;
     mHoverFileWire = -1;
+    mHoverActionWire = -1;
     SetDirty(false);
   }
 }

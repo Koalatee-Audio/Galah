@@ -16,7 +16,7 @@ namespace galah
 // slots; version 7 added NodeDesc::subgraphPath; version 6 added inline
 // exposure. Versions 7-9 are still readable, with their stored input layouts
 // discarded.
-inline constexpr int kGraphStateVersion = 11;
+inline constexpr int kGraphStateVersion = 12;
 
 /**
  * Serializes a graph description into the versioned binary graph chunk. Node

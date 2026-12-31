@@ -50,7 +50,7 @@ galah::iplug::StudioProject MakeProject()
 
 void RunStudioProjectChecks()
 {
-  // The pure lab document v13 has no product/UI sections and round-trips its
+  // The pure lab document v14 has no product/UI sections and round-trips its
   // exposed nodes, names and positions.
   {
     galah::iplug::GraphDocument document;
@@ -70,8 +70,8 @@ void RunStudioProjectChecks()
     CHECK(document.SetNodeExposure(exposed, exposure));
 
     const std::string json = document.SaveGraphDocumentJson();
-    CHECK(json.find("\"version\": 13") != std::string::npos);
-    CHECK(json.find("\"version\": 11") != std::string::npos);
+    CHECK(json.find("\"version\": 14") != std::string::npos);
+    CHECK(json.find("\"version\": 12") != std::string::npos);
     CHECK(json.find("\"ui\"") == std::string::npos);
     CHECK(json.find("\"product\"") == std::string::npos);
     CHECK(json.find("\"exposure\"") != std::string::npos);
@@ -99,12 +99,12 @@ void RunStudioProjectChecks()
                             galah::SaveGraphJson(document.Description()) +
                             ", \"positions\": {}}";
     CHECK(!loaded.LoadGraphDocumentJson(old, error));
-    CHECK(error.find("v13") != std::string::npos);
+    CHECK(error.find("v14") != std::string::npos);
     CHECK_EQ(loaded.Description().nodes.size(), std::size_t{1});
 
-    // Older lab documents (v9-v12) upgrade through their embedded graph
+    // Older lab documents (v9-v13) upgrade through their embedded graph
     // format: the node survives with an empty name.
-    for (const int version : {9, 10, 11, 12})
+    for (const int version : {9, 10, 11, 12, 13})
     {
       const std::string embeddedGraphVersion = std::to_string(version - 2);
       const std::string legacy =
@@ -127,8 +127,8 @@ void RunStudioProjectChecks()
       CHECK_NEAR(upgraded.NodePosition(3).y, 34.f, 1e-6f);
     }
 
-    // A v12 lab's legacy exposure name migrates to the node display name only
-    // when the node itself has no name.
+    // A v12/v13 lab's legacy exposure name migrates to the node display name
+    // only when the node itself has no name.
     const std::string legacyNames =
       "{\"version\": 12, \"nextId\": 6, \"graph\": {\"version\": 10, "
       "\"nodes\": ["
@@ -183,6 +183,34 @@ void RunStudioProjectChecks()
     CHECK_EQ(loaded.ExposedFiles().size(), std::size_t{1});
     CHECK(loaded.RemoveNode(loader));
     CHECK(loaded.Description().fileWires.empty());
+  }
+
+  // Action wires round-trip through the lab document and are removed with
+  // either endpoint.
+  {
+    galah::iplug::GraphDocument document;
+    const std::uint64_t exposed = document.AddNode("exposed_action", {0.f, 0.f});
+    const std::uint64_t normalize = document.AddNode("level_normalize", {100.f, 0.f});
+    galah::ActionExposureConfig config;
+    config.id = "normalize_nam";
+    CHECK(document.SetNodeName(exposed, "Normalize NAM"));
+    CHECK(document.SetNodeActionExposure(exposed, config));
+    CHECK(document.ConnectAction(exposed, normalize, "calibrate"));
+    CHECK_EQ(document.ExposedActions().size(), std::size_t{1});
+
+    if (document.ExposedActions().size() == 1)
+    {
+      CHECK_EQ(document.ExposedActions()[0].id, std::string("normalize_nam"));
+      CHECK_EQ(document.ExposedActions()[0].targetSlot, std::string("calibrate"));
+    }
+
+    galah::iplug::GraphDocument loaded;
+    std::string error;
+    CHECK(loaded.LoadGraphDocumentJson(document.SaveGraphDocumentJson(), error));
+    CHECK_EQ(loaded.Description().actionWires.size(), std::size_t{1});
+    CHECK_EQ(loaded.ExposedActions().size(), std::size_t{1});
+    CHECK(loaded.RemoveNode(normalize));
+    CHECK(loaded.Description().actionWires.empty());
   }
 
   // The studio archive round-trips the project, main lab file, dependency
@@ -262,8 +290,8 @@ void RunStudioProjectChecks()
           error.find("truncated") != std::string::npos);
   }
 
-  // Project JSON writes version 4 and rejects older or newer versions without
-  // migration.
+  // Project JSON writes version 5, upgrades v4, and rejects v1-v3 drafts and
+  // newer versions.
   {
     galah::iplug::StudioProject project;
     std::string error;
@@ -297,13 +325,13 @@ void RunStudioProjectChecks()
       error));
     CHECK_EQ(project.Product().name, std::string("New"));
     CHECK_EQ(project.Product().version, std::string("2.4.6"));
-    CHECK(project.SaveProjectJson().find("\"version\": 4") != std::string::npos);
+    CHECK(project.SaveProjectJson().find("\"version\": 5") != std::string::npos);
     CHECK(project.SaveProjectJson().find("\"version\": \"2.4.6\"") !=
           std::string::npos);
   }
 
-  // The checked-in BinChicken archive is in the revised project v4 shape and
-  // validates against its own exposed parameters/files.
+  // The checked-in BinChicken archive is current and validates against its
+  // own exposed parameters/files/actions.
   {
 #ifdef GALAH_SOURCE_DIR
     const std::string file =
@@ -316,7 +344,8 @@ void RunStudioProjectChecks()
     std::vector<std::string> errors;
     const auto exposed = project.Graph().ExposedParameters();
     CHECK(galah::iplug::ValidateUi(project.Ui(), exposed,
-                                   project.Graph().ExposedFiles(), errors));
+                                   project.Graph().ExposedFiles(),
+                                   project.Graph().ExposedActions(), errors));
     CHECK(errors.empty());
     bool foundDrive = false;
 

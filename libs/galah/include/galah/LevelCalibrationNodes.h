@@ -60,6 +60,8 @@ public:
 
   std::vector<ParameterDesc> GetParameterDescs() const override;
   void SetParameterValues(const std::atomic<double>* values) override { mParameters = values; }
+  /** Exposes the "calibrate" action slot used by exposed_action wires. */
+  bool HasActionSlot(std::string_view slot) const override { return slot == "calibrate"; }
 
   /** Compile-time check that `probe` names a level_probe node in the graph. */
   void ValidateNodeReferences(const GraphDesc& graph, NodeId nodeId,

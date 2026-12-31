@@ -28,6 +28,7 @@ inline constexpr UiIconInfo kUiIcons[] = {
   {"loop", kIconFauLoop, kFontaudioFont},
   {"headphones", kIconFauHeadphones, kFontaudioFont},
   {"microphone", kIconFauMicrophone, kFontaudioFont},
+  {"calibrate", kIconRiEqualizerLine, kRemixIconFont},
 };
 
 inline constexpr int UiIconCount()

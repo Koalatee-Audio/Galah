@@ -35,6 +35,12 @@ inline bool IsFileExposedNodeType(const std::string& typeId)
   return typeId == "exposed_file";
 }
 
+/** True for the explicit action exposure node type. */
+inline bool IsActionExposedNodeType(const std::string& typeId)
+{
+  return typeId == "exposed_action";
+}
+
 /** True for a reusable subgraph/component reference node. */
 inline bool IsSubgraphNodeType(const std::string& typeId)
 {
@@ -85,6 +91,18 @@ struct FileExposureConfig
   std::string extension;
 };
 
+/**
+ * Inline configuration for an `exposed_action` node: the product-UI action id.
+ * The display name is the node's NodeDesc::name (see ExposedActionDisplayName).
+ * An action wire connects it to a node action slot (for example a
+ * `level_normalize` node's "calibrate" slot).
+ */
+struct ActionExposureConfig
+{
+  /** Stable product/UI action id ("normalize_nam"); unique in the graph. */
+  std::string id;
+};
+
 /** One processor instance in a graph description. */
 struct NodeDesc
 {
@@ -120,6 +138,9 @@ struct NodeDesc
   /** Inline configuration for `exposed_file` nodes; empty/default for
    *  ordinary nodes. */
   FileExposureConfig fileExposure;
+  /** Inline configuration for `exposed_action` nodes; empty/default for
+   *  ordinary nodes. */
+  ActionExposureConfig actionExposure;
   /** Relative path to another `.galahlab.json` for a `subgraph` node. The
    *  path is relative to the containing lab file. */
   std::string subgraphPath;
@@ -147,6 +168,13 @@ inline std::string ExposedNodeDisplayName(const NodeDesc& node)
 inline std::string ExposedFileDisplayName(const NodeDesc& node)
 {
   return node.name.empty() ? "File" : node.name;
+}
+
+/** Product/UI display name for an exposed_action node: its node display name
+ *  when set, otherwise "Action". */
+inline std::string ExposedActionDisplayName(const NodeDesc& node)
+{
+  return node.name.empty() ? "Action" : node.name;
 }
 
 /** A connection from one output port to one input port. */
@@ -206,6 +234,21 @@ struct FileWire
 };
 
 /**
+ * One action connection: an `exposed_action` node supplies a product-UI
+ * trigger for a target node's action slot. Each exposed action drives at most
+ * one destination slot and each slot takes at most one source.
+ */
+struct ActionWire
+{
+  /** Node owning the exposed action configuration. */
+  NodeId fromNode = kInvalidNode;
+  /** Node owning the action slot. */
+  NodeId toNode = kInvalidNode;
+  /** Slot name on the target node ("calibrate"). */
+  std::string toSlot;
+};
+
+/**
  * Editable graph model, owned by the UI thread. An input port takes at most
  * one wire; combining signals is an explicit mixer node, never implicit
  * summing. Unconnected inputs read as silence. An external input is the
@@ -225,6 +268,8 @@ struct GraphDesc
   std::vector<ControlWire> controlWires;
   /** File-selection connections from exposed_file nodes to loader slots. */
   std::vector<FileWire> fileWires;
+  /** Action connections from exposed_action nodes to action slots. */
+  std::vector<ActionWire> actionWires;
 };
 
 /** Why a graph description is invalid. */
@@ -240,6 +285,7 @@ enum class GraphErrorCode
   InvalidParameter,
   InvalidControl,
   InvalidFile,
+  InvalidAction,
 };
 
 /** One diagnostic with enough context to point at the offending element. */

@@ -68,6 +68,11 @@ bool HasFileExposureConfig(const NodeDesc& node)
          !config.group.empty() || !config.extension.empty();
 }
 
+bool HasActionExposureConfig(const NodeDesc& node)
+{
+  return IsActionExposedNodeType(node.typeId) || !node.actionExposure.id.empty();
+}
+
 Json WriteFileExposureJson(const FileExposureConfig& config)
 {
   return Json{
@@ -110,6 +115,37 @@ bool ReadFileExposureJson(const Json& entry, FileExposureConfig& config, int nod
     return false;
 
   return readString("group", config.group) && readString("extension", config.extension);
+}
+
+Json WriteActionExposureJson(const ActionExposureConfig& config)
+{
+  return Json{{"id", config.id}};
+}
+
+bool ReadActionExposureJson(const Json& entry, ActionExposureConfig& config, int nodeIndex,
+                            GraphStateError& error)
+{
+  const std::string context = "nodes[" + std::to_string(nodeIndex) + "].actionExposure";
+
+  if (!entry.is_object())
+  {
+    error = MakeError(GraphStateErrorCode::InvalidData, context + " must be an object");
+    return false;
+  }
+
+  const auto id = entry.find("id");
+
+  if (id == entry.end())
+    return true;
+
+  if (!id->is_string())
+  {
+    error = MakeError(GraphStateErrorCode::InvalidData, context + ".id must be a string");
+    return false;
+  }
+
+  config.id = id->get<std::string>();
+  return true;
 }
 
 Json WriteExposureJson(const ExposureConfig& config)
@@ -364,6 +400,9 @@ std::string SaveGraphJson(const GraphDesc& graph)
     if (HasFileExposureConfig(node))
       entry["fileExposure"] = WriteFileExposureJson(node.fileExposure);
 
+    if (HasActionExposureConfig(node))
+      entry["actionExposure"] = WriteActionExposureJson(node.actionExposure);
+
     nodes.push_back(std::move(entry));
   }
 
@@ -405,6 +444,16 @@ std::string SaveGraphJson(const GraphDesc& graph)
 
   root["fileWires"] = std::move(fileWires);
 
+  Json actionWires = Json::array();
+
+  for (const ActionWire& wire : graph.actionWires)
+  {
+    actionWires.push_back(Json{
+      {"fromNode", wire.fromNode}, {"toNode", wire.toNode}, {"toSlot", wire.toSlot}});
+  }
+
+  root["actionWires"] = std::move(actionWires);
+
   return root.dump(2);
 }
 
@@ -436,11 +485,12 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     return false;
   }
 
-  // Versions 7-10 upgrade to 11: v11 removes the duplicate exposure/file name
-  // fields (a legacy name becomes the node name when the node has no name),
-  // v10 added optional node names, v7 defaults the file-exposure fields, and
-  // v7/v8 ignore their persisted external input layouts. Older split documents
-  // are rejected, never reinterpreted.
+  // Versions 7-11 upgrade to 12: v12 adds exposed_action config/action wires,
+  // v11 removes the duplicate exposure/file name fields (a legacy name becomes
+  // the node name when the node has no name), v10 added optional node names,
+  // v7 defaults the file-exposure fields, and v7/v8 ignore their persisted
+  // external input layouts. Older split documents are rejected, never
+  // reinterpreted.
   if (version < 7 || version > kGraphStateVersion)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
@@ -616,6 +666,12 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
                               legacyExposureName, error))
       return false;
 
+    const auto actionExposureIt = entry.find("actionExposure");
+
+    if (actionExposureIt != entry.end() &&
+        !ReadActionExposureJson(*actionExposureIt, node.actionExposure, index, error))
+      return false;
+
     if (version < 11 && node.name.empty() && !legacyExposureName.empty())
       node.name = std::move(legacyExposureName);
   }
@@ -751,6 +807,51 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
 
       wire.toSlot = slot->get<std::string>();
       loaded.fileWires.push_back(std::move(wire));
+      ++index;
+    }
+  }
+
+  const auto actionWires = root.find("actionWires");
+
+  if (actionWires != root.end())
+  {
+    if (!actionWires->is_array())
+    {
+      error = MakeError(GraphStateErrorCode::InvalidData, "actionWires must be an array");
+      return false;
+    }
+
+    int index = 0;
+
+    for (const Json& entry : *actionWires)
+    {
+      const std::string context = "actionWires[" + std::to_string(index) + "]";
+
+      if (!entry.is_object())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData, context + " must be an object");
+        return false;
+      }
+
+      ActionWire wire;
+
+      if (!ReadInt(entry, "fromNode", wire.fromNode) || !ReadInt(entry, "toNode", wire.toNode))
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          context + " must have integer fromNode and toNode");
+        return false;
+      }
+
+      const auto slot = entry.find("toSlot");
+
+      if (slot == entry.end() || !slot->is_string())
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData, context + " must have string toSlot");
+        return false;
+      }
+
+      wire.toSlot = slot->get<std::string>();
+      loaded.actionWires.push_back(std::move(wire));
       ++index;
     }
   }

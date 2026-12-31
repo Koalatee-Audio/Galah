@@ -465,10 +465,10 @@ namespace
 std::vector<UiElementType> AllUiElementTypes()
 {
   return {UiElementType::Knob,   UiElementType::Slider, UiElementType::Button,
-          UiElementType::Toggle, UiElementType::IconToggle, UiElementType::Meter,
-          UiElementType::Label,  UiElementType::Panel,  UiElementType::Tab,
-          UiElementType::Footswitch, UiElementType::Led, UiElementType::Image,
-          UiElementType::FileSelector, UiElementType::Tuner};
+          UiElementType::IconButton, UiElementType::Toggle, UiElementType::IconToggle,
+          UiElementType::Meter, UiElementType::Label, UiElementType::Panel,
+          UiElementType::Tab, UiElementType::Footswitch, UiElementType::Led,
+          UiElementType::Image, UiElementType::FileSelector, UiElementType::Tuner};
 }
 
 const char* EditorTypeIcon(UiElementType type)
@@ -478,6 +478,7 @@ const char* EditorTypeIcon(UiElementType type)
     case UiElementType::Knob: return galah::iplug::kIconRiEqualizerLine;
     case UiElementType::Slider: return galah::iplug::kIconRiDragMoveLine;
     case UiElementType::Button: return galah::iplug::kIconRiCheckboxBlankCircleLine;
+    case UiElementType::IconButton: return galah::iplug::kIconRiFlashlightLine;
     case UiElementType::Toggle: return galah::iplug::kIconRiToggleLine;
     case UiElementType::IconToggle: return galah::iplug::kIconRiCheckboxLine;
     case UiElementType::Meter: return galah::iplug::kIconRiBarChartLine;
@@ -565,7 +566,7 @@ public:
       { mContent.element.parameterRight = value; };
       AddChildControl(mRightMenu);
 
-      mActionEntry = new TextEntryControl(IRECT(), "", mTheme, "action name");
+      mActionEntry = new TextEntryControl(IRECT(), "", mTheme, "action or exposed:<id>");
       mActionEntry->OnChange = [this](const char* text)
       { mContent.element.action = text != nullptr ? text : ""; };
       AddChildControl(mActionEntry);
@@ -648,6 +649,13 @@ public:
       mOnIconMenu->OnChange = [this](const std::string& value)
       { mContent.element.onIcon = value; };
       AddChildControl(mOnIconMenu);
+
+      mIconMenu = new MenuFieldControl(IRECT(), fieldText, mTheme);
+      mIconMenu->SetEmptyLabel("(default)");
+      mIconMenu->SetItems(iconIds);
+      mIconMenu->OnChange = [this](const std::string& value)
+      { mContent.element.icon = value; };
+      AddChildControl(mIconMenu);
 
       const auto addOptionalNumberEntry =
         [this](TextEntryControl*& entry, const char* placeholder,
@@ -850,11 +858,15 @@ private:
       mContent.element.offIcon.clear();
     }
 
+    if (type != UiElementType::IconButton)
+      mContent.element.icon.clear();
+
     if (type != UiElementType::Meter)
       mContent.element.meter = {};
 
     if (type == UiElementType::Label || type == UiElementType::Panel ||
-        type == UiElementType::Image || type == UiElementType::Button)
+        type == UiElementType::Image || type == UiElementType::Button ||
+        type == UiElementType::IconButton)
     {
       mContent.element.parameter.clear();
       mContent.element.parameterRight.clear();
@@ -893,6 +905,7 @@ private:
     mLedMenu->SetValue(element.led ? "LED" : "No LED");
     mOffIconMenu->SetValue(element.offIcon);
     mOnIconMenu->SetValue(element.onIcon);
+    mIconMenu->SetValue(element.icon);
 
     const auto format = [](double value)
     {
@@ -946,6 +959,7 @@ private:
     hide(mLedMenu);
     hide(mOffIconMenu);
     hide(mOnIconMenu);
+    hide(mIconMenu);
     hide(mMeterLowEntry);
     hide(mMeterHighEntry);
     hide(mMeterIdealLowEntry);
@@ -962,20 +976,23 @@ private:
       type == UiElementType::Footswitch && mContent.element.style == 1;
 
     if (type != UiElementType::Label && type != UiElementType::Panel &&
-        type != UiElementType::Image && type != UiElementType::Button && !actionFootswitch)
+        type != UiElementType::Image && type != UiElementType::Button &&
+        type != UiElementType::IconButton && !actionFootswitch)
       place(mParameterMenu, "Parameter", row);
 
     if (type == UiElementType::Meter || type == UiElementType::Tuner)
       place(mRightMenu, "Right", row);
-    else if (type == UiElementType::Button || actionFootswitch)
+    else if (type == UiElementType::Button || type == UiElementType::IconButton ||
+             actionFootswitch)
       place(mActionEntry, "Action", row);
     else if (type == UiElementType::Image)
       place(mAssetMenu, "Asset", row);
 
-    if (type != UiElementType::Image)
+    if (type != UiElementType::Image && type != UiElementType::IconButton)
       place(mTextEntry, "Text", row);
 
-    place(mStyleMenu, "Style", row);
+    if (type != UiElementType::IconButton)
+      place(mStyleMenu, "Style", row);
 
     if (type == UiElementType::Footswitch)
     {
@@ -985,6 +1002,10 @@ private:
     else if (type == UiElementType::Knob)
     {
       place(mCenterFillMenu, "Centre", row);
+    }
+    else if (type == UiElementType::IconButton)
+    {
+      place(mIconMenu, "Icon", row);
     }
     else if (type == UiElementType::IconToggle ||
              (type == UiElementType::Toggle && mContent.element.style == 2))
@@ -1048,6 +1069,7 @@ private:
   MenuFieldControl* mLedMenu = nullptr;
   MenuFieldControl* mOffIconMenu = nullptr;
   MenuFieldControl* mOnIconMenu = nullptr;
+  MenuFieldControl* mIconMenu = nullptr;
   TextEntryControl* mMeterLowEntry = nullptr;
   TextEntryControl* mMeterHighEntry = nullptr;
   TextEntryControl* mMeterIdealLowEntry = nullptr;
@@ -1929,7 +1951,6 @@ GalahStudio::GalahStudio(const InstanceInfo& info)
     mResourcesModal = nullptr;
     mUiElementList = nullptr;
     mInputButton = nullptr;
-    mCalibrateButton = nullptr;
     mPreviewMeters.clear();
     mPreviewTuners.clear();
     mPreviewAttached.clear();
@@ -2966,26 +2987,14 @@ bool GalahStudio::CompileCalibrationGraph(
 #endif
 }
 
-void GalahStudio::RefreshCalibrateButton()
-{
-#if IPLUG_EDITOR
-  if (mCalibrateButton == nullptr)
-    return;
-
-  const bool busy = mCalibrationRunner.Busy();
-  mCalibrateButton->SetLabel(busy ? "CALIBRATING..." : "CALIBRATE");
-  mCalibrateButton->SetColor(busy ? mTheme.accent : mTheme.header);
-#endif
-}
-
 void GalahStudio::CancelCalibration()
 {
   mCalibrationRunner.Cancel();
   mAutoCalibrationQueue.clear();
-  RefreshCalibrateButton();
 }
 
-bool GalahStudio::StartCalibrationJob(std::uint64_t requestedStableId)
+bool GalahStudio::StartCalibrationJob(const std::vector<std::uint64_t>& targetScope,
+                                      std::uint64_t requestedStableId)
 {
 #if IPLUG_DSP
   if (mActiveGraph == nullptr || mGraphDirty.load())
@@ -2995,12 +3004,31 @@ bool GalahStudio::StartCalibrationJob(std::uint64_t requestedStableId)
   {
     bool found = false;
 
-    for (const galah::NodeDesc& node : mDocument.Description().nodes)
+    if (targetScope.empty())
     {
-      if (node.id == requestedStableId && node.typeId == "level_normalize")
+      for (const galah::NodeDesc& node : mDocument.Description().nodes)
       {
-        found = true;
-        break;
+        if (node.id == requestedStableId && node.typeId == "level_normalize")
+        {
+          found = true;
+          break;
+        }
+      }
+    }
+    else
+    {
+      const galah::RuntimeGraph* scoped = mActiveGraph->ScopedGraph(targetScope);
+
+      if (scoped != nullptr)
+      {
+        for (const galah::NodeDesc& node : scoped->GetDescription().nodes)
+        {
+          if (node.id == requestedStableId && node.typeId == "level_normalize")
+          {
+            found = true;
+            break;
+          }
+        }
       }
     }
 
@@ -3023,66 +3051,26 @@ bool GalahStudio::StartCalibrationJob(std::uint64_t requestedStableId)
 
   mStatus = "calibrating...";
   RefreshStatus();
-  RefreshCalibrateButton();
 
-  mCalibrationRunner.Start(
-    requestedStableId, snapshot, std::move(live), std::move(registry), setup,
-    [this, requestedStableId, setup](const galah::GraphCalibrationResult& result)
+  mCalibrationRunner.StartAt(
+    targetScope, requestedStableId, snapshot, std::move(live), std::move(registry), setup,
+    [this, targetScope, requestedStableId, setup](const galah::GraphCalibrationResult& result)
     {
       if (mActiveGraph == nullptr)
         return false;
 
       const galah::GraphDesc current = mActiveGraph->CaptureState();
-      const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResults(
-        current, *mActiveGraph, setup, result, requestedStableId);
+      const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResultsForScope(
+        current, *mActiveGraph, targetScope, setup, result, requestedStableId);
       return !accepted.empty();
     },
     [this](galah::iplug::CalibrationCompletion completion)
     { ApplyCalibrationCompletion(completion); });
-  RefreshCalibrateButton();
   return true;
 #else
+  (void)targetScope;
   (void)requestedStableId;
   return false;
-#endif
-}
-
-void GalahStudio::CalibrateGraphLevels()
-{
-#if IPLUG_DSP
-  if (mActiveGraph == nullptr)
-  {
-    mStatus = "calibrate: graph is not compiled";
-    RefreshStatus();
-    return;
-  }
-
-  if (mGraphDirty.exchange(false, std::memory_order_acq_rel))
-  {
-    if (mRequiresPrepareSync.exchange(false, std::memory_order_acq_rel))
-      SyncRequiresPrepareToDocument();
-
-    RebuildGraph(false);
-    UpdatePreviewUiState();
-
-    if (mActiveGraph == nullptr)
-      return;
-  }
-
-  bool hasNormalize = false;
-
-  for (const galah::NodeDesc& node : mDocument.Description().nodes)
-    hasNormalize = hasNormalize || node.typeId == "level_normalize";
-
-  if (!hasNormalize)
-  {
-    mStatus = "no level_normalize nodes";
-    RefreshStatus();
-    return;
-  }
-
-  StartCalibrationJob(0);
-#else
 #endif
 }
 
@@ -3163,7 +3151,7 @@ void GalahStudio::PumpAutoCalibrations()
     if (tracked != mCalibrationFingerprints.end() && tracked->second == fingerprint)
       continue;
 
-    if (StartCalibrationJob(nodeId))
+    if (StartCalibrationJob({}, nodeId))
       return;
   }
 #endif
@@ -3173,7 +3161,6 @@ void GalahStudio::ApplyCalibrationCompletion(
   const galah::iplug::CalibrationCompletion& completion)
 {
 #if IPLUG_DSP
-  RefreshCalibrateButton();
   const std::uint64_t requested = completion.nodeStableId;
 
   if (requested != 0)
@@ -3216,8 +3203,9 @@ void GalahStudio::ApplyCalibrationCompletion(
   }
 
   const galah::GraphDesc current = mActiveGraph->CaptureState();
-  const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResults(
-    current, *mActiveGraph, CurrentProcessSetup(), completion.result, requested);
+  const std::vector<int> accepted = galah::iplug::ConsistentCalibrationResultsForScope(
+    current, *mActiveGraph, completion.targetScope, CurrentProcessSetup(), completion.result,
+    requested);
 
   if (accepted.empty())
   {
@@ -3227,8 +3215,10 @@ void GalahStudio::ApplyCalibrationCompletion(
   }
 
   PushUndo();
-  const galah::iplug::CalibrationApplyReport report = galah::iplug::ApplyCalibrationResults(
-    mDocument, mActiveGraph, completion.result, accepted, requested);
+  const galah::iplug::CalibrationApplyReport report =
+    galah::iplug::ApplyCalibrationResultsForScope(
+      mDocument, mActiveGraph, completion.targetScope, completion.result, accepted,
+      requested);
 
   if (report.applied)
   {
@@ -3332,12 +3322,14 @@ void GalahStudio::ReportProductStatus()
   std::vector<galah::ProductError> errors;
   galah::ValidateExposedParameters(mProject.Graph().Description(), mActiveGraph, errors);
   galah::ValidateExposedFiles(mProject.Graph().Description(), errors);
+  galah::ValidateExposedActions(mProject.Graph().Description(), errors);
   galah::ValidateProductMetadata(mProject.Product(), errors);
 
   const std::vector<galah::ExposedFile> exposedFiles = mProject.Graph().ExposedFiles();
+  const std::vector<galah::ExposedAction> exposedActions = mProject.Graph().ExposedActions();
   std::vector<std::string> uiErrors;
   galah::iplug::ValidateUi(mProject.Ui(), mProject.Graph().ExposedParameters(), exposedFiles,
-                           uiErrors);
+                           exposedActions, uiErrors);
 
   const std::size_t count = errors.size() + uiErrors.size();
 
@@ -3649,6 +3641,8 @@ const char* UiElementIcon(galah::iplug::UiElementType type)
     case galah::iplug::UiElementType::Slider: return galah::iplug::kIconRiDragMoveLine;
     case galah::iplug::UiElementType::Button:
       return galah::iplug::kIconRiCheckboxBlankCircleLine;
+    case galah::iplug::UiElementType::IconButton:
+      return galah::iplug::kIconRiFlashlightLine;
     case galah::iplug::UiElementType::Toggle: return galah::iplug::kIconRiToggleLine;
     case galah::iplug::UiElementType::IconToggle: return galah::iplug::kIconRiCheckboxLine;
     case galah::iplug::UiElementType::Meter: return galah::iplug::kIconRiBarChartLine;
@@ -4181,14 +4175,6 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
     resourcesRow, [this](IControl*) { OpenResourcesModal(); }, "RESOURCES", theme,
     theme.header, fieldText));
 
-  const IRECT calibrateRow = canvasRows.GetFromTop(24.f);
-  canvasRows = canvasRows.GetReducedFromTop(28.f);
-  auto* calibrateButton = new galah::iplug::ActionButtonControl(
-    calibrateRow, [this](IControl*) { CalibrateGraphLevels(); }, "CALIBRATE", theme,
-    theme.header, fieldText);
-  pGraphics->AttachControl(calibrateButton);
-  mCalibrateButton = calibrateButton;
-
   const IRECT toggleRow = canvasRows.GetFromTop(24.f);
   const float halfWidth = (toggleRow.W() - 6.f) * 0.5f;
   pGraphics->AttachControl(new galah::iplug::ActionButtonControl(
@@ -4392,6 +4378,30 @@ void GalahStudio::AttachDesigner(IGraphics* pGraphics, const IRECT& sidebar,
       char text[48];
       std::snprintf(text, sizeof(text), "tap tempo: %.1f BPM", mPreviewTapTempo.TempoBpm());
       mStatus = text;
+    }
+    else if (action.rfind("exposed:", 0) == 0)
+    {
+      const std::string actionId = action.substr(8);
+
+      if (mActiveGraph == nullptr || mGraphDirty.load())
+      {
+        mStatus = "calibrate: graph needs a rebuild";
+      }
+      else
+      {
+        galah::ExposedActionTarget target;
+        std::string error;
+
+        if (!galah::ResolveExposedActionTarget(mProject.Graph().Description(), *mActiveGraph,
+                                               actionId, target, error))
+        {
+          mStatus = "action: " + error;
+        }
+        else if (!StartCalibrationJob(target.scope, target.nodeId))
+        {
+          mStatus = "action: cannot start calibration";
+        }
+      }
     }
     else
     {

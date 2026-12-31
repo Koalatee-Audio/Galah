@@ -13,8 +13,8 @@ namespace galah::iplug
 {
 namespace
 {
-constexpr int kGraphDocumentVersion = 13;
-// v9-v12 labs still load: their embedded graph JSON upgrades to current,
+constexpr int kGraphDocumentVersion = 14;
+// v9-v13 labs still load: their embedded graph JSON upgrades to current,
 // deriving node names from legacy exposure names where applicable (and older
 // graph versions through their own migrations).
 constexpr int kOldestGraphDocumentVersion = 9;
@@ -82,6 +82,27 @@ void RemoveNodeFromFileWires(std::vector<FileWire>& wires, int index)
   }
 }
 
+/** Drops a node index from an action wire list and shifts the ones after it. */
+void RemoveNodeFromActionWires(std::vector<ActionWire>& wires, int index)
+{
+  for (int wire = static_cast<int>(wires.size()) - 1; wire >= 0; --wire)
+  {
+    ActionWire& connection = wires[static_cast<std::size_t>(wire)];
+
+    if (connection.fromNode == index || connection.toNode == index)
+    {
+      wires.erase(wires.begin() + wire);
+      continue;
+    }
+
+    if (connection.fromNode > index)
+      --connection.fromNode;
+
+    if (connection.toNode > index)
+      --connection.toNode;
+  }
+}
+
 /** Drops a node index from an endpoint list and shifts the ones after it. */
 void RemoveNodeFromEndpoints(std::vector<GraphEndpoint>& endpoints, int index)
 {
@@ -126,6 +147,11 @@ std::uint64_t GraphDocument::AddNode(std::string typeId, Position position)
     node.fileExposure.id = "file_" + std::to_string(id);
     node.name = "File";
   }
+  else if (galah::IsActionExposedNodeType(node.typeId))
+  {
+    node.actionExposure.id = "action_" + std::to_string(id);
+    node.name = "Action";
+  }
 
   mDescription.nodes.push_back(std::move(node));
   mPositions[id] = position;
@@ -146,6 +172,7 @@ bool GraphDocument::RemoveNode(std::uint64_t id)
   RemoveNodeFromEndpoints(mDescription.outputs, index);
   RemoveNodeFromControlWires(mDescription.controlWires, index);
   RemoveNodeFromFileWires(mDescription.fileWires, index);
+  RemoveNodeFromActionWires(mDescription.actionWires, index);
   mPositions.erase(id);
 
   if (mSelected == id)
@@ -288,6 +315,47 @@ bool GraphDocument::RemoveFileWire(int index)
     return false;
 
   mDescription.fileWires.erase(mDescription.fileWires.begin() + index);
+  ++mRevision;
+  return true;
+}
+
+bool GraphDocument::ConnectAction(std::uint64_t from, std::uint64_t to,
+                                  const std::string& toSlot)
+{
+  const int fromIndex = IndexOf(from);
+  const int toIndex = IndexOf(to);
+
+  if (fromIndex < 0 || toIndex < 0 || toSlot.empty())
+    return false;
+
+  // One source per destination slot: replace an existing action wire.
+  for (int index = static_cast<int>(mDescription.actionWires.size()) - 1; index >= 0; --index)
+  {
+    const ActionWire& wire = mDescription.actionWires[static_cast<std::size_t>(index)];
+
+    if (wire.toNode == toIndex && wire.toSlot == toSlot)
+      mDescription.actionWires.erase(mDescription.actionWires.begin() + index);
+  }
+
+  // One destination per exposed action: replace an existing wire from the same
+  // source so the product-UI binding stays unambiguous.
+  for (int index = static_cast<int>(mDescription.actionWires.size()) - 1; index >= 0; --index)
+  {
+    if (mDescription.actionWires[static_cast<std::size_t>(index)].fromNode == fromIndex)
+      mDescription.actionWires.erase(mDescription.actionWires.begin() + index);
+  }
+
+  mDescription.actionWires.push_back(ActionWire{fromIndex, toIndex, toSlot});
+  ++mRevision;
+  return true;
+}
+
+bool GraphDocument::RemoveActionWire(int index)
+{
+  if (index < 0 || index >= static_cast<int>(mDescription.actionWires.size()))
+    return false;
+
+  mDescription.actionWires.erase(mDescription.actionWires.begin() + index);
   ++mRevision;
   return true;
 }
@@ -485,6 +553,24 @@ bool GraphDocument::SetNodeFileExposure(std::uint64_t id,
   return true;
 }
 
+bool GraphDocument::SetNodeActionExposure(std::uint64_t id,
+                                          const galah::ActionExposureConfig& exposure)
+{
+  const int index = IndexOf(id);
+
+  if (index < 0)
+    return false;
+
+  NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(index)];
+
+  if (!galah::IsActionExposedNodeType(node.typeId))
+    return false;
+
+  node.actionExposure = exposure;
+  ++mRevision;
+  return true;
+}
+
 bool GraphDocument::SetNodeSubgraph(std::uint64_t id, const std::string& path)
 {
   const int index = IndexOf(id);
@@ -513,6 +599,11 @@ std::vector<galah::ExposedParameter> GraphDocument::ExposedParameters() const
 std::vector<galah::ExposedFile> GraphDocument::ExposedFiles() const
 {
   return galah::DeriveExposedFiles(mDescription);
+}
+
+std::vector<galah::ExposedAction> GraphDocument::ExposedActions() const
+{
+  return galah::DeriveExposedActions(mDescription);
 }
 
 GraphDocument::Position GraphDocument::NodePosition(std::uint64_t id) const
@@ -819,12 +910,42 @@ bool GraphDocument::ExplodeSubgraph(std::uint64_t id, const galah::GraphDesc& re
     newFileWires.push_back(std::move(mapped));
   }
 
+  for (const FileWire& wire : referenced.fileWires)
+  {
+    FileWire mapped = wire;
+    mapped.fromNode = childStart + wire.fromNode;
+    mapped.toNode = childStart + wire.toNode;
+    newFileWires.push_back(std::move(mapped));
+  }
+
+  std::vector<ActionWire> newActionWires;
+
+  for (const ActionWire& wire : mDescription.actionWires)
+  {
+    if (wire.fromNode == targetIndex || wire.toNode == targetIndex)
+      continue;
+
+    ActionWire mapped = wire;
+    mapped.fromNode = mapOld(wire.fromNode);
+    mapped.toNode = mapOld(wire.toNode);
+    newActionWires.push_back(std::move(mapped));
+  }
+
+  for (const ActionWire& wire : referenced.actionWires)
+  {
+    ActionWire mapped = wire;
+    mapped.fromNode = childStart + wire.fromNode;
+    mapped.toNode = childStart + wire.toNode;
+    newActionWires.push_back(std::move(mapped));
+  }
+
   mDescription.nodes = std::move(newNodes);
   mDescription.wires = std::move(newWires);
   mDescription.inputs = std::move(newInputs);
   mDescription.outputs = std::move(newOutputs);
   mDescription.controlWires = std::move(newControlWires);
   mDescription.fileWires = std::move(newFileWires);
+  mDescription.actionWires = std::move(newActionWires);
 
   mPositions.erase(id);
 

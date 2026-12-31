@@ -22,7 +22,7 @@ embeds and runs.
   to runtime loader nodes where needed, and any subgraph references);
   `<Pedal>.audition.galahlab.json` is the lab test rig (the pedal into a clean
   amp and cab). The product graph stays the pedal alone.
-- **Studio archive:** `<Pedal>.galahstudio.zip` carries project JSON v4
+- **Studio archive:** `<Pedal>.galahstudio.zip` carries project JSON v5
   (product metadata, UI spec/theme, main lab file, referenced labs and
   resources; v1/v2/v3 project drafts are rejected) and is what
   `galah_add_product()` embeds in the product build. Product archives include

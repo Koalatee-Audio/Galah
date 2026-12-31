@@ -1345,6 +1345,106 @@ void RunProductRuntimeChecks()
     runtime.Collect();
   }
 
+  // An exposed action propagated through a subgraph calibrates the inner
+  // level_normalize node and stores the result as an override on the parent
+  // subgraph node.
+  {
+    galah::iplug::GraphDocument innerGraph;
+    const std::uint64_t innerProbe = innerGraph.AddNode("level_probe", {0.f, 0.f});
+    const std::uint64_t innerGain = innerGraph.AddNode("gain_db", {100.f, 0.f});
+    const std::uint64_t innerNormalize = innerGraph.AddNode("level_normalize", {200.f, 0.f});
+    innerGraph.SetParameter(innerGain, "gain", 6.0);
+    innerGraph.SetParameter(innerNormalize, "probe", static_cast<double>(innerProbe));
+    innerGraph.SetParameter(innerNormalize, "output_target_db", -20.0);
+    CHECK(innerGraph.Connect(innerProbe, 0, innerGain, 0));
+    CHECK(innerGraph.Connect(innerGain, 0, innerNormalize, 0));
+    innerGraph.SetGraphInput(innerProbe, 0);
+    innerGraph.SetGraphOutput(innerNormalize, 0);
+
+    const std::uint64_t innerAction = innerGraph.AddNode("exposed_action", {0.f, 0.f});
+    galah::ActionExposureConfig innerActionConfig;
+    innerActionConfig.id = "inner_normalize";
+    CHECK(innerGraph.SetNodeName(innerAction, "Normalize NAM"));
+    CHECK(innerGraph.SetNodeActionExposure(innerAction, innerActionConfig));
+    CHECK(innerGraph.ConnectAction(innerAction, innerNormalize, "calibrate"));
+    const int innerActionIndex = innerGraph.IndexOf(innerAction);
+    const int innerNormalizeIndex = innerGraph.IndexOf(innerNormalize);
+    const std::string innerJson = innerGraph.SaveGraphDocumentJson();
+
+    StudioProject project;
+    project.Product().name = "Subgraph Calibration Product";
+    project.Product().uniqueId = "SbCl";
+    const std::uint64_t sub = project.Graph().AddNode("subgraph", {100.f, 0.f});
+    CHECK(project.Graph().SetNodeSubgraph(sub, "inner.galahlab.json"));
+    project.Graph().SetGraphInput(sub, 0);
+    project.Graph().SetGraphOutput(sub, 0);
+
+    const std::uint64_t outerAction = project.Graph().AddNode("exposed_action", {0.f, 0.f});
+    galah::ActionExposureConfig outerActionConfig;
+    outerActionConfig.id = "normalize_nam";
+    CHECK(project.Graph().SetNodeName(outerAction, "Normalize NAM"));
+    CHECK(project.Graph().SetNodeActionExposure(outerAction, outerActionConfig));
+    CHECK(project.Graph().ConnectAction(
+      outerAction, sub, "n" + std::to_string(innerActionIndex)));
+    project.Labs()["inner.galahlab.json"] =
+      std::vector<unsigned char>(innerJson.begin(), innerJson.end());
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+    CHECK_EQ(runtime.ExposedActions().size(), std::size_t{1});
+
+    if (!runtime.ExposedActions().empty())
+    {
+      CHECK_EQ(runtime.ExposedActions()[0].id, std::string("normalize_nam"));
+      CHECK_EQ(runtime.ExposedActions()[0].name, std::string("Normalize NAM"));
+      CHECK_EQ(runtime.ExposedActions()[0].targetNode,
+               runtime.Document().IndexOf(sub));
+      CHECK_EQ(runtime.ExposedActions()[0].targetSlot,
+               std::string("n") + std::to_string(innerActionIndex));
+    }
+
+    if (runtime.Graph() != nullptr)
+    {
+      CHECK(runtime.StartExposedAction("normalize_nam", registry, setup,
+                                       galah::ChannelLayout::Mono, error));
+      ProductRuntime::CalibrationOutcome outcome;
+
+      if (WaitForCalibration(runtime, outcome))
+      {
+        CHECK(outcome.applied);
+        CHECK(!outcome.stale);
+        CHECK(outcome.gainDb < -10.0);
+        CHECK(outcome.gainDb > -17.0);
+        const std::string innerGainPath =
+          "n" + std::to_string(innerNormalizeIndex) + "/gain_db";
+        CHECK_NEAR(NodeParameter(runtime.Document(), sub, innerGainPath),
+                   outcome.gainDb, 1e-12);
+        const int subIndex = runtime.Document().IndexOf(sub);
+        const int liveGain = ParameterIndexAtPath(
+          *runtime.Graph(),
+          "n" + std::to_string(subIndex) + "/" + innerGainPath);
+        CHECK(liveGain >= 0);
+
+        if (liveGain >= 0)
+          CHECK_NEAR(runtime.Graph()->GetParameter(liveGain), outcome.gainDb, 1e-12);
+
+        CHECK_NEAR(NodeParameter(runtime.Document(), sub,
+                                 "n" + std::to_string(innerNormalizeIndex) +
+                                   "/measured_level_db"),
+                   outcome.measuredDb, 1e-12);
+      }
+      else
+      {
+        CHECK(false);
+      }
+    }
+
+    runtime.Collect();
+  }
+
   // auto_recalibrate schedules dirty slices on build, skips clean rebuilds and
   // recalibrates after a slice-affecting state change.
   {

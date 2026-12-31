@@ -14,6 +14,8 @@ enum class UiElementType
   Knob,
   Slider,
   Button,
+  /** Borderless icon action button (IconButtonControl); binds an action. */
+  IconButton,
   Toggle,
   Meter,
   Label,
@@ -138,9 +140,12 @@ struct UiElement
   bool centerFill = false;
   /** Footswitch option: draw an LED indicator above the switch. */
   bool led = false;
-  /** Icon glyph ids (UiIconCatalog) for icon toggles; empty uses the default. */
+  /** Icon glyph ids (UiIconCatalog) for icon toggles/icon buttons; empty uses
+   *  the default. */
   std::string onIcon;
   std::string offIcon;
+  /** Single glyph id for an icon_button element; empty uses the default. */
+  std::string icon;
   /** Per-meter overrides; unset fields use the product default then built-in. */
   UiMeterSettings meter;
 };
@@ -217,5 +222,11 @@ bool LoadUiJson(const std::string& json, UiSpec& spec, std::string& error);
 bool ValidateUi(const UiSpec& spec,
                 const std::vector<galah::ExposedParameter>& exposedParameters,
                 const std::vector<galah::ExposedFile>& exposedFiles,
+                std::vector<std::string>& errors);
+
+bool ValidateUi(const UiSpec& spec,
+                const std::vector<galah::ExposedParameter>& exposedParameters,
+                const std::vector<galah::ExposedFile>& exposedFiles,
+                const std::vector<galah::ExposedAction>& exposedActions,
                 std::vector<std::string>& errors);
 } // namespace galah::iplug

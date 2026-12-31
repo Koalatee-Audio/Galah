@@ -10,6 +10,7 @@
 #include "galahiplug/DialKnobControl.h"
 #include "galahiplug/FileSelectorControl.h"
 #include "galahiplug/GainMeterControl.h"
+#include "galahiplug/IconButtonControl.h"
 #include "galahiplug/IconCatalog.h"
 #include "galahiplug/Icons.h"
 #include "galahiplug/PedalControls.h"
@@ -474,6 +475,34 @@ std::vector<AttachedUiElement> AttachUiElements(
                        callback(action);
                    },
                    element.text.c_str(), theme, theme.header, text));
+        }
+        else
+        {
+          addPlaceholder("No action");
+        }
+        break;
+      }
+      case UiElementType::IconButton:
+      {
+        if (!element.action.empty())
+        {
+          const std::string action = element.action;
+          std::function<void(const std::string&)> callback = binding.action;
+          const std::string iconId = element.icon.empty() ? kDefaultToggleIcon : element.icon;
+          const UiIconInfo* icon = FindUiIcon(iconId.c_str());
+          const IText text =
+            IText(size(theme.textLarge), EAlign::Center, theme.text)
+              .WithFont(icon != nullptr ? icon->font : kFontaudioFont);
+          attach(element,
+                 new IconButtonControl(
+                   bounds,
+                   [action, callback](IControl*)
+                   {
+                     if (callback)
+                       callback(action);
+                   },
+                   icon != nullptr ? icon->glyph : kIconFauPowerswitch, text,
+                   theme.accent));
         }
         else
         {

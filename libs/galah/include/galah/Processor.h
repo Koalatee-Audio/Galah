@@ -121,6 +121,13 @@ public:
   virtual bool HasFileSlot(std::string_view /*slot*/) const { return false; }
 
   /**
+   * True when this type has an exposed action slot with this name (for
+   * example "calibrate" on a level_normalize node). Action wires target these
+   * slots.
+   */
+  virtual bool HasActionSlot(std::string_view /*slot*/) const { return false; }
+
+  /**
    * Compile-time validation of node references carried by parameter values
    * (for example a level_normalize node's `probe` id). Compile() calls it once
    * per node after the node's parameters pass domain validation; add

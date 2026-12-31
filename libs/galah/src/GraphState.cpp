@@ -202,6 +202,11 @@ bool HasFileExposureConfig(const NodeDesc& node)
          !config.group.empty() || !config.extension.empty();
 }
 
+bool HasActionExposureConfig(const NodeDesc& node)
+{
+  return IsActionExposedNodeType(node.typeId) || !node.actionExposure.id.empty();
+}
+
 void WriteFileExposure(Writer& writer, const FileExposureConfig& config)
 {
   writer.String(config.id);
@@ -219,6 +224,16 @@ bool ReadFileExposure(Reader& reader, FileExposureConfig& config, bool legacy,
     return false;
 
   return reader.String(config.group) && reader.String(config.extension);
+}
+
+void WriteActionExposure(Writer& writer, const ActionExposureConfig& config)
+{
+  writer.String(config.id);
+}
+
+bool ReadActionExposure(Reader& reader, ActionExposureConfig& config)
+{
+  return reader.String(config.id);
 }
 
 void WriteExposure(Writer& writer, const ExposureConfig& config)
@@ -311,6 +326,13 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
 
     if (hasFileExposure)
       WriteFileExposure(writer, node.fileExposure);
+
+    // Version 12: inline action exposure config.
+    const bool hasActionExposure = HasActionExposureConfig(node);
+    writer.U32(hasActionExposure ? 1u : 0u);
+
+    if (hasActionExposure)
+      WriteActionExposure(writer, node.actionExposure);
   }
 
   writer.U32(static_cast<std::uint32_t>(graph.wires.size()));
@@ -342,6 +364,16 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
   writer.U32(static_cast<std::uint32_t>(graph.fileWires.size()));
 
   for (const FileWire& wire : graph.fileWires)
+  {
+    writer.I32(wire.fromNode);
+    writer.I32(wire.toNode);
+    writer.String(wire.toSlot);
+  }
+
+  // Version 12: action wires.
+  writer.U32(static_cast<std::uint32_t>(graph.actionWires.size()));
+
+  for (const ActionWire& wire : graph.actionWires)
   {
     writer.I32(wire.fromNode);
     writer.I32(wire.toNode);
@@ -389,11 +421,12 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Versions 7-10 upgrade to 11: v11 removes the duplicate exposure/file name
-  // fields (a legacy exposure name becomes the node name when the node has no
-  // name), v10 added NodeDesc::name, v7 defaults the file-exposure fields, and
-  // v7/v8 discard their persisted external input layouts. Older split versions
-  // are rejected, never reinterpreted.
+  // Versions 7-11 upgrade to 12: v12 adds exposed_action config/action wires,
+  // v11 removes the duplicate exposure/file name fields (a legacy exposure
+  // name becomes the node name when the node has no name), v10 added
+  // NodeDesc::name, v7 defaults the file-exposure fields, and v7/v8 discard
+  // their persisted external input layouts. Older split versions are rejected,
+  // never reinterpreted.
   if (version < 7 || version > static_cast<std::uint32_t>(kGraphStateVersion))
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
@@ -513,6 +546,23 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
       }
     }
 
+    if (version >= 12)
+    {
+      std::uint32_t hasActionExposure = 0;
+
+      if (!reader.U32(hasActionExposure) || hasActionExposure > 1)
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+
+      if (hasActionExposure != 0 && !ReadActionExposure(reader, node.actionExposure))
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+    }
+
     if (version < 11 && node.name.empty() && !legacyExposureName.empty())
       node.name = std::move(legacyExposureName);
   }
@@ -579,6 +629,29 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     loaded.fileWires.resize(fileWireCount);
 
     for (FileWire& wire : loaded.fileWires)
+    {
+      if (!reader.I32(wire.fromNode) || !reader.I32(wire.toNode) ||
+          !reader.String(wire.toSlot))
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+    }
+  }
+
+  if (version >= 12)
+  {
+    std::uint32_t actionWireCount = 0;
+
+    if (!reader.U32(actionWireCount) || actionWireCount > reader.Remaining())
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
+    }
+
+    loaded.actionWires.resize(actionWireCount);
+
+    for (ActionWire& wire : loaded.actionWires)
     {
       if (!reader.I32(wire.fromNode) || !reader.I32(wire.toNode) ||
           !reader.String(wire.toSlot))

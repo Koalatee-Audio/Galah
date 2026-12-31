@@ -35,13 +35,15 @@ galah (headless DSP, graph, runtime)
 ## Core graph flow
 
 1. **Edit/document layer:** `GraphDocument` (GalahLab/Studio) stores node
-   positions and display names, exposure nodes, file wires and control wires
-   and serializes the pure lab document. `GraphDesc` is the compiled
-   description (nodes with optional display names, parameters, wires,
-   endpoints, control/file wires). `NodeDesc::name` is presentation metadata
-   and also supplies exposed parameter/file display names (with
-   `Value`/`Output`/`File` fallbacks): renaming it does not bump
-   `GraphDocument::Revision` or rebuild the DSP graph.
+   positions and display names, exposure nodes, file/action/control wires and
+   serializes the pure lab document. `GraphDesc` is the compiled description
+   (nodes with optional display names, parameters, wires, endpoints and
+   control/file/action wires). `NodeDesc::name` is presentation metadata and
+   also supplies exposed parameter/file/action display names (with
+   `Value`/`Output`/`File`/`Action` fallbacks): renaming it does not bump
+   `GraphDocument::Revision` or rebuild the DSP graph. Exposed actions wire to
+   node action slots (`level_normalize` "calibrate" or subgraph action slots
+   `n<innerIndex>`) and product UI actions bind them as `exposed:<id>`.
 2. **Compile:** `Compile(desc, registry)` validates types, parameters, node
    references, ports, layouts, control/file wires and feedback cycles and
    produces an immutable `RuntimeGraph` with processors, buffers, schedule and
@@ -62,8 +64,10 @@ galah (headless DSP, graph, runtime)
    polling, fingerprint-checked stale rejection, and shared apply helpers that
    update `GraphDocument` plus the live parameter store (including nested
    normalizer gains). GalahLab exposes a per-node picker/calibrate action and
-   live result readout; GalahStudio exposes a CALIBRATE action for the packaged
-   lab graph and preview.
+   live result readout; GalahStudio triggers calibration from product UI
+   `button`/`icon_button`/Action-footswitch elements bound to exposed actions
+   (`exposed:<id>`, including nested subgraph targets), with no global
+   CALIBRATE button.
 4. **Products:** `ProductRuntime` loads a `StudioProject` archive, builds the
    graph and host parameter namespace, and prepares/rebuilds it when required.
    During compile it wraps the registry with `ArchiveResources` so loader
@@ -78,8 +82,9 @@ galah (headless DSP, graph, runtime)
    sync, and track per-node fingerprints; `auto_recalibrate` nodes are queued
    as dirty when Prepare/Rebuild detects a changed slice fingerprint.
    `ProductPlugin` is the generic iPlug wrapper around that runtime, chrome,
-   presets and state; its built-in UI actions are `tap-tempo` and
-   `normalize:<stableNodeId>`.
+   presets and state; its built-in UI actions are `tap-tempo`,
+   `exposed:<exposedActionId>` (including nested subgraph calibration targets)
+   and legacy `normalize:<stableNodeId>`.
 
 ## Studio product and UI flow
 
@@ -133,7 +138,7 @@ the standard registry entries.
 - Normalization plan (`docs/plans/level-calibration.md`): complete. Graph
   level calibration/normalization (`level_probe` + `level_normalize`, shared
   offline calibration pass) is implemented through Phase 6: node names and
-  format v11/v13, calibration math engine `galah/LevelCalibration`, the two
+  format v12/v14, calibration math engine `galah/LevelCalibration`, the two
   nodes with `probe` validation, slice service `galah/GraphCalibration` with
   runtime layout/tail/diagnostic queries, `galahiplug` picker/async runner,
   GalahLab/GalahStudio actions and captures (Roam-verified rename/undo/picker/

@@ -17,12 +17,12 @@ documented step instead of a silent reinterpretation.
   documents, product descriptors, graph chunks, host state and presets are
   rejected, not migrated. The split formats below are the current tree.
   GalahStudio project v1/v2/v3 drafts are likewise rejected without migration
-  (the current project version is v4).
+  (the current project version is v5; v4 upgrades explicitly to v5).
 - **Vocabulary additions and removals do not bump these formats.** New
   processor type ids, new parameter ids and optional append-only ports (for
   example the optional `Mod` input added to `svf` in the pedal-vocabulary
-  work) keep the current graph chunk v11 / graph JSON v11 / GalahLab document
-  v13. Phase 1 added `stereo_split`, `stereo_merge`, `pan`, `lfo`,
+  work) keep the current graph chunk v12 / graph JSON v12 / GalahLab document
+  v14. Phase 1 added `stereo_split`, `stereo_merge`, `pan`, `lfo`,
   `envelope_follower`, `vca` and `mod_delay` together with `svf`'s optional
   `Mod` input and `mod_depth` parameter the same way. Phase 2's `is_mono`,
   `is_stereo`, `oscillator`, `bitcrusher`, `pitch_detector` and `pitch_shift` nodes and the appended
@@ -49,31 +49,30 @@ documented step instead of a silent reinterpretation.
   field's meaning or chunk layout still bumps the affected version with an
   explicit migration or rejection.
 - **Approved pre-release revision (2026-12-29, applied 2026-12-30):** project
-  JSON v4 is revised in place by the UI kit follow-up (removing `selector`,
+  JSON v4 was revised in place by the UI kit follow-up (removing `selector`,
   adding `icon_toggle`, Boolean `toggle` styles and optional v4 fields for
   footswitch design/LED, knob centre fill, icon toggles and meter
-  defaults/overrides) because the next work continues the UI element set
-  directly rather than starting a development cycle. No v5 bump is added for
-  this exception; once v4 ships, schema changes bump the version normally.
-  Older v1-v3 project drafts remain rejected without migration.
+  defaults/overrides). The next schema change now bumps normally: project v5
+  adds `icon_button` and the optional `icon` field, and v4 upgrades explicitly
+  to v5. Older v1-v3 project drafts remain rejected without migration.
 
 ## Formats
 
 | Format | Where | Version | Notes |
 |---|---|---|---|
-| GalahLab graph document (`.galahlab.json`) | `libs/galahiplug/src/GraphDocument.cpp`, `kGraphDocumentVersion` | 13 | A reusable pure graph document: graph, node positions, wires, inline exposed-node configuration, reusable subgraph references and optional per-node display names. It has no UI spec, theme, product metadata, resource list or product parameter sections. `exposed_value`, `exposed_output` and `exposed_file` are explicit graph node types; regular `value` nodes stay internal. v13 embeds graph v11 (exposure/file display names come from `NodeDesc::name`, with plain `Value`/`Output`/`File` fallbacks); v12/v11/v10/v9 documents load through the embedded graph upgrade (legacy exposure/file names copy into empty node names; nodes with no name and no legacy name stay unnamed). Older formats (including the pre-split v7 product document) are rejected. |
-| GalahStudio project archive (`.galahstudio.zip`) | `libs/galahiplug/include/galahiplug/StudioProject.h`, `kProjectVersion` / `kArchiveVersion` | 4 / 1 | A store-only zip containing `project.galahstudio.json` (product metadata including semantic `product.version`, UI spec/theme and element bindings), `main.galahlab.json` (v13; v9-v12 load through the embedded graph upgrade), a `labs/` subfolder with dependency lab files referenced by subgraph nodes by relative path, and the `resources/` folder. Project v4 is the current split-format project; revised in place (2026-12-29/30, no v5) it has `tuner`, `icon_toggle` and Boolean `toggle` styles (Pill/Checkbox/Icon), removes `selector`, and adds the knob/slider/label/footswitch/meter style sets (including the action-bound footswitch style) plus optional `design`/`led`/`centerFill`/`onIcon`/`offIcon` element fields and product `meter` defaults/per-element `meter` overrides (`lowDb`/`highDb`/`idealLowDb`/`idealHighDb`). Older project v1/v2/v3 files are rejected without migration. GalahHost embeds and runs this archive, and `galah_add_product()` derives iPlug's `PLUG_VERSION_HEX`/`PLUG_VERSION_STR` from `product.version`. |
-| Graph state chunk (`GLSG`) | `libs/galah/include/galah/GraphState.h`, `kGraphStateVersion` | 11 | Magic `GLSG`. v11 removes the duplicate `ExposureConfig::name` / `FileExposureConfig::name` fields: exposed parameter/file display names come from `NodeDesc::name` (with `Value`/`Output`/`File` fallbacks), and a v7-v10 legacy exposure/file name becomes the node name only when the node has no name of its own. v10 added optional `NodeDesc::name`; v7-v9 chunks load with empty names unless a legacy exposure/file name migrates. v9 stops persisting external input channel layouts (the host supplies them at compile time; v7/v8 chunks load and discard their stored layouts). v8 added `NodeDesc::fileExposure` for explicit `exposed_file` nodes and `GraphDesc::fileWires` connecting them to loader file slots; v7 chunks load with empty file fields. v7 added `NodeDesc::subgraphPath`; v6 added inline `NodeDesc::exposure`. Pre-split chunks are rejected as a whole. |
-| Product state blob | `libs/galahhost/include/galahhost/ProductState.h`, `kProductStateVersion` | 2 | Magic `GLSP`: graph state chunk plus every host parameter value in host order (exposed parameters). Used by host state save/restore. The outer layout is v2; it embeds graph chunk v11 and accepts v7-v10 through the graph upgrade. Pre-split v1 blobs are rejected. |
-| Preset file (`.galahpreset`) | `libs/galahhost/include/galahhost/ProductPresets.h`, `kPresetFileVersion` | 2 | JSON: `version`, `name`, `graph` (graph JSON v11; v7-v10 load through the graph upgrade), `parameters` (host order). User presets live in `%APPDATA%\Koalatee Audio\<Product>\presets` on Windows (`~/Library/Application Support/...` on macOS, `$XDG_CONFIG_HOME` or `~/.config/...` elsewhere). The outer file layout is v2; pre-split v1 files are rejected. |
+| GalahLab graph document (`.galahlab.json`) | `libs/galahiplug/src/GraphDocument.cpp`, `kGraphDocumentVersion` | 14 | A reusable pure graph document: graph, node positions, wires, inline exposed-node/file/action configuration, reusable subgraph references and optional per-node display names. It has no UI spec, theme, product metadata, resource list or product parameter sections. `exposed_value`, `exposed_output`, `exposed_file` and `exposed_action` are explicit graph node types; regular `value` nodes stay internal. v14 embeds graph v12 (adds `exposed_action` inline config and `actionWires`, with exposed display names from `NodeDesc::name` and `Value`/`Output`/`File`/`Action` fallbacks); v9-v13 documents load through the embedded graph upgrade (legacy exposure/file names copy into empty node names; nodes with no name and no legacy name stay unnamed). Older formats (including the pre-split v7 product document) are rejected. |
+| GalahStudio project archive (`.galahstudio.zip`) | `libs/galahiplug/include/galahiplug/StudioProject.h`, `kProjectVersion` / `kArchiveVersion` | 5 / 1 | A store-only zip containing `project.galahstudio.json` (product metadata including semantic `product.version`, UI spec/theme and element bindings), `main.galahlab.json` (v14; v9-v13 load through the embedded graph upgrade), a `labs/` subfolder with dependency lab files referenced by subgraph nodes by relative path, and the `resources/` folder. Project v5 is the current split-format project: it adds `icon_button` elements and the optional `icon` field over v4 (which has `tuner`, `icon_toggle` and Boolean `toggle` styles Pill/Checkbox/Icon, removes `selector`, and adds knob/slider/label/footswitch/meter style sets, action-bound footswitch, optional `design`/`led`/`centerFill`/`onIcon`/`offIcon` element fields and product `meter` defaults/per-element overrides). Project v4 upgrades explicitly to v5; older v1/v2/v3 drafts are rejected without migration. GalahHost embeds and runs this archive, and `galah_add_product()` derives iPlug's `PLUG_VERSION_HEX`/`PLUG_VERSION_STR` from `product.version`. |
+| Graph state chunk (`GLSG`) | `libs/galah/include/galah/GraphState.h`, `kGraphStateVersion` | 12 | Magic `GLSG`. v12 adds inline `NodeDesc::actionExposure` for explicit `exposed_action` nodes and `GraphDesc::actionWires` connecting them to action slots (`level_normalize` "calibrate" or a subgraph node's `n<innerIndex>` slot); v7-v11 chunks load with empty action fields. v11 removed the duplicate `ExposureConfig::name` / `FileExposureConfig::name` fields: exposed display names come from `NodeDesc::name` (with `Value`/`Output`/`File`/`Action` fallbacks), and a v7-v10 legacy exposure/file name becomes the node name only when the node has no name of its own. v10 added optional `NodeDesc::name`; v7-v9 chunks load with empty names unless a legacy exposure/file name migrates. v9 stops persisting external input channel layouts (the host supplies them at compile time; v7/v8 chunks load and discard their stored layouts). v8 added `NodeDesc::fileExposure` for explicit `exposed_file` nodes and `GraphDesc::fileWires` connecting them to loader file slots; v7 chunks load with empty file fields. v7 added `NodeDesc::subgraphPath`; v6 added inline `NodeDesc::exposure`. Pre-split chunks are rejected as a whole. |
+| Product state blob | `libs/galahhost/include/galahhost/ProductState.h`, `kProductStateVersion` | 2 | Magic `GLSP`: graph state chunk plus every host parameter value in host order (exposed parameters). Used by host state save/restore. The outer layout is v2; it embeds graph chunk v12 and accepts v7-v11 through the graph upgrade. Pre-split v1 blobs are rejected. |
+| Preset file (`.galahpreset`) | `libs/galahhost/include/galahhost/ProductPresets.h`, `kPresetFileVersion` | 2 | JSON: `version`, `name`, `graph` (graph JSON v12; v7-v11 load through the graph upgrade), `parameters` (host order). User presets live in `%APPDATA%\Koalatee Audio\<Product>\presets` on Windows (`~/Library/Application Support/...` on macOS, `$XDG_CONFIG_HOME` or `~/.config/...` elsewhere). The outer file layout is v2; pre-split v1 files are rejected. |
 | Standalone app settings | `libs/galahhost/include/galahhost/ProductSettings.h`, `kProductSettingsVersion` | 1 | JSON next to the presets folder (`<user config>/<manufacturer>/<product>/settings.json`): `version`, `inputStereo`. Not part of host state or presets. |
 
 Node display names (`NodeDesc::name`) are optional, non-unique display
 metadata: graph chunk/JSON since v10 and lab documents since v12 round-trip
-them, and v11/v13 make them the sole display-name source for exposed
-parameters/files (legacy exposure/file `name` fields copy into an empty node
-name during migration; a graph JSON document below v10 ignores any stray
-`name` field rather than reinterpreting it). Renaming never affects
+them, and v11/v13+ make them the sole display-name source for exposed
+parameters/files/actions (legacy exposure/file `name` fields copy into an
+empty node name during migration; a graph JSON document below v10 ignores any
+stray `name` field rather than reinterpreting it). Renaming never affects
 compilation, ports, parameters or DSP.
 
 There is no separately persisted product descriptor and no embedded resource
@@ -98,6 +97,18 @@ version. `file_selector` UI elements bind to the exposed file id, and the
 product UI browses for a file; `ProductRuntime::SetExposedFile` updates the
 target state and requests a rebuild so the model/IR reloads on the main
 thread.
+
+Actions are also separate from host parameters: `exposed_action` nodes carry
+`ActionExposureConfig` inline (id; display name from `NodeDesc::name`, falling
+back to `Action`) and connect through `actionWires` to a node action slot. A
+`level_normalize` node exposes slot `calibrate`; a subgraph node exposes inner
+`exposed_action` nodes as action slots `n<innerIndex>`, so a parent
+`exposed_action` can re-expose an inner calibration action. Product UI
+`button`, `icon_button` and Action footswitch elements bind exposed actions as
+`exposed:<exposedActionId>`; the target resolves through the subgraph chain
+and calibration applies to the inner `level_normalize` node as parameter
+overrides on the top-level subgraph node (`n<inner>/gain_db`, etc.). Product
+state/preset restore keeps those parent overrides with the graph.
 
 **Design-owned vs runtime node state (product state v2 and `.galahpreset`
 v2, 2026-12-30):** host capture omits design-owned node state — loader

@@ -127,6 +127,28 @@ public:
   }
 };
 
+/**
+ * An explicit exposed action: a zero-audio-port marker whose inline
+ * ActionExposureConfig configures a product-UI trigger (its display name is
+ * NodeDesc::name). An action wire connects it to a target node's action slot.
+ * Deleting the node removes the exposure.
+ */
+class ExposedActionNode final : public Processor
+{
+public:
+  std::string_view TypeId() const override { return "exposed_action"; }
+  int NumInputPorts() const override { return 0; }
+  int NumOutputPorts() const override { return 0; }
+  ChannelLayout InputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  ChannelLayout OutputLayout(int /*port*/) const override { return ChannelLayout::Mono; }
+  void Prepare(const ProcessSetup& /*setup*/) override {}
+  void Reset() override {}
+  void Process(const ProcessContext& /*context*/, AudioBlock* const* /*inputs*/,
+               AudioBlock* const* /*outputs*/) override
+  {
+  }
+};
+
 /** Linear map: out = offset + scale * input. */
 class ScaleOffsetNode final : public LogicNodeBase
 {

@@ -24,7 +24,8 @@ struct TypeName
 
 constexpr TypeName kTypeNames[] = {
   {UiElementType::Knob, "knob"},           {UiElementType::Slider, "slider"},
-  {UiElementType::Button, "button"},       {UiElementType::Toggle, "toggle"},
+  {UiElementType::Button, "button"},       {UiElementType::IconButton, "icon_button"},
+  {UiElementType::Toggle, "toggle"},
   {UiElementType::Meter, "meter"},         {UiElementType::Label, "label"},
   {UiElementType::Panel, "panel"},         {UiElementType::Tab, "tab"},
   {UiElementType::Footswitch, "footswitch"}, {UiElementType::Led, "led"},
@@ -209,7 +210,8 @@ bool ReadElements(const nlohmann::json& entry, UiElement& element, std::string& 
   }
 
   if (!ReadString(entry, "onIcon", element.onIcon, false, error, context) ||
-      !ReadString(entry, "offIcon", element.offIcon, false, error, context))
+      !ReadString(entry, "offIcon", element.offIcon, false, error, context) ||
+      !ReadString(entry, "icon", element.icon, false, error, context))
     return false;
 
   const auto meter = entry.find("meter");
@@ -455,6 +457,7 @@ UiElementSize DefaultUiElementSize(UiElementType type)
     case UiElementType::Knob: return {100.f, 100.f};
     case UiElementType::Slider: return {200.f, 40.f};
     case UiElementType::Button: return {120.f, 32.f};
+    case UiElementType::IconButton: return {48.f, 48.f};
     case UiElementType::Toggle: return {160.f, 32.f};
     case UiElementType::Meter: return {80.f, 140.f};
     case UiElementType::Label: return {200.f, 28.f};
@@ -564,6 +567,9 @@ std::string SaveUiJson(const UiSpec& spec)
     if (!element.offIcon.empty())
       entry["offIcon"] = element.offIcon;
 
+    if (!element.icon.empty())
+      entry["icon"] = element.icon;
+
     if (!element.meter.Empty())
       entry["meter"] = WriteMeterSettings(element.meter);
 
@@ -656,6 +662,15 @@ bool ValidateUi(const UiSpec& spec,
                 const std::vector<galah::ExposedFile>& exposedFiles,
                 std::vector<std::string>& errors)
 {
+  return ValidateUi(spec, exposedParameters, exposedFiles, {}, errors);
+}
+
+bool ValidateUi(const UiSpec& spec,
+                const std::vector<galah::ExposedParameter>& exposedParameters,
+                const std::vector<galah::ExposedFile>& exposedFiles,
+                const std::vector<galah::ExposedAction>& exposedActions,
+                std::vector<std::string>& errors)
+{
   const std::size_t before = errors.size();
   const auto add = [&errors](std::string message) { errors.push_back(std::move(message)); };
 
@@ -691,12 +706,16 @@ bool ValidateUi(const UiSpec& spec,
   std::set<std::string> ids;
   std::set<std::string> bindable;
   std::set<std::string> bindableFiles;
+  std::set<std::string> bindableActions;
 
   for (const galah::ExposedParameter& parameter : exposedParameters)
     bindable.insert(parameter.id);
 
   for (const galah::ExposedFile& file : exposedFiles)
     bindableFiles.insert(file.id);
+
+  for (const galah::ExposedAction& action : exposedActions)
+    bindableActions.insert(action.id);
 
   int index = 0;
 
@@ -730,7 +749,8 @@ bool ValidateUi(const UiSpec& spec,
         if (element.action.empty())
           add(context + ": action footswitch has no action");
       }
-      else if (element.type == UiElementType::Button)
+      else if (element.type == UiElementType::Button ||
+               element.type == UiElementType::IconButton)
       {
         if (element.action.empty())
           add(context + ": action button has no action");
@@ -763,6 +783,17 @@ bool ValidateUi(const UiSpec& spec,
 
     if (!element.offIcon.empty() && FindUiIcon(element.offIcon.c_str()) == nullptr)
       add(context + ": unknown offIcon \"" + element.offIcon + "\"");
+
+    if (!element.icon.empty() && FindUiIcon(element.icon.c_str()) == nullptr)
+      add(context + ": unknown icon \"" + element.icon + "\"");
+
+    if (!element.action.empty() && element.action.rfind("exposed:", 0) == 0)
+    {
+      const std::string actionId = element.action.substr(8);
+
+      if (actionId.empty() || bindableActions.find(actionId) == bindableActions.end())
+        add(context + ": action \"" + element.action + "\" is not an exposed action");
+    }
 
     if (element.type == UiElementType::Image && element.asset.empty())
       add(context + ": image has no asset");

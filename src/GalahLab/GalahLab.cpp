@@ -309,6 +309,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
     [this](const galah::NodeDesc& node) { return SubgraphParameters(node); });
   mCatalog->SetSubgraphFileSlotsResolver(
     [this](const galah::NodeDesc& node) { return SubgraphFileSlots(node); });
+  mCatalog->SetSubgraphActionSlotsResolver(
+    [this](const galah::NodeDesc& node) { return SubgraphActionSlots(node); });
 
   // Start with a playable in -> gain -> out chain.
   const std::uint64_t initial = mDocument.AddNode("gain", {180.f, 120.f});
@@ -2201,6 +2203,31 @@ std::vector<galah::iplug::NodeFileSlot> GalahLab::SubgraphFileSlots(
     slot.slot = "n" + std::to_string(index);
     slot.label = galah::ExposedFileDisplayName(inner);
     slot.extension = inner.fileExposure.extension;
+    slots.push_back(std::move(slot));
+  }
+
+  return slots;
+}
+
+std::vector<galah::iplug::NodeActionSlot> GalahLab::SubgraphActionSlots(
+  const galah::NodeDesc& node)
+{
+  std::vector<galah::iplug::NodeActionSlot> slots;
+  const galah::GraphDesc* graph = ResolveSubgraph(node.subgraphPath);
+
+  if (graph == nullptr)
+    return slots;
+
+  for (std::size_t index = 0; index < graph->nodes.size(); ++index)
+  {
+    const galah::NodeDesc& inner = graph->nodes[index];
+
+    if (!galah::IsActionExposedNodeType(inner.typeId))
+      continue;
+
+    galah::iplug::NodeActionSlot slot;
+    slot.slot = "n" + std::to_string(index);
+    slot.label = galah::ExposedActionDisplayName(inner);
     slots.push_back(std::move(slot));
   }
 

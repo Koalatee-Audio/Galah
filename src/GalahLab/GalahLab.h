@@ -111,6 +111,8 @@ private:
   std::vector<galah::ParameterDesc> SubgraphParameters(const galah::NodeDesc& node);
   /** Exposed file connection slots of a subgraph node. */
   std::vector<galah::iplug::NodeFileSlot> SubgraphFileSlots(const galah::NodeDesc& node);
+  /** Exposed action connection slots of a subgraph node. */
+  std::vector<galah::iplug::NodeActionSlot> SubgraphActionSlots(const galah::NodeDesc& node);
   /** Flattens a subgraph node into the current graph. */
   void ExplodeSubgraphNode(std::uint64_t nodeId);
   /** Starts async level calibration for one `level_normalize` node. */

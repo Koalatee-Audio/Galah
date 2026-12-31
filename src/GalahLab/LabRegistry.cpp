@@ -107,6 +107,8 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<ExposedOutputNode>(); });
   registry.Register("exposed_file", [](const NodeDesc&)
                     { return std::make_unique<ExposedFileNode>(); });
+  registry.Register("exposed_action", [](const NodeDesc&)
+                    { return std::make_unique<ExposedActionNode>(); });
   registry.Register("scale_offset", [](const NodeDesc&)
                     { return std::make_unique<ScaleOffsetNode>(); });
   registry.Register("math", [](const NodeDesc&)
@@ -312,6 +314,9 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"exposed_file", "", "", "Logic",
      "A file selection exposed to the product UI. Wire it to a loader node's file socket so "
      "the product UI can browse for a new file."},
+    {"exposed_action", "", "", "Logic",
+     "An action button exposed to the product UI. Wire it to an action socket such as a Level "
+     "Normalize node's calibrate socket so the product UI can trigger it."},
     {"scale_offset", "", "", "Logic",
      "Maps a value linearly: offset + scale * input."},
     {"math", "", "", "Logic",

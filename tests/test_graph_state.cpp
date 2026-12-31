@@ -196,6 +196,31 @@ void RunGraphStateChecks()
     }
   }
 
+  // The explicit exposed_action config and action wires round-trip.
+  {
+    galah::GraphDesc graph;
+    graph.nodes = {Node("exposed_action"), Node("level_normalize")};
+    graph.nodes[0].id = 31;
+    graph.nodes[1].id = 32;
+    graph.nodes[0].name = "Normalize NAM";
+    graph.nodes[0].actionExposure.id = "normalize_nam";
+    graph.actionWires = {{0, 1, "calibrate"}};
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(galah::SaveGraphState(graph), loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 2u);
+
+    if (loaded.nodes.size() == 2 && loaded.actionWires.size() == 1)
+    {
+      CHECK_EQ(loaded.nodes[0].name, std::string("Normalize NAM"));
+      CHECK_EQ(loaded.nodes[0].actionExposure.id, std::string("normalize_nam"));
+      CHECK_EQ(loaded.actionWires[0].fromNode, 0);
+      CHECK_EQ(loaded.actionWires[0].toNode, 1);
+      CHECK_EQ(loaded.actionWires[0].toSlot, std::string("calibrate"));
+    }
+  }
+
   // A version 7 chunk (before file exposure) upgrades with empty file fields.
   {
     std::vector<unsigned char> chunk = {'G', 'L', 'S', 'G', 7, 0, 0, 0,

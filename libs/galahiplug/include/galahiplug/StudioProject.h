@@ -19,19 +19,19 @@ namespace galah::iplug
  * extra lab files/resources packaged in the `.galahstudio.zip` archive.
  *
  * Archive v1 layout:
- * - `project.galahstudio.json` - project v4: product metadata (including the
+ * - `project.galahstudio.json` - project v5: product metadata (including the
  *   semantic product version), UI spec/theme
- * - `main.galahlab.json`       - the main pure graph document (v12)
+ * - `main.galahlab.json`       - the main pure graph document (v14)
  * - `labs/<path>`              - dependency lab files
  * - `resources/<path>`         - UI fonts/images and other assets
  *
- * Only the current project version is accepted; older project files are
+ * Project v4 upgrades explicitly to v5; older v1-v3 project drafts are
  * rejected without migration.
  */
 class StudioProject
 {
 public:
-  static constexpr int kProjectVersion = 4;
+  static constexpr int kProjectVersion = 5;
   static constexpr int kArchiveVersion = 1;
 
   GraphDocument& Graph() { return mGraph; }

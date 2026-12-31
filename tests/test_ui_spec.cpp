@@ -212,8 +212,8 @@ void RunUiSpecChecks()
 
     for (const UiElementType type :
          {UiElementType::Knob, UiElementType::Slider, UiElementType::Button,
-          UiElementType::Toggle, UiElementType::IconToggle, UiElementType::Meter,
-          UiElementType::Label, UiElementType::Panel, UiElementType::Tab,
+          UiElementType::IconButton, UiElementType::Toggle, UiElementType::IconToggle,
+          UiElementType::Meter, UiElementType::Label, UiElementType::Panel, UiElementType::Tab,
           UiElementType::Footswitch, UiElementType::Led, UiElementType::Image,
           UiElementType::FileSelector, UiElementType::Tuner})
     {
@@ -565,6 +565,47 @@ void RunUiSpecChecks()
     CHECK(!galah::iplug::ValidateUi(spec, {parameter}, {}, errors));
   }
 
+  // Icon buttons bind an action and single icon; exposed action ids validate
+  // through the action list.
+  {
+    UiSpec spec;
+    UiElement button;
+    button.id = "calibrate";
+    button.type = UiElementType::IconButton;
+    button.width = 48.f;
+    button.height = 48.f;
+    button.action = "exposed:normalize_nam";
+    button.icon = "calibrate";
+    spec.elements.push_back(button);
+
+    UiSpec loaded;
+    std::string error;
+    CHECK(LoadUiJson(SaveUiJson(spec), loaded, error));
+    CHECK_EQ(static_cast<int>(loaded.elements.size()), 1);
+
+    if (loaded.elements.size() == 1)
+    {
+      CHECK_EQ(UiElementTypeName(loaded.elements[0].type), std::string("icon_button"));
+      CHECK_EQ(loaded.elements[0].action, std::string("exposed:normalize_nam"));
+      CHECK_EQ(loaded.elements[0].icon, std::string("calibrate"));
+    }
+
+    galah::ExposedAction action;
+    action.id = "normalize_nam";
+    action.name = "Normalize NAM";
+    std::vector<std::string> errors;
+    CHECK(galah::iplug::ValidateUi(spec, {}, {}, {action}, errors));
+    CHECK(errors.empty());
+    action.id = "other";
+    CHECK(!galah::iplug::ValidateUi(spec, {}, {}, {action}, errors));
+
+    for (std::string& message : errors)
+      (void)message;
+    errors.clear();
+    spec.elements[0].icon = "missing";
+    CHECK(!galah::iplug::ValidateUi(spec, {}, {}, {}, errors));
+  }
+
   // GraphDocument control wires round-trip.
   {
     galah::iplug::GraphDocument document;
@@ -594,10 +635,11 @@ void RunUiSpecChecks()
     buffer << document.rdbuf();
     const std::string text = buffer.str();
     const UiElementType types[] = {
-      UiElementType::Knob, UiElementType::Slider, UiElementType::Button, UiElementType::Toggle,
-      UiElementType::IconToggle, UiElementType::Meter, UiElementType::Label,
-      UiElementType::Panel, UiElementType::Tab, UiElementType::Footswitch, UiElementType::Led,
-      UiElementType::Image, UiElementType::FileSelector, UiElementType::Tuner};
+      UiElementType::Knob, UiElementType::Slider, UiElementType::Button,
+      UiElementType::IconButton, UiElementType::Toggle, UiElementType::IconToggle,
+      UiElementType::Meter, UiElementType::Label, UiElementType::Panel, UiElementType::Tab,
+      UiElementType::Footswitch, UiElementType::Led, UiElementType::Image,
+      UiElementType::FileSelector, UiElementType::Tuner};
 
     for (const UiElementType type : types)
     {

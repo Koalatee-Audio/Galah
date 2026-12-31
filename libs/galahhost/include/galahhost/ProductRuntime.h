@@ -93,6 +93,9 @@ public:
   /** Exposed file selectors derived from exposed_file nodes and file wires. */
   const std::vector<galah::ExposedFile>& ExposedFiles() const { return mExposedFiles; }
 
+  /** Exposed actions derived from exposed_action nodes and action wires. */
+  const std::vector<galah::ExposedAction>& ExposedActions() const { return mExposedActions; }
+
   /** Current file path for an exposed file id, or empty. */
   std::string ExposedFilePath(const std::string& exposedId) const;
 
@@ -150,6 +153,13 @@ public:
                         const ProcessSetup& setup, ChannelLayout inputLayout,
                         std::string& error);
 
+  /** Starts async calibration for the target of an exposed action id,
+   *  including a target reached through subgraph action slots. Main thread
+   *  only. */
+  bool StartExposedAction(const std::string& exposedActionId,
+                          const ProcessorRegistry& registry, const ProcessSetup& setup,
+                          ChannelLayout inputLayout, std::string& error);
+
   /** Main-thread pump for manual and auto calibration; applies completed
    *  results to the document and live graph. Returns an empty outcome while
    *  no run has finished since the previous call. */
@@ -180,7 +190,8 @@ private:
                                GraphDesc& snapshot, ProcessorRegistry& calibrateRegistry,
                                std::shared_ptr<const RuntimeGraph>& live,
                                std::string& error) const;
-  bool StartCalibrationInternal(std::uint64_t nodeStableId,
+  bool StartCalibrationInternal(std::vector<std::uint64_t> targetScope,
+                                std::uint64_t nodeStableId,
                                 const ProcessorRegistry& registry, const ProcessSetup& setup,
                                 ChannelLayout inputLayout, bool autoCalibration,
                                 std::string& error);
@@ -207,6 +218,7 @@ private:
   ChannelLayout mAutoCalibrationInputLayout = ChannelLayout::Mono;
   std::vector<galah::ExposedParameter> mExposedParameters;
   std::vector<galah::ExposedFile> mExposedFiles;
+  std::vector<galah::ExposedAction> mExposedActions;
   std::vector<std::string> mParameterIds;
   // Store index per exposed parameter, resolved in Prepare() (document order,
   // output-only entries included so the UI can bind meters).

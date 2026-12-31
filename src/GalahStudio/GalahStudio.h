@@ -146,11 +146,10 @@ private:
   /** Seeds the editable theme overrides from the preview and opens the theme
    *  editor. */
   void OpenThemeEditor();
-  /** Runs the shared async calibration service for the project's
-   *  `level_normalize` nodes and applies the results to the packaged lab. */
-  void CalibrateGraphLevels();
-  /** Starts a calibration job for one node (or all when stable id is 0). */
-  bool StartCalibrationJob(std::uint64_t requestedStableId);
+  /** Starts a calibration job for one node in the graph selected by
+   *  `targetScope` (empty for top-level). */
+  bool StartCalibrationJob(const std::vector<std::uint64_t>& targetScope,
+                           std::uint64_t requestedStableId);
   /** Queues `auto_recalibrate` nodes whose slice fingerprint changed. */
   void ScheduleAutoCalibrations();
   /** Starts the next dirty auto-calibration node when the worker is idle. */
@@ -163,7 +162,6 @@ private:
   galah::ProcessSetup CurrentProcessSetup() const;
   void CancelCalibration();
   void ApplyCalibrationCompletion(const galah::iplug::CalibrationCompletion& completion);
-  void RefreshCalibrateButton();
 
   // Undo/redo: full snapshots of the project graph and the UI element
   // selection.
@@ -197,7 +195,6 @@ private:
   galah::iplug::ListControl* mUiElementList = nullptr;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::IconToggleControl* mInputButton = nullptr;
-  galah::iplug::ActionButtonControl* mCalibrateButton = nullptr;
   // Element list scroll offset, kept across the layout rebuilds a selection
   // triggers so the selected row stays visible.
   float mUiElementListScroll = 0.f;

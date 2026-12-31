@@ -264,6 +264,43 @@ void RunGraphJsonChecks()
     }
   }
 
+  // The explicit exposed_action config and action wires round-trip through
+  // JSON, while an older v11 document upgrades with empty action fields.
+  {
+    galah::GraphDesc graph;
+    graph.nodes.resize(2);
+    graph.nodes[0].id = 30;
+    graph.nodes[0].typeId = "exposed_action";
+    graph.nodes[0].name = "Normalize NAM";
+    graph.nodes[0].actionExposure.id = "normalize_nam";
+    graph.nodes[1].id = 31;
+    graph.nodes[1].typeId = "level_normalize";
+    graph.actionWires = {{0, 1, "calibrate"}};
+
+    const std::string json = galah::SaveGraphJson(graph);
+    CHECK(json.find("\"actionExposure\"") != std::string::npos);
+    CHECK(json.find("\"actionWires\"") != std::string::npos);
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson(json, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 2u);
+
+    if (loaded.nodes.size() == 2 && loaded.actionWires.size() == 1)
+    {
+      CHECK_EQ(loaded.nodes[0].name, std::string("Normalize NAM"));
+      CHECK_EQ(loaded.nodes[0].actionExposure.id, std::string("normalize_nam"));
+      CHECK_EQ(loaded.actionWires[0].fromNode, 0);
+      CHECK_EQ(loaded.actionWires[0].toNode, 1);
+      CHECK_EQ(loaded.actionWires[0].toSlot, std::string("calibrate"));
+    }
+
+    CHECK(galah::LoadGraphJson(
+      "{\"version\": 11, \"nodes\": [{\"id\": 1, \"type\": \"level_normalize\"}]}",
+      loaded, error));
+    CHECK(loaded.actionWires.empty());
+  }
+
   // A version 7 JSON document (before file exposure) upgrades cleanly.
   {
     galah::GraphDesc loaded;

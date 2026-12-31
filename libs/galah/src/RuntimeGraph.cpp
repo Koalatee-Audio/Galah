@@ -599,6 +599,36 @@ public:
       }
     }
 
+    // Action wires need the processor instances: the source must be an
+    // exposed_action marker and the destination must accept that action slot.
+    for (int index = 0; index < static_cast<int>(graph.actionWires.size()); ++index)
+    {
+      const ActionWire& wire = graph.actionWires[static_cast<std::size_t>(index)];
+
+      if (wire.fromNode < 0 || wire.fromNode >= nodeCount || wire.toNode < 0 ||
+          wire.toNode >= nodeCount)
+        continue;
+
+      const Processor* from = processors[static_cast<std::size_t>(wire.fromNode)].get();
+      const Processor* to = processors[static_cast<std::size_t>(wire.toNode)].get();
+
+      if (from != nullptr && from->TypeId() != "exposed_action")
+      {
+        errors.push_back(MakeError(GraphErrorCode::InvalidAction, wire.fromNode, -1, -1,
+                                   "action wire " + std::to_string(index) + ": source node " +
+                                     std::to_string(wire.fromNode) +
+                                     " is not an exposed action"));
+      }
+
+      if (to != nullptr && !to->HasActionSlot(wire.toSlot))
+      {
+        errors.push_back(MakeError(GraphErrorCode::InvalidAction, wire.toNode, -1, -1,
+                                   "action wire " + std::to_string(index) + ": node " +
+                                     std::to_string(wire.toNode) + " has no action slot \"" +
+                                     wire.toSlot + "\""));
+      }
+    }
+
     // Resolve channel layouts. Layout-flexible nodes adopt the widest layout
     // reaching their inputs; fixed-layout nodes keep their declared per-port
     // layouts and must match their sources exactly (no auto-conversion into a
@@ -2268,6 +2298,31 @@ bool RuntimeGraph::HasFileSlot(std::string_view slot) const
          IsFileExposedNodeType(mImpl->description.nodes[static_cast<std::size_t>(index)].typeId);
 }
 
+bool RuntimeGraph::HasActionSlot(std::string_view slot) const
+{
+  if (slot.size() < 2 || slot.front() != 'n')
+    return false;
+
+  int index = 0;
+
+  for (std::size_t position = 1; position < slot.size(); ++position)
+  {
+    const char character = slot[position];
+
+    if (character < '0' || character > '9')
+      return false;
+
+    index = index * 10 + (character - '0');
+
+    if (index > 1000000)
+      return false;
+  }
+
+  return index >= 0 && index < static_cast<int>(mImpl->description.nodes.size()) &&
+         IsActionExposedNodeType(
+           mImpl->description.nodes[static_cast<std::size_t>(index)].typeId);
+}
+
 void RuntimeGraph::Prepare(const ProcessSetup& setup)
 {
   mImpl->Prepare(setup);
@@ -2425,6 +2480,53 @@ double RuntimeGraph::GetNodeTailSeconds(int nodeId) const
 
   const Processor* processor = mImpl->nodes[static_cast<std::size_t>(position)].processor.get();
   return processor != nullptr ? processor->TailSeconds() : 0.0;
+}
+
+const RuntimeGraph* RuntimeGraph::ChildGraph(int nodeId) const
+{
+  if (nodeId < 0 || nodeId >= static_cast<int>(mImpl->nodePositions.size()))
+    return nullptr;
+
+  const int position = mImpl->nodePositions[static_cast<std::size_t>(nodeId)];
+
+  if (position < 0 || position >= static_cast<int>(mImpl->nodes.size()))
+    return nullptr;
+
+  const Processor* processor =
+    mImpl->nodes[static_cast<std::size_t>(position)].processor.get();
+  return dynamic_cast<const RuntimeGraph*>(processor);
+}
+
+const RuntimeGraph* RuntimeGraph::ScopedGraph(const std::vector<std::uint64_t>& scope) const
+{
+  const RuntimeGraph* current = this;
+
+  for (const std::uint64_t id : scope)
+  {
+    const GraphDesc& description = current->GetDescription();
+    int nodeIndex = -1;
+
+    for (int index = 0; index < static_cast<int>(description.nodes.size()); ++index)
+    {
+      const NodeDesc& node = description.nodes[static_cast<std::size_t>(index)];
+
+      if (node.id == id && IsSubgraphNodeType(node.typeId))
+      {
+        nodeIndex = index;
+        break;
+      }
+    }
+
+    if (nodeIndex < 0)
+      return nullptr;
+
+    current = current->ChildGraph(nodeIndex);
+
+    if (current == nullptr)
+      return nullptr;
+  }
+
+  return current;
 }
 
 double RuntimeGraph::TailSeconds() const

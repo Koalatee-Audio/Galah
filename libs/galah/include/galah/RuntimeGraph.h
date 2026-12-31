@@ -44,6 +44,8 @@ public:
   void SetParameterValues(const std::atomic<double>* values) override;
   /** Composite file slots: "n<index>" for an inner exposed_file node. */
   bool HasFileSlot(std::string_view slot) const override;
+  /** Composite action slots: "n<index>" for an inner exposed_action node. */
+  bool HasActionSlot(std::string_view slot) const override;
 
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
@@ -78,6 +80,12 @@ public:
   ChannelLayout GetNodeOutputLayout(int nodeId, int port) const;
   /** Known tail length of a node's processor in seconds; 0 when unknown. */
   double GetNodeTailSeconds(int nodeId) const;
+  /** Nested compiled graph for a subgraph node, or null when the node has no
+   *  compiled graph. */
+  const RuntimeGraph* ChildGraph(int nodeId) const;
+  /** Resolves a chain of subgraph node stable ids from this graph; empty
+   *  returns this graph, an invalid/missing chain returns null. */
+  const RuntimeGraph* ScopedGraph(const std::vector<std::uint64_t>& scope) const;
   /** Load diagnostic reported by the node's processor during compilation
    *  (for example a missing model file); empty when there is none. */
   std::string_view GetNodeDiagnostic(int nodeId) const;

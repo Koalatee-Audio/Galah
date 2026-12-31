@@ -21,19 +21,19 @@ Product authoring is split across three parts:
 Exposed parameters live in the graph as explicit `exposed_value` and
 `exposed_output` nodes configured inline in GalahLab. Exposed files use an
 explicit `exposed_file` node wired to a loader's file socket (`nam_loader` /
-`ir_loader`); graph sections can be level-calibrated with `level_probe` and
-`level_normalize` nodes (GalahLab calibrate action, GalahStudio CALIBRATE).
-A product UI `file_selector` element browses for the file and the
-selected path lives in the loader node's state; a product UI button or
-action footswitch can run the built-in `normalize:<stableNodeId>` action, and
-`level_normalize` nodes support opt-in `auto_recalibrate`. An optional
-`state["default"]` may name a bundled `resources/...` model/IR from the
-product archive (assigned
-in GalahLab or GalahStudio's RESOURCES modal, and treated as design data rather
-than user session state). Exposed nodes inside a referenced subgraph stay
-internal to that subgraph; a product that needs to
-expose one adds its own top-level node in the main graph. Old pre-split product
-documents and descriptors are not supported.
+`ir_loader`); exposed actions use an explicit `exposed_action` node wired to a
+`level_normalize` node's `calibrate` action socket, including through subgraph
+action slots. Graph sections can be level-calibrated with `level_probe` and
+`level_normalize` nodes (GalahLab per-node calibrate button; product UI
+`button`, `icon_button` or Action footswitch bound to `exposed:<id>`), and
+`level_normalize` nodes support opt-in `auto_recalibrate`. A product UI
+`file_selector` element browses for the file and the selected path lives in
+the loader node's state. An optional `state["default"]` may name a bundled
+`resources/...` model/IR from the product archive (assigned in GalahLab or
+GalahStudio's RESOURCES modal, and treated as design data rather than user
+session state). Exposed nodes inside a referenced subgraph stay internal until
+a parent exposed node binds or re-exposes them through a subgraph slot. Old
+pre-split product documents and descriptors are not supported.
 
 ## Screenshots
 
@@ -96,22 +96,24 @@ Only Windows has been built and run so far. Tests can also be run with the
 
 ## Formats and product builds
 
-- **GalahLab document** (`.galahlab.json`, v13): pure graph, node positions
-  and optional node display names, inline exposed-node/file config, file wires
-  and relative subgraph references. No UI spec, theme, product metadata or
-  resources. Exposed parameter/file labels come from node display names, with
-  `Value`/`Output`/`File` fallbacks.
-- **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v4):
+- **GalahLab document** (`.galahlab.json`, v14): pure graph, node positions
+  and optional node display names, inline exposed-node/file/action config,
+  file and action wires and relative subgraph references. No UI spec, theme,
+  product metadata or resources. Exposed parameter/file/action labels come
+  from node display names, with `Value`/`Output`/`File`/`Action` fallbacks.
+- **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v5):
   `project.galahstudio.json` (metadata including semantic `product.version`,
   UI spec/theme and element bindings including `file_selector`, `icon_toggle`,
-  Boolean `toggle` styles and `tuner`, plus the current control style sets and
-  optional design/centre-fill/icon/meter fields), `main.galahlab.json`, `labs/`
-  for referenced lab files and `resources/` for fonts/images. Project v4 is
-  current; older v1-v3 project drafts are rejected.
+  `icon_button`, Boolean `toggle` styles and `tuner`, plus the current control
+  style sets and optional design/centre-fill/icon/meter fields),
+  `main.galahlab.json`, `labs/` for referenced lab files and `resources/` for
+  fonts/images. Project v5 is current; v4 upgrades to v5, older v1-v3 drafts
+  are rejected.
 - **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2,
-  embedding graph chunk/JSON v11 (v7-v10 upgrade through the graph codecs,
+  embedding graph chunk/JSON v12 (v7-v11 upgrade through the graph codecs,
   migrating legacy exposure/file names into empty node names); selected file
-  paths travel in the graph node state.
+  paths travel in the graph node state and exposed actions bind product UI
+  controls as `exposed:<exposedActionId>`.
 - **`galah_add_product()`** embeds the studio archive in the product binary
   and derives iPlug's `PLUG_VERSION_HEX` / `PLUG_VERSION_STR` from the
   archive's `product.version`. Products link `Galah::galahhost` and derive

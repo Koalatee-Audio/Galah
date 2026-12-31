@@ -184,6 +184,55 @@ void RunProductChecks()
     CHECK(!galah::ValidateExposedFiles(graph, errors));
   }
 
+  // Exposed actions are derived from exposed_action nodes and action wires,
+  // and validation requires unique ids and a wired target action slot.
+  {
+    galah::GraphDesc graph;
+    galah::NodeDesc exposed;
+    exposed.typeId = "exposed_action";
+    exposed.name = "Normalize NAM";
+    exposed.actionExposure.id = "normalize_nam";
+    galah::NodeDesc normalize;
+    normalize.typeId = "level_normalize";
+    graph.nodes = {exposed, normalize};
+    graph.actionWires = {{0, 1, "calibrate"}};
+
+    const std::vector<galah::ExposedAction> actions = galah::DeriveExposedActions(graph);
+    CHECK_EQ(actions.size(), std::size_t{1});
+
+    if (actions.size() == 1)
+    {
+      CHECK_EQ(actions[0].id, std::string("normalize_nam"));
+      CHECK_EQ(actions[0].name, std::string("Normalize NAM"));
+      CHECK_EQ(actions[0].targetNode, 1);
+      CHECK_EQ(actions[0].targetSlot, std::string("calibrate"));
+    }
+
+    std::vector<galah::ProductError> errors;
+    CHECK(galah::ValidateExposedActions(graph, errors));
+
+    graph.actionWires.clear();
+    CHECK(!galah::ValidateExposedActions(graph, errors));
+    errors.clear();
+
+    // An unnamed exposed action falls back to "Action" and validates.
+    graph.nodes[0].name.clear();
+    graph.actionWires = {{0, 1, "calibrate"}};
+    CHECK(galah::ValidateExposedActions(graph, errors));
+    errors.clear();
+    CHECK_EQ(galah::DeriveExposedActions(graph)[0].name, std::string("Action"));
+
+    // Action ids cannot collide with numeric or file exposure ids.
+    graph.nodes.push_back(galah::NodeDesc{.typeId = "exposed_value"});
+    graph.nodes[2].exposure.id = "normalize_nam";
+    CHECK(!galah::ValidateExposedActions(graph, errors));
+    errors.clear();
+    graph.nodes[2].exposure.id = "other";
+    graph.nodes.push_back(galah::NodeDesc{.typeId = "exposed_file"});
+    graph.nodes[3].fileExposure.id = "normalize_nam";
+    CHECK(!galah::ValidateExposedActions(graph, errors));
+  }
+
   // Product versions are numeric MAJOR.MINOR.PATCH within iPlug's packed
   // 16/8/8-bit limits.
   {

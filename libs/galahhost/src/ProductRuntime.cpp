@@ -185,6 +185,7 @@ bool ValidateProject(const iplug::StudioProject& project,
   std::vector<ProductError> productErrors;
   ValidateExposedParameters(project.Graph().Description(), graph, productErrors);
   ValidateExposedFiles(project.Graph().Description(), productErrors);
+  ValidateExposedActions(project.Graph().Description(), productErrors);
   ValidateProductMetadata(project.Product(), productErrors);
 
   for (const ProductError& productError : productErrors)
@@ -192,8 +193,10 @@ bool ValidateProject(const iplug::StudioProject& project,
 
   const std::vector<ExposedFile> exposedFiles =
     DeriveExposedFiles(project.Graph().Description());
+  const std::vector<ExposedAction> exposedActions =
+    DeriveExposedActions(project.Graph().Description());
   std::vector<std::string> uiErrors;
-  iplug::ValidateUi(project.Ui(), exposedParameters, exposedFiles, uiErrors);
+  iplug::ValidateUi(project.Ui(), exposedParameters, exposedFiles, exposedActions, uiErrors);
 
   for (const std::string& uiError : uiErrors)
     error += (error.empty() ? "" : " | ") + uiError;
@@ -206,6 +209,7 @@ void ProductRuntime::RefreshExposedView()
 {
   mExposedParameters = mProject.Graph().ExposedParameters();
   mExposedFiles = galah::DeriveExposedFiles(mProject.Graph().Description());
+  mExposedActions = galah::DeriveExposedActions(mProject.Graph().Description());
   mParameterIds.clear();
 
   // Host order: exposed inputs in graph node order. Exposed outputs are
@@ -516,16 +520,34 @@ bool ProductRuntime::CompileCalibrationGraph(
   return true;
 }
 
-bool ProductRuntime::StartCalibrationInternal(std::uint64_t nodeStableId,
+bool ProductRuntime::StartCalibrationInternal(std::vector<std::uint64_t> targetScope,
+                                              std::uint64_t nodeStableId,
                                               const ProcessorRegistry& registry,
                                               const ProcessSetup& setup,
                                               ChannelLayout inputLayout, bool autoCalibration,
                                               std::string& error)
 {
-  const int documentIndex =
-    FindStableNode(mProject.Graph().Description(), nodeStableId, "level_normalize");
+  bool exists = false;
 
-  if (nodeStableId == 0 || documentIndex < 0)
+  if (nodeStableId != 0)
+  {
+    if (targetScope.empty())
+    {
+      exists = FindStableNode(mProject.Graph().Description(), nodeStableId,
+                              "level_normalize") >= 0;
+    }
+    else
+    {
+      const RuntimeGraph* active = mHandoff.Active();
+      const RuntimeGraph* scoped =
+        active != nullptr ? active->ScopedGraph(targetScope) : nullptr;
+
+      if (scoped != nullptr)
+        exists = FindStableNode(scoped->GetDescription(), nodeStableId, "level_normalize") >= 0;
+    }
+  }
+
+  if (!exists)
   {
     error = "level_normalize node " + std::to_string(nodeStableId) + " does not exist";
     return false;
@@ -547,9 +569,9 @@ bool ProductRuntime::StartCalibrationInternal(std::uint64_t nodeStableId,
 
   mCurrentCalibrationAuto = autoCalibration;
   mCurrentCalibrationSetup = setup;
-  mCalibrationRunner.Start(
-    nodeStableId, snapshot, std::move(live), std::move(calibrateRegistry), setup,
-    [this, nodeStableId, setup](const GraphCalibrationResult& result)
+  mCalibrationRunner.StartAt(
+    targetScope, nodeStableId, snapshot, std::move(live), std::move(calibrateRegistry), setup,
+    [this, targetScope, nodeStableId, setup](const GraphCalibrationResult& result)
     {
       const RuntimeGraph* active = mHandoff.Active();
 
@@ -557,8 +579,8 @@ bool ProductRuntime::StartCalibrationInternal(std::uint64_t nodeStableId,
         return false;
 
       const GraphDesc current = active->CaptureState();
-      return !iplug::ConsistentCalibrationResults(current, *active, setup, result,
-                                                  nodeStableId)
+      return !iplug::ConsistentCalibrationResultsForScope(
+                current, *active, targetScope, setup, result, nodeStableId)
                 .empty();
     },
     [this](iplug::CalibrationCompletion completion)
@@ -575,7 +597,35 @@ bool ProductRuntime::StartCalibration(std::uint64_t nodeStableId,
                                       std::string& error)
 {
   error.clear();
-  return StartCalibrationInternal(nodeStableId, registry, setup, inputLayout, false, error);
+  return StartCalibrationInternal({}, nodeStableId, registry, setup, inputLayout, false, error);
+}
+
+bool ProductRuntime::StartExposedAction(const std::string& exposedActionId,
+                                        const ProcessorRegistry& registry,
+                                        const ProcessSetup& setup, ChannelLayout inputLayout,
+                                        std::string& error)
+{
+  error.clear();
+  const RuntimeGraph* active = mHandoff.Active();
+
+  if (active == nullptr)
+  {
+    error = "graph is not prepared";
+    return false;
+  }
+
+  galah::ExposedActionTarget target;
+  std::string resolveError;
+
+  if (!galah::ResolveExposedActionTarget(mProject.Graph().Description(), *active,
+                                         exposedActionId, target, resolveError))
+  {
+    error = "exposed action \"" + exposedActionId + "\": " + resolveError;
+    return false;
+  }
+
+  return StartCalibrationInternal(target.scope, target.nodeId, registry, setup, inputLayout,
+                                  false, error);
 }
 
 void ProductRuntime::DetectAutoCalibrationTargets()
@@ -648,7 +698,7 @@ bool ProductRuntime::StartQueuedAutoCalibration()
 
     std::string error;
 
-    if (StartCalibrationInternal(nodeStableId, mAutoCalibrationRegistry,
+    if (StartCalibrationInternal({}, nodeStableId, mAutoCalibrationRegistry,
                                  mAutoCalibrationSetup, mAutoCalibrationInputLayout, true,
                                  error))
       return true;
@@ -801,8 +851,9 @@ ProductRuntime::CalibrationOutcome ProductRuntime::FinishCalibration(
   }
 
   const GraphDesc current = active->CaptureState();
-  const std::vector<int> accepted = iplug::ConsistentCalibrationResults(
-    current, *active, mCurrentCalibrationSetup, completion.result, completion.nodeStableId);
+  const std::vector<int> accepted = iplug::ConsistentCalibrationResultsForScope(
+    current, *active, completion.targetScope, mCurrentCalibrationSetup, completion.result,
+    completion.nodeStableId);
 
   if (accepted.empty())
   {
@@ -811,8 +862,9 @@ ProductRuntime::CalibrationOutcome ProductRuntime::FinishCalibration(
     return outcome;
   }
 
-  const iplug::CalibrationApplyReport report = iplug::ApplyCalibrationResults(
-    mProject.Graph(), active, completion.result, accepted, completion.nodeStableId);
+  const iplug::CalibrationApplyReport report = iplug::ApplyCalibrationResultsForScope(
+    mProject.Graph(), active, completion.targetScope, completion.result, accepted,
+    completion.nodeStableId);
 
   if (!report.applied)
   {

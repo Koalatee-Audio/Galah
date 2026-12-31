@@ -67,7 +67,11 @@
   exposed-output readouts, and reports exposed ids so `ProductPlugin` can
   update the host parameter (`InformHostOfParamChange` +
   `SendParameterValueFromDelegate`) and attached controls. `level_normalize`
-  nodes with `auto_recalibrate` On are queued when Prepare/Rebuild sees a
+  exposed calibration actions bind product UI `button`/`icon_button`/Action
+  footswitches as `exposed:<id>`, resolve subgraph action slots to the inner
+  `level_normalize`, and store nested calibration as parameter overrides on
+  the top-level subgraph node. Top-level nodes with `auto_recalibrate` On are
+  queued when Prepare/Rebuild sees a
   changed slice fingerprint; clean rebuilds skip calibration. Computed
   `gain_db`, output readouts and exposed source values travel with graph
   state and presets; without auto-recalibrate a changed model/IR keeps the old

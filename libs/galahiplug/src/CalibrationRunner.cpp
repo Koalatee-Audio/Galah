@@ -172,8 +172,19 @@ void CalibrationRunner::Start(std::uint64_t nodeStableId, galah::GraphDesc snaps
                               galah::ProcessorRegistry registry, galah::ProcessSetup setup,
                               ValidateFunc validate, CompleteFunc onComplete)
 {
+  StartAt({}, nodeStableId, std::move(snapshot), std::move(live), std::move(registry), setup,
+          std::move(validate), std::move(onComplete));
+}
+
+void CalibrationRunner::StartAt(std::vector<std::uint64_t> targetScope,
+                                std::uint64_t nodeStableId, galah::GraphDesc snapshot,
+                                std::shared_ptr<const galah::RuntimeGraph> live,
+                                galah::ProcessorRegistry registry, galah::ProcessSetup setup,
+                                ValidateFunc validate, CompleteFunc onComplete)
+{
   auto job = std::make_shared<Job>();
   job->nodeStableId = nodeStableId;
+  job->targetScope = std::move(targetScope);
   job->snapshot = std::move(snapshot);
   job->live = std::move(live);
   job->registry = std::move(registry);
@@ -279,6 +290,7 @@ void CalibrationRunner::Poll()
 
   CalibrationCompletion completion;
   completion.nodeStableId = job->nodeStableId;
+  completion.targetScope = job->targetScope;
   completion.result = std::move(result);
   completion.stale = job->validate && !job->validate(completion.result);
 
@@ -308,9 +320,23 @@ void CalibrationRunner::WorkerLoop()
 
     if (!job->cancel->load(std::memory_order_acquire))
     {
-      result = galah::CalibrateGraph(job->snapshot, *job->live, job->registry, job->setup,
-                                     [cancel = job->cancel]()
-                                     { return cancel->load(std::memory_order_acquire); });
+      const galah::RuntimeGraph* scoped = job->live->ScopedGraph(job->targetScope);
+
+      if (scoped == nullptr)
+      {
+        galah::NodeCalibrationResult missing;
+        missing.stableId = job->nodeStableId;
+        missing.error = "calibration target no longer exists";
+        result.nodes.push_back(std::move(missing));
+      }
+      else
+      {
+        const galah::GraphDesc snapshot =
+          job->targetScope.empty() ? job->snapshot : scoped->CaptureState();
+        result = galah::CalibrateGraph(snapshot, *scoped, job->registry, job->setup,
+                                       [cancel = job->cancel]()
+                                       { return cancel->load(std::memory_order_acquire); });
+      }
     }
 
     {
@@ -458,8 +484,37 @@ std::vector<int> ConsistentCalibrationResults(
   return accepted;
 }
 
+std::vector<int> ConsistentCalibrationResultsForScope(
+  const galah::GraphDesc& currentSnapshot, const galah::RuntimeGraph& currentLive,
+  const std::vector<std::uint64_t>& targetScope, const galah::ProcessSetup& setup,
+  const galah::GraphCalibrationResult& result, std::uint64_t requestedStableId)
+{
+  if (targetScope.empty())
+    return ConsistentCalibrationResults(currentSnapshot, currentLive, setup, result,
+                                        requestedStableId);
+
+  const galah::RuntimeGraph* scoped = currentLive.ScopedGraph(targetScope);
+
+  if (scoped == nullptr)
+    return {};
+
+  const galah::GraphDesc childSnapshot = scoped->CaptureState();
+  return ConsistentCalibrationResults(childSnapshot, *scoped, setup, result,
+                                      requestedStableId);
+}
+
 CalibrationApplyReport ApplyCalibrationResults(
   GraphDocument& document, galah::RuntimeGraph* liveGraph,
+  const galah::GraphCalibrationResult& result, const std::vector<int>& accepted,
+  std::uint64_t requestedStableId)
+{
+  return ApplyCalibrationResultsForScope(document, liveGraph, {}, result, accepted,
+                                         requestedStableId);
+}
+
+CalibrationApplyReport ApplyCalibrationResultsForScope(
+  GraphDocument& document, galah::RuntimeGraph* liveGraph,
+  const std::vector<std::uint64_t>& targetScope,
   const galah::GraphCalibrationResult& result, const std::vector<int>& accepted,
   std::uint64_t requestedStableId)
 {
@@ -488,21 +543,142 @@ CalibrationApplyReport ApplyCalibrationResults(
     return report;
   }
 
+  if (targetScope.empty())
+  {
+    for (const int index : accepted)
+    {
+      if (index < 0 || index >= static_cast<int>(result.nodes.size()))
+        continue;
+
+      const galah::NodeCalibrationResult& node = result.nodes[static_cast<std::size_t>(index)];
+      const int documentIndex = FindDocumentNodeIndex(document, node);
+
+      if (documentIndex < 0)
+      {
+        report.stale = true;
+        continue;
+      }
+
+      ApplyResultParameters(document, liveGraph, node, documentIndex);
+      report.appliedNodes.push_back(node.stableId);
+
+      if (requested == nullptr || &node == requested)
+      {
+        report.gainDb = node.gainDb;
+        report.measuredDb = node.measuredDb;
+        report.peakDb = node.peakDb;
+        report.clamped = node.clamped;
+      }
+    }
+
+    report.applied = !report.appliedNodes.empty();
+
+    if (!report.applied)
+      report.stale = true;
+
+    return report;
+  }
+
+  if (liveGraph == nullptr)
+  {
+    report.stale = true;
+    report.error = "nested calibration apply needs the live graph";
+    return report;
+  }
+
+  const galah::RuntimeGraph* currentLive = liveGraph;
+  const galah::GraphDesc* currentDescription = &liveGraph->GetDescription();
+  int topSubgraphIndex = -1;
+  std::string innerPrefix;
+
+  for (std::size_t level = 0; level < targetScope.size(); ++level)
+  {
+    int found = -1;
+
+    for (int index = 0; index < static_cast<int>(currentDescription->nodes.size()); ++index)
+    {
+      const galah::NodeDesc& node =
+        currentDescription->nodes[static_cast<std::size_t>(index)];
+
+      if (node.id == targetScope[level] && galah::IsSubgraphNodeType(node.typeId))
+      {
+        found = index;
+        break;
+      }
+    }
+
+    if (found < 0)
+    {
+      report.stale = true;
+      report.error = "calibration target subgraph no longer exists";
+      return report;
+    }
+
+    if (level == 0)
+      topSubgraphIndex = found;
+    else
+      innerPrefix += "n" + std::to_string(found) + "/";
+
+    const galah::RuntimeGraph* child = currentLive->ChildGraph(found);
+
+    if (child == nullptr)
+    {
+      report.stale = true;
+      report.error = "calibration target subgraph has no compiled child graph";
+      return report;
+    }
+
+    currentLive = child;
+    currentDescription = &currentLive->GetDescription();
+  }
+
+  const std::uint64_t topNodeId = targetScope.front();
+
+  if (document.Node(topNodeId) == nullptr)
+  {
+    report.stale = true;
+    report.error = "calibration target subgraph is not in the document";
+    return report;
+  }
+
   for (const int index : accepted)
   {
     if (index < 0 || index >= static_cast<int>(result.nodes.size()))
       continue;
 
     const galah::NodeCalibrationResult& node = result.nodes[static_cast<std::size_t>(index)];
-    const int documentIndex = FindDocumentNodeIndex(document, node);
+    const int innerIndex = FindSnapshotNodeIndex(*currentDescription, node);
 
-    if (documentIndex < 0)
+    if (innerIndex < 0)
     {
       report.stale = true;
       continue;
     }
 
-    ApplyResultParameters(document, liveGraph, node, documentIndex);
+    const std::string base = innerPrefix + "n" + std::to_string(innerIndex) + "/";
+    document.SetParameter(topNodeId, base + "gain_db", node.gainDb);
+    document.SetParameter(topNodeId, base + "measured_level_db", node.measuredDb);
+    document.SetParameter(topNodeId, base + "measured_peak_db", node.peakDb);
+    document.SetParameter(topNodeId, base + "gain_clamped", node.clamped ? 1.0 : 0.0);
+
+    if (liveGraph != nullptr)
+    {
+      const std::string liveBase =
+        "n" + std::to_string(topSubgraphIndex) + "/" + base;
+      const auto setLive = [liveGraph, &liveBase](const char* parameterId, double value)
+      {
+        const int store =
+          galah::FindParameterIndex(*liveGraph, liveBase + parameterId);
+
+        if (store >= 0)
+          liveGraph->SetParameter(store, value);
+      };
+      setLive("gain_db", node.gainDb);
+      setLive("measured_level_db", node.measuredDb);
+      setLive("measured_peak_db", node.peakDb);
+      setLive("gain_clamped", node.clamped ? 1.0 : 0.0);
+    }
+
     report.appliedNodes.push_back(node.stableId);
 
     if (requested == nullptr || &node == requested)

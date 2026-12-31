@@ -404,9 +404,11 @@ bool StudioProject::LoadProjectJson(const std::string& json, std::string& error)
 
   const int version = versionIt->get<int>();
 
-  if (version != kProjectVersion)
+  // v1-v3 were pre-release drafts and stay rejected; v4 upgrades to v5
+  // (v5 adds icon_button elements and the optional single-icon field).
+  if (version < 4 || version > kProjectVersion)
     return Fail(error, "unsupported project version " + std::to_string(version) +
-                           " (expected " + std::to_string(kProjectVersion) + ")");
+                           " (expected v4-v" + std::to_string(kProjectVersion) + ")");
 
   const auto mainIt = root.find("main");
 

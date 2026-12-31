@@ -541,6 +541,22 @@ bool ProductPlugin::HandleBuiltInUiAction(const std::string& action)
     return true;
   }
 
+  constexpr std::string_view kExposedPrefix = "exposed:";
+
+  if (action.rfind(kExposedPrefix, 0) == 0)
+  {
+    ApplyPendingRebuild();
+    const double sampleRate = GetSampleRate();
+    const galah::ProcessSetup setup{sampleRate > 0.0 ? sampleRate : 48000.0, 1024};
+    std::string error;
+
+    if (!mRuntime.StartExposedAction(action.substr(kExposedPrefix.size()), MakeRegistry(),
+                                     setup, HostInputLayout(), error))
+      DBGMSG("Product action: %s\n", error.c_str());
+
+    return true;
+  }
+
   constexpr std::string_view kNormalizePrefix = "normalize:";
 
   if (action.rfind(kNormalizePrefix, 0) == 0)

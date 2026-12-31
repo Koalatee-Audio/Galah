@@ -14,14 +14,19 @@ structural switch disables it; the structural dim mask is cleared while a
 rebuild is pending or failed so a stale compiled graph never dims nodes from
 the current document. A subgraph node shows its referenced lab's exposed rows
 labelled by the inner exposed node display name (falling back to
-`Value`/`Output`/`File`), and those rows are normal editable parent bindings unless a
-control wire drives them. Inner `exposed_file` nodes appear as file slot rows
-with destination file sockets (`n<innerIndex>` slot key); selecting a file
-stores the path in the subgraph node state and compiling the subgraph copies
-it into the inner loader's file state, so parent `exposed_file` wires and
-product file selection work through the composite. Exposed parameters are
-explicit `exposed_value`/`exposed_output` nodes configured inline on the
-canvas; exposed files use explicit `exposed_file` nodes. Loader nodes
+`Value`/`Output`/`File`/`Action`), and those rows are normal editable parent
+bindings unless a control wire drives them. Inner `exposed_file` nodes appear
+as file slot rows with destination file sockets (`n<innerIndex>` slot key);
+selecting a file stores the path in the subgraph node state and compiling the
+subgraph copies it into the inner loader's file state, so parent
+`exposed_file` wires and product file selection work through the composite.
+Inner `exposed_action` nodes appear as action slot rows with destination
+action sockets (`n<innerIndex>`); a parent `exposed_action` wired to that slot
+re-exposes the inner action. `level_normalize` nodes expose a `calibrate`
+action socket beside their CALIBRATE button; `exposed_action` nodes have one
+id row and an action source socket. Exposed parameters are explicit
+`exposed_value`/`exposed_output` nodes configured inline on the canvas;
+exposed files/actions use explicit `exposed_file`/`exposed_action` nodes. Loader nodes
 (`nam_loader` / `ir_loader`) show both a user file row (`state["file"]`,
 native dialog) and a bundled-default row (`state["default"]`, popup listing
 `.nam`/`.wav` files under the document's adjacent `resources/` folder as
@@ -55,26 +60,31 @@ GalahStudio is one unified designer view:
 
 - The left block has product metadata, the UI element list with
   add/edit/duplicate/delete/order actions, canvas size/tempo controls and the
-  RESOURCES, CALIBRATE, THEME and LAYOUT/LIVE buttons. CALIBRATE runs the shared
-  calibration service for the project graph's `level_normalize` nodes and
-  applies consistent results to the packaged lab and live preview (shown as
-  `CALIBRATING...` until the UI poll completes). `auto_recalibrate` nodes use
-  the same fingerprint tracking and dirty queue as GalahLab after project
-  rebuilds/resources changes, running one node at a time.
+  RESOURCES, THEME and LAYOUT/LIVE buttons. There is no global CALIBRATE
+  button: calibration is triggered by product UI `button`/`icon_button`/
+  Action-footswitch elements bound to exposed actions (`exposed:<id>`), and
+  nested actions calibrate the inner `level_normalize` node and store its gain
+  as a parameter override on the top-level subgraph node. `auto_recalibrate`
+  nodes use the same fingerprint tracking and dirty queue as GalahLab after
+  project rebuilds/resources changes, running one node at a time. Start
+  calibration status appears in the Studio status line.
 - The main area is the preview canvas: layout box editing is the default and
   LIVE toggles the interactive preview.
 - Add/edit open a modal built on `ModalPopupControl`, with a `ListControl` of
   element types on the left and the selected element's properties on the
   right, using CREATE/CANCEL or UPDATE/CANCEL actions. Element types include
-  `icon_toggle` (two-state icon toggle) and `tuner` (pitch display); style
+  `icon_toggle` (two-state icon toggle), `icon_button` (borderless action
+  glyph built on `IconButtonControl`) and `tuner` (pitch display); style
   menus list the per-type styles (knob ticks/stepped/bipolar, slider
   vertical/bipolar, toggle Pill/Checkbox/Icon, label alignment/readout, meter
   mono/horizontal/compact, footswitch action). Element options add Footswitch
-  Design/LED, Knob Centre fill, Icon off/on ids (icon ids from
-  `IconCatalog.h`) and per-meter Low/High/Ideal low/Ideal high dB overrides.
-  An Action footswitch hides the parameter field and takes an action name;
-  the preview's `tap-tempo` action updates the stand-in preview tempo and
-  status.
+  Design/LED, Knob Centre fill, Icon off/on/single ids (icon ids from
+  `IconCatalog.h`, including `calibrate`) and per-meter
+  Low/High/Ideal low/Ideal high dB overrides. A Button/IconButton or Action
+  footswitch hides the parameter field and takes an action name; the preview's
+  `tap-tempo` action updates the stand-in preview tempo and status, and
+  `exposed:<id>` triggers that exposed graph action (including nested
+  subgraph calibration) in the preview.
 - Delete uses the confirmation modal. Clicking a modal backdrop dismisses the
   modal. The preset browser's DELETE also opens the shared `ConfirmModal`;
   cancelling returns to the browser and confirming deletes the loaded user

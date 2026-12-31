@@ -3,22 +3,23 @@
 Current split formats (the full registry and migration rules live in
 `docs/design/state-versions.md`):
 
-- `.galahlab.json` v13: pure graph, node positions and optional node display
-  names, inline exposed-node/file config (no exposure/file name; display names
-  come from `NodeDesc::name` with `Value`/`Output`/`File` fallbacks),
-  `exposed_file` file wires and `subgraph` relative paths; graph chunk/JSON
-  v11. v9-v12 lab documents load through the embedded graph upgrade; legacy
-  exposure/file names copy into empty node names during migration.
-- `.galahstudio.zip` archive v1, project JSON v4: `project.galahstudio.json`
+- `.galahlab.json` v14: pure graph, node positions and optional node display
+  names, inline exposed-node/file/action config (no exposure/file name; display
+  names come from `NodeDesc::name` with `Value`/`Output`/`File`/`Action`
+  fallbacks), `exposed_file` file wires, `exposed_action` action wires and
+  `subgraph` relative paths; graph chunk/JSON v12. v9-v13 lab documents load
+  through the embedded graph upgrade; legacy exposure/file names copy into
+  empty node names during migration.
+- `.galahstudio.zip` archive v1, project JSON v5: `project.galahstudio.json`
   with metadata including `product.version`, UI spec/theme,
   `main.galahlab.json`, `labs/` dependency lab files and `resources/`.
-  Project v4 is the current split-format project, revised in place (`tuner`,
-  `icon_toggle` and Boolean `toggle` styles; `selector` removed; optional
-  footswitch design/LED, knob centre fill, icon id and meter default/override
-  fields; v3 added `file_selector`); older project v1/v2/v3 drafts are
-  rejected without migration.
+  Project v5 is current and adds `icon_button` and the optional `icon` field;
+  v4 upgrades to v5 (v4 has `tuner`, `icon_toggle` and Boolean `toggle`
+  styles; `selector` removed; optional footswitch design/LED, knob centre
+  fill, meter default/override fields; v3 added `file_selector`). Older
+  project v1/v2/v3 drafts are rejected without migration.
 - Product state and `.galahpreset` v2: the outer layout embeds graph chunk/JSON
-  v11 and loads v7-v10 through the graph upgrade (older graphs get node names
+  v12 and loads v7-v11 through the graph upgrade (older graphs get node names
   from legacy exposure/file names when present, otherwise empty names).
 
 Other ownership rules:
@@ -43,12 +44,20 @@ Other ownership rules:
   v9+ discard the layout field from older payloads.
 - Node display names are the top-level `name` field on graph nodes (graph
   chunk/JSON v10+), separate from opaque node state such as loader
-  `state["name"]`. Since v11 they are also the exposed parameter/file display
-  names (`ExposedNodeDisplayName`/`ExposedFileDisplayName`, fallback
-  `Value`/`Output`/`File`); `ExposureConfig`/`FileExposureConfig` carry no
-  name. They are optional, non-unique display metadata: renaming never bumps
+  `state["name"]`. Since v11/v12 they are also the exposed parameter/file/
+  action display names (`ExposedNodeDisplayName`/`ExposedFileDisplayName`/
+  `ExposedActionDisplayName`, fallback `Value`/`Output`/`File`/`Action`);
+  `ExposureConfig`/`FileExposureConfig`/`ActionExposureConfig` carry no name.
+  They are optional, non-unique display metadata: renaming never bumps
   `GraphDocument::Revision` or rebuilds DSP, and older graph versions upgrade
   with empty names or a migrated legacy exposure/file name.
+- Exposed actions: `exposed_action` nodes carry `actionExposure.id` and wire
+  via `actionWires` to an action slot (`level_normalize` -> "calibrate", or a
+  subgraph node -> `n<innerIndex>` for an inner `exposed_action`). Product UI
+  `button`/`icon_button`/Action-footswitch `action` strings bind an exposed
+  action as `exposed:<id>`; `ResolveExposedActionTarget` follows subgraph slots
+  to the inner `level_normalize`, and nested calibration writes inner gains as
+  parent subgraph node parameter overrides (`n<inner>/gain_db`, etc).
 - Runtime-selectable NAM/IR files use explicit `exposed_file` nodes connected
   by `GraphDesc::fileWires` to a loader's `"file"` slot (`nam_loader` /
   `ir_loader`); the selected absolute path travels in the loader node's opaque
@@ -80,12 +89,12 @@ Other ownership rules:
   host then shows as an empty product UI.
 - Scratch archive for UI/host checks: the format is fully defined by
   `StudioProject.cpp` and `GraphDocument.cpp`. `project.galahstudio.json` has
-  `version` (currently 4), `main: "main.galahlab.json"`, `product` metadata
+  `version` (currently 5), `main: "main.galahlab.json"`, `product` metadata
   (`name`, `manufacturer`, `uniqueId`, `version`, `formats`), and `ui` (the
   `SaveUiJson` shape: `width`, `height`, `theme`, optional `meter` defaults,
   `elements` with `id`/`type`/`bounds`/`parameter`/`parameterRight`/`asset`/
   `action`/`text`/`style` and optional `design`/`centerFill`/`led`/`onIcon`/
-  `offIcon`/`meter`). `main.galahlab.json` is the GalahLab document v13
+  `offIcon`/`icon`/`meter`). `main.galahlab.json` is the GalahLab document v14
   (`GraphDocument::SaveGraphDocumentJson`). For a throwaway verification
   archive, either use `StudioProject` from a test/helper or copy an existing
   archive and edit those JSON entries, then validate with

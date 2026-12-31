@@ -69,6 +69,33 @@ struct ExposedFile
 };
 
 /**
+ * One action exposed to the product UI: an `exposed_action` node wired to a
+ * target node's action slot (for example a level_normalize node's
+ * "calibrate" slot, possibly through subgraph slots).
+ */
+struct ExposedAction
+{
+  /** Stable product/UI action id ("normalize_nam"); survives graph edits. */
+  std::string id;
+  /** Display name. */
+  std::string name;
+  /** Target graph node index, or -1 when the exposed action is not wired. */
+  int targetNode = -1;
+  /** Target action slot name on the node ("calibrate"); empty when unwired. */
+  std::string targetSlot;
+};
+
+/** Resolved target of an exposed action, including a subgraph chain. */
+struct ExposedActionTarget
+{
+  /** Stable ids of the subgraph nodes from the root graph to the target's
+   *  containing graph; empty for a top-level target. */
+  std::vector<std::uint64_t> scope;
+  /** Stable id of the target `level_normalize` node in its graph. */
+  std::uint64_t nodeId = 0;
+};
+
+/**
  * How an exposed parameter is offered to a host or a preview control:
  * a toggle (Boolean, 0/1), a choice (Stepped with at least two labels on an
  * integer range), or a continuous number. Both the product host registration
@@ -154,6 +181,20 @@ std::vector<ExposedFile> DeriveExposedFiles(const GraphDesc& graph);
 /** Checks exposed_file configuration: unique non-empty ids (no collision with
  *  numeric exposed ids) and a wired target file slot. */
 bool ValidateExposedFiles(const GraphDesc& graph, std::vector<ProductError>& errors);
+
+/** Derives the exposed action view from exposed_action nodes and action
+ *  wires, in graph node order. */
+std::vector<ExposedAction> DeriveExposedActions(const GraphDesc& graph);
+
+/** Checks exposed_action configuration: unique non-empty ids (no collision
+ *  with numeric or file exposed ids) and a wired target action slot. */
+bool ValidateExposedActions(const GraphDesc& graph, std::vector<ProductError>& errors);
+
+/** Resolves an exposed action id through its action wire (and any subgraph
+ *  action slots) to the target `level_normalize` node and its scope chain. */
+bool ResolveExposedActionTarget(const GraphDesc& graph, const RuntimeGraph& live,
+                                const std::string& actionId, ExposedActionTarget& target,
+                                std::string& error);
 
 /** Checks product metadata (name, four-character unique id). */
 bool ValidateProductMetadata(const ProductMetadata& product,

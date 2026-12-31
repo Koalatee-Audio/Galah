@@ -24,6 +24,8 @@ struct CalibrationCompletion
 {
   /** Stable id requested (0 for an all-normalizer request). */
   std::uint64_t nodeStableId = 0;
+  /** Subgraph node stable ids from the root to the target's graph. */
+  std::vector<std::uint64_t> targetScope;
   galah::GraphCalibrationResult result;
   /** True when the fingerprint no longer matches the current graph. */
   bool stale = false;
@@ -62,6 +64,14 @@ public:
              galah::ProcessorRegistry registry, galah::ProcessSetup setup,
              ValidateFunc validate, CompleteFunc onComplete);
 
+  /** Starts a calibration job for a target inside subgraphs identified by
+   *  `targetScope` (empty for a top-level target). `snapshot` and `live` are
+   *  the root graph; the worker calibrates the scoped child graph. */
+  void StartAt(std::vector<std::uint64_t> targetScope, std::uint64_t nodeStableId,
+               galah::GraphDesc snapshot, std::shared_ptr<const galah::RuntimeGraph> live,
+               galah::ProcessorRegistry registry, galah::ProcessSetup setup,
+               ValidateFunc validate, CompleteFunc onComplete);
+
   /** Cancels the active/pending job; its result is never delivered. */
   void Cancel();
 
@@ -79,6 +89,7 @@ private:
   {
     std::uint64_t token = 0;
     std::uint64_t nodeStableId = 0;
+    std::vector<std::uint64_t> targetScope;
     galah::GraphDesc snapshot;
     std::shared_ptr<const galah::RuntimeGraph> live;
     galah::ProcessorRegistry registry;
@@ -133,6 +144,16 @@ std::vector<int> ConsistentCalibrationResults(
   const galah::GraphCalibrationResult& result,
   std::uint64_t requestedStableId);
 
+/** Consistent-results check for a target inside subgraphs. `currentSnapshot`
+ *  and `currentLive` describe the root graph. */
+std::vector<int> ConsistentCalibrationResultsForScope(
+  const galah::GraphDesc& currentSnapshot,
+  const galah::RuntimeGraph& currentLive,
+  const std::vector<std::uint64_t>& targetScope,
+  const galah::ProcessSetup& setup,
+  const galah::GraphCalibrationResult& result,
+  std::uint64_t requestedStableId);
+
 /**
  * Applies accepted results to `document` (`gain_db` plus the Output readout
  * parameters) and mirrors those values into `liveGraph`'s parameter store when
@@ -140,6 +161,14 @@ std::vector<int> ConsistentCalibrationResults(
  */
 CalibrationApplyReport ApplyCalibrationResults(
   GraphDocument& document, galah::RuntimeGraph* liveGraph,
+  const galah::GraphCalibrationResult& result, const std::vector<int>& accepted,
+  std::uint64_t requestedStableId);
+
+/** Applies accepted results for a target inside subgraphs; writes the inner
+ *  node's parameters as overrides on the top-level subgraph node. */
+CalibrationApplyReport ApplyCalibrationResultsForScope(
+  GraphDocument& document, galah::RuntimeGraph* liveGraph,
+  const std::vector<std::uint64_t>& targetScope,
   const galah::GraphCalibrationResult& result, const std::vector<int>& accepted,
   std::uint64_t requestedStableId);
 } // namespace galah::iplug
