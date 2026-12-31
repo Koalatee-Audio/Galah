@@ -111,8 +111,10 @@ the standard registry entries.
   calibration pass). Phase 0 (node display names, graph chunk/JSON v10,
   GalahLab document v12, inline name row) is implemented and built/tested with
   layout capture; interactive rename click check remains before closing the
-  phase. Phase 1 (calibration math) is next; G12 waits until the plan is done
-  or paused.
+  phase. Phase 1 (calibration math engine `galah/LevelCalibration`: probe,
+  meter, gain rules) is implemented and built/tested (release and ASan); Phase
+  2 (`level_probe`/`level_normalize` nodes and registries) is next. G12 waits
+  until the plan is done or paused.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the

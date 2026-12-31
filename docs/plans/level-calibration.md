@@ -1,6 +1,6 @@
 # Graph level calibration and normalization
 
-**Status:** in progress (Phase 0 implemented; interactive rename click check pending)
+**Status:** in progress (Phase 1 implemented; interactive rename click check pending)
 **Created:** 2026-12-30.
 **Updated:** 2026-12-31.
 **Dependencies:** none beyond the current build; Phase 0 (node names/format
@@ -127,22 +127,28 @@ parameters are added to `nam_model`/`nam_loader`/`ir`/`ir_loader`.
 - Parameter descriptions explain inputs/outputs plainly; `valueLabels` name the
   metric values.
 
-## Calibration math (planned, `galah/LevelCalibration`)
+## Calibration math (implemented, `galah/LevelCalibration`)
 
 - Deterministic pink-noise probe with fixed seeds, 3 s of noise at
-  `10^(input_target_db/20)` RMS; stereo layout uses decorrelated L/R seeds.
+  `10^(input_target_db/20)` RMS; stereo layout uses decorrelated L/R seeds
+  while sharing the mono/left seed so the left channel is identical across
+  layouts.
 - Silent tail after the probe: `max(0.25 s, IR/reverb length)` capped at 8 s
   when an IR length is known; otherwise `0.25 s` (matching Dropbear's auto-level
   conventions). Gated loudness includes the tail.
 - Render in chunks of `ProcessSetup::maxBlockSize`, discard the slice's reported
   latency from the measured output, then accumulate RMS/power, K-weighted gated
   loudness (BS.1770-style biquads reimplemented in MIT code, validated against
-  known signals) and peak (`true-peak`-style estimate).
+  known signals) and peak (`true-peak`-style 4x oversampled windowed-sinc
+  estimate with tail flushing).
 - Gain: `gainDb = output_target_db - measured_level_db`; clamp to
   `max_gain_db`; if the probe peak after gain exceeds `ceiling_db`, lower the
-  gain to `ceiling_db - peak_db` (only reducing). Report clamped state.
-- Mono/stereo: measure combined output for stereo (one shared gain preserves
-  L/R balance); mono uses the mono slice.
+  gain to `ceiling_db - peak_db` (only reducing). Enforce the parameter floor
+  `-60 dB`; report clamped state.
+- Mono/stereo: stereo averages channel power for both the RMS level and the
+  K-weighted gated loudness so mono and stereo levels stay comparable (one
+  shared gain preserves L/R balance); peak is the maximum across channels;
+  mono uses the mono slice.
 - All math, probe allocation and scratch processors run off the audio thread.
   Audio `Process()` only applies the smoothed `gain_db`.
 
@@ -244,10 +250,11 @@ read-only layout query API on `RuntimeGraph`).
     covered by the shared text-entry path but still needs a manual/Roam check.
   - [x] Docs-sync for `state-versions.md`, `architecture.md`, README,
     working notes and this plan.
-- [ ] **Phase 1 - Calibration math engine.**
+- [x] **Phase 1 - Calibration math engine.**
   - `galah/LevelCalibration.h/.cpp`: probe generator, RMS/power, K-weighted
     gated loudness, peak, tail/latency handling, gain/ceiling/max-gain result;
     unit tests for determinism, known signal levels, metrics, clamps and stereo.
+    Built, `ctest --preset release` and `ctest --preset asan` passed.
 - [ ] **Phase 2 - `level_probe` and `level_normalize` nodes.**
   - Implement processors and parameter descriptors/Output parameters; register
     in all three registries with descriptions; `Compile` validation for `probe`
@@ -299,3 +306,4 @@ read-only layout query API on `RuntimeGraph`).
 |---|---|---|---|
 | 2026-12-30 | Plan agreed | Planned | Two-node slice calibration design (level_probe + level_normalize), node names/format bump and manual/auto trigger scope confirmed; no code started |
 | 2026-12-31 | Phase 0 | Implemented | Added `NodeDesc::name`; graph chunk/JSON v10, GalahLab doc v12, embedded lab v12; explicit v7-v9 graph/v9-v11 lab upgrades with empty names; inline node-name row + header type caption; tests passed; off-screen layout capture verified. Interactive click-to-edit and rename undo still need a manual/Roam pass, so the Phase 0 checkbox stays open. |
+| 2026-12-31 | Phase 1 | Implemented | Added `galah/LevelCalibration.h/.cpp`: deterministic pink probe with shared left seed, tail sizing, streaming meter (RMS/power level, BS.1770-style K-weighted gated loudness, 4x oversampled peak with flush), latency discard and gain/ceiling/max-gain/floor rules. Stereo averages channel power for level and loudness (mono-compatible) and takes peak as channel max. Unit tests cover probe determinism/levels, tail, known signal levels, stereo, latency/chunking/idempotent finish, loudness/K-weight/gating/absolute gate, inter-sample peak, and all clamp rules. Release and ASan test suites passed. |

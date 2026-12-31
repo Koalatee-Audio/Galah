@@ -6,7 +6,9 @@
   Targets: `GalahLab-app`, `GalahStudio-app`, `BinChicken-app`,
   `BinChicken-vst3`, `BinChicken-clap`, `ControlGallery-app`, `galah_tests`;
   executables land in `build/out/`. Presets: `windows-x64`, `release`, `debug`,
-  `asan`, `wasm`. The `windows-x64-asan` preset carries the normal MSVC
+  `asan`, `wasm`. `asan` is a build/test preset only; configure with
+  `windows-x64-asan` (or let `cmake --build --preset asan` configure it).
+  The `windows-x64-asan` preset carries the normal MSVC
   Windows/exception flags (`/DWIN32 /D_WINDOWS /EHsc`) alongside
   `/fsanitize=address`; replacing CMAKE_CXX_FLAGS with only the sanitizer flag
   disables C++ exception unwinding and turns any caught loader exception into

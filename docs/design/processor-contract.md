@@ -1,6 +1,6 @@
 # Processor contract
 
-**Status:** current contract, reviewed 2026-12-29. This file records the
+**Status:** current contract, reviewed 2026-12-31. This file records the
 implemented processor/node/parameter contract only; proposals, phase status and
 next work belong in `docs/plans/` and `docs/plans/backlog.md`.
 **Architecture/current state:** [`architecture.md`](architecture.md).
@@ -34,6 +34,13 @@ handoff are implemented and documented below.
   fractional delay; `SvfProcessor` has an optional `Mod` input and `AllPass`
   mode.
 - `galah/Smoothing.h` - linear parameter ramp used to de-click changes.
+- `galah/LevelCalibration.h` - deterministic pink-noise calibration probe
+  (3 s, shared left seed, decorrelated stereo right), tail sizing, streaming
+  meter (RMS/power level, BS.1770-style K-weighted gated loudness with 400 ms
+  blocks/100 ms hop, 4x oversampled peak with tail flush, latency discard) and
+  gain rules (`target - measured`, `max_gain_db`, `ceiling_db - peak_db`,
+  `-60 dB` floor); stereo averages channel power for level and loudness and
+  takes peak as the channel maximum. No node types registered yet.
 - `galah/RuntimeGraph.h` - `Compile` diagnostics and `RuntimeGraph`, which is
   itself a `Processor`: dependency-order evaluation (strongly connected
   components run sample by sample), liveness-based buffer reuse, PDC delay

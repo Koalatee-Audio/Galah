@@ -12,6 +12,7 @@ set(GALAH_TEST_SOURCES
   test_graph_json.cpp
   test_graph_runner.cpp
   test_graph_state.cpp
+  test_level_calibration.cpp
   test_logic.cpp
   test_meter.cpp
   test_mixer.cpp
