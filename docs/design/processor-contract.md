@@ -38,10 +38,12 @@ handoff are implemented and documented below.
 - `galah/LevelCalibration.h` - deterministic pink-noise calibration probe
   (3 s, shared left seed, decorrelated stereo right), tail sizing, streaming
   meter (RMS/power level, BS.1770-style K-weighted gated loudness with 400 ms
-  blocks/100 ms hop, 4x oversampled peak with tail flush, latency discard) and
-  gain rules (`target - measured`, `max_gain_db`, `ceiling_db - peak_db`,
-  `-60 dB` floor); stereo averages channel power for level and loudness and
-  takes peak as the channel maximum.
+  blocks/100 ms hop, 4x oversampled peak with tail flush, latency discard,
+  optional Level window) and gain rules (`target - measured`, `max_gain_db`,
+  `ceiling_db - peak_db`, `-60 dB` floor; default ceiling 0 dB). Level
+  averages the probe plus any known slice tail, excluding minimum silent tail
+  padding; loudness and peak cover the full rendered tail. Stereo averages
+  channel power for level and loudness and takes peak as the channel maximum.
 - `galah/LevelCalibrationNodes.h` - `LevelProbeProcessor` (`level_probe`) and
   `LevelNormalizeProcessor` (`level_normalize`) calibration nodes, their
   parameter/output descriptors and the compile-time `probe` node-reference
@@ -88,7 +90,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `LinearGainProcessor` | `gain` | 1 in, 1 out (layout derived: mono or stereo) | `gain` - linear amplitude, shown as % | 10 ms smoothing |
 | `DecibelGainProcessor` | `gain_db` | same | `gain` - dB | 10 ms smoothing |
 | `LevelProbeProcessor` | `level_probe` | 1 in, 1 out (layout derived) | none | zero-latency bit-identical passthrough marker; a `level_normalize` node's `probe` references its stable node id |
-| `LevelNormalizeProcessor` | `level_normalize` | 1 in, 1 out (layout derived) | `probe` (node id of a `level_probe` in the same graph; validated by `Compile`), `input_target_db` (-60..0, dB, default -12), `output_target_db` (-60..0, dB, default -12), `max_gain_db` (0..60, dB, default 24), `ceiling_db` (-24..0, dB, default -1), `metric` (stepped: Level, Loudness), `auto_recalibrate` (Boolean Off/On), `gain_db` (-60..60, dB, default 0), `measured_level_db` (dB, `Output`), `measured_peak_db` (dB, `Output`), `gain_clamped` (Boolean, `Output`) | zero latency; applies `gain_db` with 10 ms linear smoothing; `Compile` rejects a `probe` that is not an existing `level_probe` node id in the same graph; the output parameters hold the last calibration result for meters/readouts |
+| `LevelNormalizeProcessor` | `level_normalize` | 1 in, 1 out (layout derived) | `probe` (node id of a `level_probe` in the same graph; validated by `Compile`), `input_target_db` (-60..0, dB, default -12), `output_target_db` (-60..0, dB, default -12), `max_gain_db` (0..60, dB, default 24), `ceiling_db` (-24..0, dB, default 0), `metric` (stepped: Level, Loudness), `auto_recalibrate` (Boolean Off/On), `gain_db` (-60..60, dB, default 0), `measured_level_db` (dB, `Output`), `measured_peak_db` (dB, `Output`), `gain_clamped` (Boolean, `Output`) | zero latency; applies `gain_db` with 10 ms linear smoothing; `Compile` rejects a `probe` that is not an existing `level_probe` node id in the same graph; the output parameters hold the last calibration result for meters/readouts |
 | `SvfProcessor` | `svf` | 2 in (audio, optional `Mod`) -> 1 out (layout derived) | `mode` (stepped: LP, HP, BP, notch, peak, bell, LP shelf, HP shelf, All-Pass), `frequency` (Hz), `q`, `gain` (dB), `mod_depth` (octaves, -8..8; default 0) | one filter stage; a band-pass is an HP -> LP composite; `Mod` shifts frequency as `frequency * 2^(mod * mod_depth)`, clamped to [0.001 Hz, 0.499 * sampleRate] and recomputed per sample; an unconnected `Mod` (or `mod_depth = 0`) follows the original unmodulated path bit for bit |
 | `WaveshaperProcessor` | `waveshaper` | 1 in, 1 out (layout derived) | `mode` (stepped: Soft, Hard, Cubic, Fold, Diode, Tube, Rectify), `oversample` (stepped: 1x, 2x, 4x; `RequiresPrepare`) | curve as data; existing Soft/Fold/etc. indices and output unchanged; Diode is asymmetric exponential clipping, Tube algebraic saturation and Rectify full-wave rectification; reports 16 or 24 samples of latency at 2x/4x |
 | `BiasProcessor` | `bias` | 1 in, 1 out (layout derived) | `bias` - DC offset, unbounded | 10 ms smoothing; pair with `dc_block` after a nonlinearity |

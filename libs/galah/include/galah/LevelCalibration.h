@@ -24,7 +24,7 @@ inline constexpr double kCalibrationMaxTailSeconds = 8.0;
 inline constexpr double kCalibrationDefaultInputTargetDb = -12.0;
 inline constexpr double kCalibrationDefaultOutputTargetDb = -12.0;
 inline constexpr double kCalibrationDefaultMaxGainDb = 24.0;
-inline constexpr double kCalibrationDefaultCeilingDb = -1.0;
+inline constexpr double kCalibrationDefaultCeilingDb = 0.0;
 inline constexpr double kCalibrationMinGainDb = -60.0;
 /** Reported level/peak floor for silence or immeasurably quiet signals. */
 inline constexpr double kCalibrationSilenceDb = -120.0;
@@ -60,6 +60,14 @@ CalibrationProbe GenerateCalibrationProbe(double sampleRate, double inputTargetD
 double CalibrationTailSeconds(double knownTailSeconds = 0.0);
 int CalibrationTailFrames(double sampleRate, double knownTailSeconds = 0.0);
 
+/**
+ * Frames contributing to the Level (RMS/power) metric: the probe plus the
+ * slice's known tail when one is reported, and only the probe otherwise. This
+ * keeps the mandatory minimum silent tail padding (used for peak/tail
+ * rendering) out of a dry slice's power average.
+ */
+int CalibrationLevelFrames(int probeFrames, double sampleRate, double knownTailSeconds = 0.0);
+
 /** Measured output levels for one probe render. */
 struct CalibrationMeasurement
 {
@@ -77,6 +85,10 @@ struct CalibrationMeasurement
  * metrics. The first `latencySamples` samples are discarded so the slice's
  * reported latency does not shift or include the pre-roll silence.
  *
+ * When `levelFrames` is non-negative, only the first `levelFrames` samples
+ * after latency discard contribute to `levelDb`; loudness and peak still cover
+ * the full render. -1 measures `levelDb` over all pushed samples.
+ *
  * Stereo measurement averages channel power for both the RMS level and the
  * K-weighted gated loudness, keeping levels mono-compatible while using one
  * shared gain for both channels. Peak is the maximum across channels, estimated
@@ -86,7 +98,8 @@ struct CalibrationMeasurement
 class CalibrationMeter
 {
 public:
-  CalibrationMeter(double sampleRate, ChannelLayout layout, int latencySamples = 0);
+  CalibrationMeter(double sampleRate, ChannelLayout layout, int latencySamples = 0,
+                   int levelFrames = -1);
   ~CalibrationMeter();
 
   CalibrationMeter(const CalibrationMeter&) = delete;

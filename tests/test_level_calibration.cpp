@@ -105,6 +105,35 @@ void TestTail()
   CHECK_EQ(galah::CalibrationTailFrames(48000.0, 0.5), 24000);
   CHECK_EQ(galah::CalibrationTailFrames(44100.0, 0.25), 11025);
   CHECK_EQ(galah::CalibrationTailFrames(0.0, 0.5), 0);
+
+  // Level ignores the mandatory minimum silent tail padding; a known tail is
+  // included only up to its real length (capped at the rendered tail).
+  CHECK_EQ(galah::CalibrationLevelFrames(144000, 48000.0, 0.0), 144000);
+  CHECK_EQ(galah::CalibrationLevelFrames(144000, 48000.0, -1.0), 144000);
+  CHECK_EQ(galah::CalibrationLevelFrames(144000, 48000.0, 0.1), 148800);
+  CHECK_EQ(galah::CalibrationLevelFrames(144000, 48000.0, 0.5), 168000);
+  CHECK_EQ(galah::CalibrationLevelFrames(144000, 48000.0, 30.0), 528000);
+}
+
+void TestLevelWindow()
+{
+  const auto probe =
+    galah::GenerateCalibrationProbe(48000.0, -12.0, galah::ChannelLayout::Mono);
+  std::vector<galah::Sample> rendered = probe.channels[0];
+  rendered.insert(rendered.end(), 12000, 0.0);
+  galah::Sample* channels[] = {rendered.data()};
+
+  galah::CalibrationMeter whole(48000.0, galah::ChannelLayout::Mono);
+  whole.PushBlock(channels, 1, static_cast<int>(rendered.size()));
+  const auto wholeResult = whole.Finish();
+  CHECK_NEAR(wholeResult.levelDb, -12.3476, 0.001);
+
+  galah::CalibrationMeter dry(48000.0, galah::ChannelLayout::Mono, 0, probe.Frames());
+  dry.PushBlock(channels, 1, static_cast<int>(rendered.size()));
+  const auto dryResult = dry.Finish();
+  CHECK_NEAR(dryResult.levelDb, -12.0, 1e-9);
+  CHECK_NEAR(dryResult.loudnessDb, wholeResult.loudnessDb, 1e-12);
+  CHECK_NEAR(dryResult.peakDb, wholeResult.peakDb, 1e-12);
 }
 
 void TestLevelAndStereo()
@@ -272,6 +301,7 @@ void TestPeak()
 
 void TestGainRules()
 {
+  CHECK_NEAR(galah::kCalibrationDefaultCeilingDb, 0.0, 1e-12);
   galah::CalibrationSettings settings;
   galah::CalibrationMeasurement measured;
   measured.levelDb = -24.0;
@@ -299,18 +329,19 @@ void TestGainRules()
   CHECK_NEAR(capped.gainDb, 24.0, 1e-12);
   CHECK(capped.clamped);
 
-  // Ceiling lowers the gain when the peak after gain exceeds it.
+  // Ceiling lowers the gain when the peak after gain exceeds it. The default
+  // ceiling is 0 dB (full scale).
   galah::CalibrationMeasurement hotPeak;
   hotPeak.levelDb = -24.0;
   hotPeak.peakDb = -10.0;
   const auto ceiling = galah::ComputeCalibrationGain(hotPeak, settings);
-  CHECK_NEAR(ceiling.gainDb, 9.0, 1e-12); // ceiling -1 minus peak -10
+  CHECK_NEAR(ceiling.gainDb, 10.0, 1e-12); // ceiling 0 minus peak -10
   CHECK(ceiling.clamped);
 
   // Ceiling can require reducing an otherwise zero gain.
   galah::CalibrationMeasurement clipped;
   clipped.levelDb = -12.0;
-  clipped.peakDb = 0.0;
+  clipped.peakDb = 1.0;
   const auto reduced = galah::ComputeCalibrationGain(clipped, settings);
   CHECK_NEAR(reduced.gainDb, -1.0, 1e-12);
   CHECK(reduced.clamped);
@@ -320,7 +351,7 @@ void TestGainRules()
   both.levelDb = -40.0;
   both.peakDb = -10.0;
   const auto combined = galah::ComputeCalibrationGain(both, settings);
-  CHECK_NEAR(combined.gainDb, 9.0, 1e-12);
+  CHECK_NEAR(combined.gainDb, 10.0, 1e-12);
   CHECK(combined.clamped);
 
   // Parameter-domain floor.
@@ -354,6 +385,7 @@ void RunLevelCalibrationChecks()
 {
   TestProbe();
   TestTail();
+  TestLevelWindow();
   TestLevelAndStereo();
   TestLatencyChunkingAndOverloads();
   TestLoudness();

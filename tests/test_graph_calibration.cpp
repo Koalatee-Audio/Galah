@@ -224,7 +224,10 @@ galah::CalibrationMeasurement RenderFullGraph(galah::RuntimeGraph& graph,
       outputData[static_cast<std::size_t>(channel)].data();
 
   std::vector<double*> inputPointers(static_cast<std::size_t>(inputChannels));
-  galah::CalibrationMeter meter(setup.sampleRate, graph.OutputLayout(0), latency);
+  const int levelFrames =
+    galah::CalibrationLevelFrames(probe.Frames(), setup.sampleRate, knownTailSeconds);
+  galah::CalibrationMeter meter(setup.sampleRate, graph.OutputLayout(0), latency,
+                                levelFrames);
   graph.Reset();
 
   for (int rendered = 0; rendered < totalFrames;)
@@ -364,6 +367,42 @@ void TestGainChainAndLayoutQueries()
   CHECK_NEAR(full.levelDb, -20.0, 0.02);
 }
 
+void TestDryUnityChain()
+{
+  galah::GraphDesc desc;
+  desc.nodes = {
+    Node(1, "level_probe"),
+    Node(2, "gain_db", {{"gain", 0.0}}),
+    NormalizeNode(3, 1),
+  };
+  desc.wires = {{0, 0, 1, 0}, {1, 0, 2, 0}};
+  desc.inputs = {{0, 0}};
+  desc.outputs = {{2, 0}};
+
+  const galah::ProcessorRegistry registry = MakeRegistry();
+  std::unique_ptr<galah::RuntimeGraph> live = CompilePrepared(desc, registry);
+  CHECK(live != nullptr);
+
+  if (!live)
+    return;
+
+  const galah::GraphDesc snapshot = live->CaptureState();
+  const galah::GraphCalibrationResult result =
+    galah::CalibrateGraph(snapshot, *live, registry, kSetup);
+  CHECK(result.Succeeded());
+
+  if (result.nodes.size() != 1)
+    return;
+
+  // The dry slice measures the probe without the mandatory silent tail
+  // padding, so a unity chain requests exactly 0 dB gain with the default
+  // 0 dB ceiling.
+  CHECK_NEAR(result.nodes[0].measuredDb, -12.0, 1e-9);
+  CHECK_NEAR(result.nodes[0].gainDb, 0.0, 1e-9);
+  CHECK(!result.nodes[0].clamped);
+  CHECK(result.nodes[0].fingerprint != 0);
+}
+
 void TestFrozenControlValues()
 {
   galah::GraphDesc desc;
@@ -439,8 +478,7 @@ void TestParallelBranches()
   if (result.nodes.size() != 1)
     return;
 
-  // +6 dB (2x) plus -6 dB (0.5x) sums to 2.5x (+7.96 dB); the 0.25 s tail
-  // lowers the measured power level by about 0.35 dB.
+  // +6 dB (2x) plus -6 dB (0.5x) sums to 2.5x (+7.96 dB) over the -12 dB probe.
   CHECK(result.nodes[0].measuredDb > -5.0);
   CHECK(result.nodes[0].measuredDb < -3.5);
   CHECK_NEAR(result.nodes[0].gainDb, -30.0 - result.nodes[0].measuredDb, 1e-9);
@@ -737,7 +775,7 @@ void TestNestedNormalizersAndCycle()
   CHECK(inner->innerNormalizerIds.empty());
   CHECK(outer->measuredDb < -20.0);
   CHECK_NEAR(outer->measuredDb,
-             -12.0 + 20.0 * std::log10(2.0) + inner->gainDb - 0.34795, 0.15);
+             -12.0 + 20.0 * std::log10(2.0) + inner->gainDb, 0.15);
   CHECK_NEAR(outer->gainDb, -40.0 - outer->measuredDb, 1e-9);
 
   // Changing the inner normalizer's gain changes the outer slice fingerprint
@@ -1080,7 +1118,7 @@ void TestIrLayoutsAndTail()
 
     CHECK(result.nodes[0].fingerprint != 0);
     CHECK(result.nodes[0].measuredDb > -20.0);
-    CHECK(result.nodes[0].measuredDb < -10.0);
+    CHECK(result.nodes[0].measuredDb < -5.0);
     CHECK_NEAR(result.nodes[0].gainDb, -25.0 - result.nodes[0].measuredDb, 1e-9);
     CHECK(!result.nodes[0].clamped);
 
@@ -1118,7 +1156,7 @@ void TestIrLayoutsAndTail()
       if (result.nodes.size() == 1)
       {
         CHECK(result.nodes[0].measuredDb > -20.0);
-        CHECK(result.nodes[0].measuredDb < -10.0);
+        CHECK(result.nodes[0].measuredDb < -5.0);
         CHECK(SetGraphParameter(*live, 2, "gain_db", result.nodes[0].gainDb));
         const galah::CalibrationMeasurement full =
           RenderFullGraph(*live, kSetup, live->TailSeconds());
@@ -1441,6 +1479,7 @@ void TestMissingArchiveResource()
 void RunGraphCalibrationChecks()
 {
   TestGainChainAndLayoutQueries();
+  TestDryUnityChain();
   TestFrozenControlValues();
   TestParallelBranches();
   TestInternalFeedback();

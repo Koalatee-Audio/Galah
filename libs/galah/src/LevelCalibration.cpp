@@ -321,14 +321,33 @@ int CalibrationTailFrames(double sampleRate, double knownTailSeconds)
   return static_cast<int>(std::llround(frames));
 }
 
+int CalibrationLevelFrames(int probeFrames, double sampleRate, double knownTailSeconds)
+{
+  const int probe = std::max(0, probeFrames);
+
+  if (!(knownTailSeconds > 0.0) || !std::isfinite(knownTailSeconds) ||
+      !(sampleRate > 0.0) || !std::isfinite(sampleRate))
+    return probe;
+
+  const double tailFrames = sampleRate * knownTailSeconds;
+
+  if (!(tailFrames > 0.0) || tailFrames > 1.0e9)
+    return probe + CalibrationTailFrames(sampleRate, knownTailSeconds);
+
+  const int knownFrames = static_cast<int>(std::llround(tailFrames));
+  const int renderedTail = CalibrationTailFrames(sampleRate, knownTailSeconds);
+  return probe + std::clamp(knownFrames, 0, renderedTail);
+}
+
 struct CalibrationMeter::Impl
 {
-  Impl(double rate, ChannelLayout channelLayout, int latency)
+  Impl(double rate, ChannelLayout channelLayout, int latency, int levelFrames)
   : sampleRate(rate > 0.0 && std::isfinite(rate) ? rate : 48000.0),
     layout(channelLayout),
     channels(std::clamp(ChannelCount(channelLayout), 1, kMaxCalibrationChannels)),
     latencyRemaining(std::max(0, latency)),
-    hopFrames(std::max(1, static_cast<int>(std::llround(sampleRate * 0.1))))
+    hopFrames(std::max(1, static_cast<int>(std::llround(sampleRate * 0.1)))),
+    levelWindowFrames(levelFrames >= 0 ? levelFrames : -1)
   {
     for (int c = 0; c < channels; ++c)
       kWeight[static_cast<std::size_t>(c)] = std::make_unique<KWeightFilter>(sampleRate);
@@ -339,6 +358,8 @@ struct CalibrationMeter::Impl
   int channels = 1;
   int latencyRemaining = 0;
   int hopFrames = 4800;
+  int levelWindowFrames = -1;
+  int levelFramesCount = 0;
   int hopSamples = 0;
   double hopEnergy = 0.0;
   std::vector<double> hopPowers;
@@ -381,7 +402,12 @@ struct CalibrationMeter::Impl
         kWeightedFrameSquares += filtered * filtered;
       }
 
-      totalSquares += frameSquares;
+      if (levelWindowFrames < 0 || measuredFrames < levelWindowFrames)
+      {
+        totalSquares += frameSquares;
+        ++levelFramesCount;
+      }
+
       totalKWeightedSquares += kWeightedFrameSquares;
       ++measuredFrames;
 
@@ -476,8 +502,8 @@ struct CalibrationMeter::Impl
 
     CalibrationMeasurement measurement;
     measurement.levelDb =
-      measuredFrames > 0
-        ? PowerToDb(totalSquares / (static_cast<double>(measuredFrames) * channels))
+      levelFramesCount > 0
+        ? PowerToDb(totalSquares / (static_cast<double>(levelFramesCount) * channels))
         : kCalibrationSilenceDb;
     measurement.loudnessDb = ComputeLoudnessDb();
 
@@ -492,8 +518,9 @@ struct CalibrationMeter::Impl
   }
 };
 
-CalibrationMeter::CalibrationMeter(double sampleRate, ChannelLayout layout, int latencySamples)
-: mImpl(std::make_unique<Impl>(sampleRate, layout, latencySamples))
+CalibrationMeter::CalibrationMeter(double sampleRate, ChannelLayout layout, int latencySamples,
+                                   int levelFrames)
+: mImpl(std::make_unique<Impl>(sampleRate, layout, latencySamples, levelFrames))
 {
 }
 

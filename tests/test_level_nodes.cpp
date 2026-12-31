@@ -220,7 +220,7 @@ void RunLevelNodeChecks()
 
     CHECK_EQ(descs[4].minValue, -24.0);
     CHECK_EQ(descs[4].maxValue, 0.0);
-    CHECK_EQ(descs[4].defaultValue, -1.0);
+    CHECK_EQ(descs[4].defaultValue, 0.0);
     CHECK_EQ(descs[4].unit, std::string("dB"));
 
     CHECK(galah::HasFlag(descs[5].flags, galah::ParameterFlags::Stepped));

@@ -832,7 +832,9 @@ bool RenderScratch(const GraphDesc& scratch, const ScratchInfo& info, const Grap
 
   AudioBlock outputBlock{outputChannelPointers.data(), outputChannels, 0};
   AudioBlock* outputPointers[1] = {&outputBlock};
-  CalibrationMeter meter(setup.sampleRate, outputLayout, latencySamples);
+  const int levelFrames =
+    CalibrationLevelFrames(probe.Frames(), setup.sampleRate, knownTailSeconds);
+  CalibrationMeter meter(setup.sampleRate, outputLayout, latencySamples, levelFrames);
 
   for (int rendered = 0; rendered < totalFrames;)
   {

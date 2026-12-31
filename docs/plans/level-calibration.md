@@ -115,7 +115,7 @@ parameters are added to `nam_model`/`nam_loader`/`ir`/`ir_loader`.
   - `input_target_db` - reference input RMS level, `-60..0`, default `-12`.
   - `output_target_db` - desired slice output level, `-60..0`, default `-12`.
   - `max_gain_db` - `0..+60`, default `+24`.
-  - `ceiling_db` - probe peak ceiling, `-24..0`, default `-1`.
+  - `ceiling_db` - probe peak ceiling, `-24..0`, default `0`.
   - `metric` - stepped `Level` / `Loudness`, default `Level`.
   - `auto_recalibrate` - Boolean, default Off.
   - `gain_db` - normal parameter, `-60..+60`, default `0`, 10 ms smoothing.
@@ -135,7 +135,10 @@ parameters are added to `nam_model`/`nam_loader`/`ir`/`ir_loader`.
   layouts.
 - Silent tail after the probe: `max(0.25 s, IR/reverb length)` capped at 8 s
   when an IR length is known; otherwise `0.25 s` (matching Dropbear's auto-level
-  conventions). Gated loudness includes the tail.
+  conventions). Gated loudness and peak cover the rendered tail. The Level
+  power average covers the probe plus any reported known tail (capped at the
+  rendered tail) and excludes mandatory minimum silent tail padding, so a dry
+  unity chain measures the probe level exactly and requests 0 dB gain.
 - Render in chunks of `ProcessSetup::maxBlockSize`, discard the slice's reported
   latency from the measured output, then accumulate RMS/power, K-weighted gated
   loudness (BS.1770-style biquads reimplemented in MIT code, validated against
@@ -338,3 +341,4 @@ read-only layout query API on `RuntimeGraph`).
 | 2026-12-31 | Phase 4 | Implemented | Added `galahiplug/NodePickerField` (probe picker with live labels, fallback `TYPE #id` and missing/none display), `galahiplug/CalibrationRunner` (worker thread, cancellation/supersede, UI-thread validation and fingerprint-checked apply helpers with nested-normalizer consistency), `GraphCalibration` cancellation + `innerNormalizerIds`, GalahLab per-node calibrate action/busy glyph/result readout, GalahStudio CALIBRATE action over the packaged lab, and a Control Gallery picker row. Release build/tests passed; Roam captures verified renamed header/picker label, picker dropdown, calibration readout and Studio action; ASan verification carries to Phase 6. |
 | 2026-12-31 | Phase 5 | Implemented | Added `ProductRuntime` async calibration (`StartCalibration`, `PollCalibration`, `CalibrationOutcome`, fingerprint tracking, `auto_recalibrate` dirty queue on Prepare/Rebuild, document/live/exposed-gain/readout sync) and `ProductPlugin` built-in `normalize:<stableNodeId>` UI action with host parameter/control updates. Tests cover manual calibration, state round-trip, auto dirty/clean rebuild and auto-off; release tests pass. VST3 validator (47 tests) and `clap_state_check` passed for BinChicken. |
 | 2026-12-31 | Phase 6 | Verified | Final release build/tests and ASan tests pass; BinChicken VST3 validator and CLAP state check pass; docs-sync checklist applied across architecture, processor contract, UI element lookup, plans, README and working notes; `.agent/temp/feature-level-calibration` removed. |
+| 2026-12-31 | Calibration follow-up | Implemented | `CalibrationMeter` takes an optional Level window; `GraphCalibration` averages Level over the probe plus any known slice tail (excluding minimum silent padding) while loudness/peak still cover the full tail. Default `ceiling_db` changed to 0 dB. Tests added for the Level window, dry unity chain resolving to 0 dB, and updated clamp/IR expectations; release and ASan tests passed. |
