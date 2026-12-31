@@ -149,6 +149,12 @@ private:
   /** Runs the shared async calibration service for the project's
    *  `level_normalize` nodes and applies the results to the packaged lab. */
   void CalibrateGraphLevels();
+  /** Starts a calibration job for one node (or all when stable id is 0). */
+  bool StartCalibrationJob(std::uint64_t requestedStableId);
+  /** Queues `auto_recalibrate` nodes whose slice fingerprint changed. */
+  void ScheduleAutoCalibrations();
+  /** Starts the next dirty auto-calibration node when the worker is idle. */
+  void PumpAutoCalibrations();
   bool CompileCalibrationGraph(const galah::GraphDesc& snapshot,
                                const galah::ProcessSetup& setup,
                                galah::ProcessorRegistry& registry,
@@ -255,6 +261,9 @@ private:
   galah::RuntimeGraph* mActiveGraph = nullptr; // Owned by mHandoff.
   std::vector<galah::ParameterInfo> mParameters;
   galah::iplug::CalibrationRunner mCalibrationRunner;
+  std::map<std::uint64_t, std::uint64_t> mCalibrationFingerprints;
+  std::vector<std::uint64_t> mAutoCalibrationQueue;
+  bool mAutoCalibrationCheck = false;
   // Preview meters fed from the graph store in OnIdle (rebuilt on every layout).
   struct PreviewMeter
   {

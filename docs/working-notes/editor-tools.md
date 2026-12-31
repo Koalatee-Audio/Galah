@@ -51,7 +51,9 @@ GalahStudio is one unified designer view:
   RESOURCES, CALIBRATE, THEME and LAYOUT/LIVE buttons. CALIBRATE runs the shared
   calibration service for the project graph's `level_normalize` nodes and
   applies consistent results to the packaged lab and live preview (shown as
-  `CALIBRATING...` until the UI poll completes).
+  `CALIBRATING...` until the UI poll completes). `auto_recalibrate` nodes use
+  the same fingerprint tracking and dirty queue as GalahLab after project
+  rebuilds/resources changes, running one node at a time.
 - The main area is the preview canvas: layout box editing is the default and
   LIVE toggles the interactive preview.
 - Add/edit open a modal built on `ModalPopupControl`, with a `ListControl` of
