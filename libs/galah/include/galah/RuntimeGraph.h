@@ -46,6 +46,7 @@ public:
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
   int LatencySamples() const override;
+  double TailSeconds() const override;
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override;
 
@@ -66,6 +67,18 @@ public:
    *  switch_structural's unselected outputs disable what is behind them).
    *  Indexed like GraphDesc::nodes; false when out of range. */
   bool IsNodeEnabled(int nodeId) const;
+
+  /** Resolved port counts and channel layouts after compilation, indexed like
+   *  GraphDesc::nodes. Out-of-range nodes/ports report 0/Mono. */
+  int GetNodeInputPortCount(int nodeId) const;
+  int GetNodeOutputPortCount(int nodeId) const;
+  ChannelLayout GetNodeInputLayout(int nodeId, int port) const;
+  ChannelLayout GetNodeOutputLayout(int nodeId, int port) const;
+  /** Known tail length of a node's processor in seconds; 0 when unknown. */
+  double GetNodeTailSeconds(int nodeId) const;
+  /** Load diagnostic reported by the node's processor during compilation
+   *  (for example a missing model file); empty when there is none. */
+  std::string_view GetNodeDiagnostic(int nodeId) const;
 
   /**
    * Evaluates the graph's control layer once: logic nodes write their output

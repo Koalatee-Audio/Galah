@@ -20,8 +20,9 @@ handoff are implemented and documented below.
 - `galah/Parameter.h` - `ParameterDesc`, `ParameterInfo` and the graph-owned
   `ParameterStore` of atomic values.
 - `galah/Processor.h` - port declarations (with optional editor-facing port
-  names), parameter declarations, `Prepare`/`Reset`, latency and the
-  audio-thread `Process`.
+  names), parameter declarations, `Prepare`/`Reset`, latency, known audible
+  tail (`TailSeconds()`, 0 by default), load diagnostics
+  (`SetDiagnostic()`/`Diagnostic()`) and the audio-thread `Process`.
 - `galah/Graph.h` - `NodeId`, `NodeDesc`, `Wire`, `GraphEndpoint`, `GraphDesc`,
   `GraphError`, `CyclePolicy` and `ValidateGraph` (endpoints, port indices,
   duplicate inputs, and cycles when the policy rejects them).
@@ -45,10 +46,30 @@ handoff are implemented and documented below.
   `LevelNormalizeProcessor` (`level_normalize`) calibration nodes, their
   parameter/output descriptors and the compile-time `probe` node-reference
   validation; unit-tested by `tests/test_level_nodes.cpp`.
+- `galah/GraphCalibration.h` - headless synchronous slice calibration service.
+  `CalibrateGraph(graph, live, registry, setup)` resolves every
+  `level_normalize` node's `probe`, extracts the forward/backward-reachable
+  slice, copies current parameter values and effective enabled state, drops
+  control wires and boundary-crossing wires, compiles/prepares/renders a
+  scratch graph with the same registry at the live resolved layouts, freezes
+  current inner-normalizer gains bottom-up, and returns per-node
+  `gainDb`/`measuredDb`/`peakDb`/`clamped`/`fingerprint`/`error` results.
+  `ComputeCalibrationFingerprint()` hashes slice node types/stable ids,
+  sound-affecting parameters, state/file paths, subgraph paths, effective
+  enabled flags, resolved ports/layouts, internal wiring, target settings and
+  `ProcessSetup`, excluding names, positions and the target's own `gain_db`.
+  Diagnostics name the affected `level_normalize` node; nested dependency
+  cycles and failed inner normalizers produce per-node errors. Unit-tested by
+  `tests/test_graph_calibration.cpp`.
 - `galah/RuntimeGraph.h` - `Compile` diagnostics and `RuntimeGraph`, which is
   itself a `Processor`: dependency-order evaluation (strongly connected
   components run sample by sample), liveness-based buffer reuse, PDC delay
-  lines and graph-level inputs/outputs.
+  lines and graph-level inputs/outputs. After compilation it exposes read-only
+  per-node port counts, resolved input/output layouts, known tail seconds,
+  effective enabled state and captured processor load diagnostics
+  (`GetNodeInputPortCount`, `GetNodeOutputPortCount`, `GetNodeInputLayout`,
+  `GetNodeOutputLayout`, `GetNodeTailSeconds`, `GetNodeDiagnostic`,
+  `IsNodeEnabled`), plus `TailSeconds()` (max child tail).
 - `tests/test_processor.cpp`, `tests/test_graph.cpp` and
   `tests/test_graph_runner.cpp` - a trivial gain processor, the validation
   cases and the runner tests with gain, delay, mixer and splitter processors.
@@ -72,7 +93,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `DcBlockerProcessor` | `dc_block` | 1 in, 1 out (layout derived) | `frequency` (Hz, default 10) | one-pole high-pass |
 | `NoiseGateProcessor` | `noise_gate` | 1 in, 1 out (layout derived) | `enabled` (boolean), `threshold` (dB, -90..0), `attack` (ms), `close_fade` (ms), `detect_smooth` (ms), `hold` (ms), `hysteresis` (dB), `gain` (0..1, `Output`) | downward-expander gate; linked detector across channels; `gain` publishes the block-rate gate gain for meters/control wires; zero latency |
 | `CompressorProcessor` | `compressor` | 1 in, 1 out (layout derived) | `amount` (%), `attack` (ms), `release` (ms), `ratio`, `mix` (%), `gain_reduction` (dB, `Output`) | feed-forward RMS compressor with soft knee and coupled makeup; `gain_reduction` publishes block-rate reduction after Mix (excluding makeup) on the loudest channel; zero latency |
-| `ReverbProcessor` | `reverb` | 1 in, 1 out (layout derived) | `mode` (stepped: Spring, Hall, Plate, Room, Chamber), `reverb` (%), `decay` (0..100%, default 50), `damping` (0..100%, default 50), `pre_delay` (0..200 ms, default 0), `low_cut` (0..1000 Hz, default 0) | 4 damped combs + 2 allpasses adding wet on top of dry; `decay`/`damping` at 50 keep each mode's original character (defaults preserve existing renders); `pre_delay` delays the wet path and `low_cut` removes lows from the reverb input; zero latency |
+| `ReverbProcessor` | `reverb` | 1 in, 1 out (layout derived) | `mode` (stepped: Spring, Hall, Plate, Room, Chamber), `reverb` (%), `decay` (0..100%, default 50), `damping` (0..100%, default 50), `pre_delay` (0..200 ms, default 0), `low_cut` (0..1000 Hz, default 0) | 4 damped combs + 2 allpasses adding wet on top of dry; `decay`/`damping` at 50 keep each mode's original character (defaults preserve existing renders); `pre_delay` delays the wet path and `low_cut` removes lows from the reverb input; zero latency; reports a conservative -60 dB comb decay plus pre-delay as `TailSeconds()` |
 | `SampleDelayProcessor` | `delay` | 1 in, 1 out (layout derived) | `delay` (samples, stepped, `RequiresPrepare`; max at construction) | reports its delay as latency and as a feedback break |
 | `MillisecondDelayProcessor` | `delay_ms` | 1 in, 1 out (layout derived) | `delay` (ms, `RequiresPrepare`; max at construction) | converted at the project sample rate |
 | `EchoProcessor` | `echo` | 1 in, 1 out (layout derived) | `time` (ms, max at construction; 2000 ms in the registries), `feedback` (%), `mix` (%), `damping` (%) | musical delay: reports zero latency, crossfades a time change instead of clicking or shifting pitch; damping (0..100, default 0) low-passes the feedback path so repeats darken (0 is an exact bypass) |
@@ -96,8 +117,8 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `PitchShiftProcessor` | `pitch_shift` | 1 in, 1 out (layout derived) | `semitones` (-24..24, default 0), `mix` (0..1, % default 1), `method` (stepped: Time Domain/Phase Vocoder, `RequiresPrepare`), `quality` (stepped: Fast/Balanced/High, `RequiresPrepare`, default Balanced) | phase-aligned dual read-pointer time-domain crossfade (256/512/1024-sample windows) or STFT phase vocoder (1024/2048/4096-sample frames); reports latency equal to the window/frame size and delays dry by the same amount; all buffers and FFT tables allocated in `Prepare()` |
 | `NamModelProcessor` | `nam_model` | 1 in, 1 out (layout derived; one model instance per channel) | `lite` (stepped: Off/On; `RequiresPrepare`) | opaque node state for the model file (`state["model"]`); same DSP and per-channel independence as `nam_loader`; latency from the model |
 | `NamLoaderProcessor` | `nam_loader` | 1 in, 1 out (layout derived; mono or stereo with one model instance per channel) | `lite` (stepped: Off/On; `RequiresPrepare`) | same DSP as `nam_model`; file slot `"file"` driven by `exposed_file`; opaque state `file` (user selection) with optional `default` fallback (filesystem path or `resources/...` archive resource); `LoadModelFromMemory()` loads the same .nam bytes without filesystem access; reloads on rebuild |
-| `IrProcessor` | `ir` | 1 in, 1 out (layout derived; output widens to stereo for a stereo IR file or stereo input) | none | opaque node state for the IR file (`state["ir"]`); rules: mono+mono -> mono, stereo+mono -> stereo (mono IR on both channels), mono+stereo IR -> stereo (mono input sent to both IR channels), stereo+stereo IR -> stereo (input L/R map to IR channels 0/1); `OutputLayoutForInput` reports the widened layout; convolution latency |
-| `IrLoaderProcessor` | `ir_loader` | 1 in, 1 out (layout derived; same four mono/stereo IR rules as `ir`, including output widening) | none | same DSP as `ir`; file slot `"file"` driven by `exposed_file`; opaque state `file` (user selection) with optional `default` fallback (filesystem path or `resources/...` archive resource); `LoadIRFromMemory()` decodes the same mono/stereo WAV bytes without filesystem access; reloads on rebuild |
+| `IrProcessor` | `ir` | 1 in, 1 out (layout derived; output widens to stereo for a stereo IR file or stereo input) | none | opaque node state for the IR file (`state["ir"]`); rules: mono+mono -> mono, stereo+mono -> stereo (mono IR on both channels), mono+stereo IR -> stereo (mono input sent to both IR channels), stereo+stereo IR -> stereo (input L/R map to IR channels 0/1); `OutputLayoutForInput` reports the widened layout; convolution latency; reports the loaded IR length as `TailSeconds()` |
+| `IrLoaderProcessor` | `ir_loader` | 1 in, 1 out (layout derived; same four mono/stereo IR rules as `ir`, including output widening) | none | same DSP as `ir`; file slot `"file"` driven by `exposed_file`; opaque state `file` (user selection) with optional `default` fallback (filesystem path or `resources/...` archive resource); `LoadIRFromMemory()` decodes the same mono/stereo WAV bytes without filesystem access; reloads on rebuild; reports the loaded IR length as `TailSeconds()` |
 | `ValueNode` | `value` | no audio ports | `value` - a number | internal plain value source; product exposure uses explicit `exposed_value`/`exposed_output` nodes |
 | `ExposedFileNode` | `exposed_file` | no audio ports | none | marker carrying inline `FileExposureConfig`; a `FileWire` connects it to a loader's `"file"` slot; UI-only, not a host parameter |
 | `ScaleOffsetNode` | `scale_offset` | no audio ports | `input`, `scale`, `offset`, `out` (`Output`) | out = offset + scale * input |
@@ -396,8 +417,9 @@ Implemented in `galah/GraphState.h`:
   resources load from the archive bytes by the main-thread rebuild through
   `LoadModelFromMemory()` / `LoadIRFromMemory()` (the path loaders and memory
   loaders accept the same .nam and WAV formats); missing or malformed defaults
-  are reported in the `Prepare()`/`Rebuild()` error and leave the loader
-  unloaded (pass-through) while the graph still compiles. Changing a file does
+  are reported in the `Prepare()`/`Rebuild()` error and captured as the
+  node's `RuntimeGraph::GetNodeDiagnostic()` while leaving the loader unloaded
+  (pass-through) and the graph compiled. Changing a file does
   not use the numeric parameter store: `ProductRuntime::SetExposedFile()`
   updates the node state and requests a main-thread rebuild; the UI binds a
   `file_selector` element to the exposed file id.
@@ -470,7 +492,11 @@ Implemented in G1:
 - `RuntimeGraph` is immutable: topological order, per-node buffer assignment by
   liveness analysis, PDC delay lines and the processor instances. `Prepare`
   prepares every node, reads latencies and allocates; `Process` runs the nodes
-  in order on preallocated buffers and never allocates.
+  in order on preallocated buffers and never allocates. Read-only queries
+  expose resolved per-node port counts and layouts, node/effective enabled
+  state, known tail seconds and load diagnostics captured during compilation
+  (the live audio path still compiles a failed loader to its existing
+  pass-through).
 - A graph itself implements `Processor`, so a pedal or a product is a
   composite node. Its input ports are the graph's external inputs and its
   output ports its external outputs, whose layouts come from the referenced

@@ -167,7 +167,9 @@ ProcessorRegistry MakeStandardRegistry()
     if (it != node.state.end())
     {
       std::string error;
-      processor->LoadModel(it->second, error);
+
+      if (!processor->LoadModel(it->second, error))
+        processor->SetDiagnostic(error);
     }
 
     return processor;
@@ -181,7 +183,9 @@ ProcessorRegistry MakeStandardRegistry()
     if (it != node.state.end())
     {
       std::string error;
-      processor->LoadIR(it->second, error);
+
+      if (!processor->LoadIR(it->second, error))
+        processor->SetDiagnostic(error);
     }
 
     return processor;
@@ -198,7 +202,9 @@ ProcessorRegistry MakeStandardRegistry()
     if (it != node.state.end())
     {
       std::string error;
-      processor->LoadModel(it->second, error);
+
+      if (!processor->LoadModel(it->second, error))
+        processor->SetDiagnostic(error);
     }
 
     return processor;
@@ -215,7 +221,9 @@ ProcessorRegistry MakeStandardRegistry()
     if (it != node.state.end())
     {
       std::string error;
-      processor->LoadIR(it->second, error);
+
+      if (!processor->LoadIR(it->second, error))
+        processor->SetDiagnostic(error);
     }
 
     return processor;

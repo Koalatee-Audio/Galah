@@ -1,6 +1,7 @@
 #include "galahhost/ArchiveResources.h"
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -14,12 +15,16 @@ void RegisterArchiveResourceLoaders(ProcessorRegistry& registry,
                                     const std::map<std::string, std::vector<unsigned char>>& resources,
                                     const ArchiveResourceError& onError)
 {
+  // The registry's factories outlive this call, so the lookup keeps its own
+  // copy of the resource map alive.
+  const auto sharedResources =
+    std::make_shared<const std::map<std::string, std::vector<unsigned char>>>(resources);
   RegisterArchiveResourceLoaders(
     registry,
-    [&resources](const std::string& relativePath) -> const std::vector<unsigned char>*
+    [sharedResources](const std::string& relativePath) -> const std::vector<unsigned char>*
     {
-      const auto it = resources.find(relativePath);
-      return it == resources.end() ? nullptr : &it->second;
+      const auto it = sharedResources->find(relativePath);
+      return it == sharedResources->end() ? nullptr : &it->second;
     },
     onError);
 }
@@ -77,20 +82,30 @@ void RegisterArchiveResourceLoaders(ProcessorRegistry& registry,
         const std::vector<unsigned char>* bytes = findResource(*value);
 
         if (bytes == nullptr)
-          reportError(describe("nam_loader", node, *value) +
-                      "missing archive resource");
+        {
+          const std::string message =
+            describe("nam_loader", node, *value) + "missing archive resource";
+          reportError(message);
+          processor->SetDiagnostic(message);
+        }
         else
         {
           std::string error;
 
           if (!processor->LoadModelFromMemory(bytes->data(), bytes->size(), error))
-            reportError(describe("nam_loader", node, *value) + error);
+          {
+            const std::string message = describe("nam_loader", node, *value) + error;
+            reportError(message);
+            processor->SetDiagnostic(message);
+          }
         }
       }
       else if (value != nullptr)
       {
         std::string error;
-        processor->LoadModel(*value, error);
+
+        if (!processor->LoadModel(*value, error))
+          processor->SetDiagnostic(describe("nam_loader", node, *value) + error);
       }
 
       return processor;
@@ -111,20 +126,30 @@ void RegisterArchiveResourceLoaders(ProcessorRegistry& registry,
         const std::vector<unsigned char>* bytes = findResource(*value);
 
         if (bytes == nullptr)
-          reportError(describe("ir_loader", node, *value) +
-                      "missing archive resource");
+        {
+          const std::string message =
+            describe("ir_loader", node, *value) + "missing archive resource";
+          reportError(message);
+          processor->SetDiagnostic(message);
+        }
         else
         {
           std::string error;
 
           if (!processor->LoadIRFromMemory(bytes->data(), bytes->size(), error))
-            reportError(describe("ir_loader", node, *value) + error);
+          {
+            const std::string message = describe("ir_loader", node, *value) + error;
+            reportError(message);
+            processor->SetDiagnostic(message);
+          }
         }
       }
       else if (value != nullptr)
       {
         std::string error;
-        processor->LoadIR(*value, error);
+
+        if (!processor->LoadIR(*value, error))
+          processor->SetDiagnostic(describe("ir_loader", node, *value) + error);
       }
 
       return processor;

@@ -11,6 +11,7 @@ set(GALAH_TEST_SOURCES
   test_graph_handoff.cpp
   test_graph_json.cpp
   test_graph_runner.cpp
+  test_graph_calibration.cpp
   test_graph_state.cpp
   test_level_calibration.cpp
   test_level_nodes.cpp

@@ -731,6 +731,13 @@ public:
       mMemorySampleRate = 0.0;
       mMemoryChannels = 0;
       mFromMemory = false;
+      mTailSeconds = 0.0;
+
+      if (sampleRate > 0.0 && !weights.empty() && channels > 0)
+      {
+        mTailSeconds = static_cast<double>(weights.size() / static_cast<std::size_t>(channels)) /
+                       sampleRate;
+      }
 
       // A mono IR loaded after Prepare() for a stereo input still needs its
       // second independent slot right away. A stereo IR already has its two
@@ -767,6 +774,13 @@ public:
     mMemorySampleRate = sampleRate;
     mMemoryChannels = channels;
     mFromMemory = true;
+    mTailSeconds = 0.0;
+
+    if (sampleRate > 0.0 && !weights.empty() && channels > 0)
+    {
+      mTailSeconds = static_cast<double>(weights.size() / static_cast<std::size_t>(channels)) /
+                     sampleRate;
+    }
 
     if (mPrepared && !mStereoFile && ChannelCount(mLayout) > 1 && !second.HasDsp())
     {
@@ -785,11 +799,14 @@ public:
     mMemoryChannels = 0;
     mFromMemory = false;
     mStereoFile = false;
+    mTailSeconds = 0.0;
     first.Clear();
     second.Clear();
   }
 
   bool HasIR() const { return first.HasDsp(); }
+
+  double TailSeconds() const { return mTailSeconds; }
 
   bool IsStereoFile() const { return mStereoFile; }
 
@@ -942,6 +959,7 @@ private:
   bool mPrepared = false;
   bool mStereoFile = false;
   bool mFromMemory = false;
+  double mTailSeconds = 0.0;
 };
 } // namespace
 
@@ -1218,6 +1236,11 @@ int IrProcessor::LatencySamples() const
   return mImpl->bank.Latency();
 }
 
+double IrProcessor::TailSeconds() const
+{
+  return mImpl->bank.TailSeconds();
+}
+
 void IrProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
                           AudioBlock* const* outputs)
 {
@@ -1305,6 +1328,11 @@ void IrLoaderProcessor::Reset()
 int IrLoaderProcessor::LatencySamples() const
 {
   return mImpl->bank.Latency();
+}
+
+double IrLoaderProcessor::TailSeconds() const
+{
+  return mImpl->bank.TailSeconds();
 }
 
 void IrLoaderProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,

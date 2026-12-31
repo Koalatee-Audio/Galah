@@ -9,6 +9,7 @@ void RunDcBlockerChecks();
 void RunDelayChecks();
 void RunEchoChecks();
 void RunGainChecks();
+void RunGraphCalibrationChecks();
 void RunGraphChecks();
 void RunGraphHandoffChecks();
 void RunGraphJsonChecks();
@@ -63,6 +64,7 @@ int main()
   RunDelayChecks();
   RunEchoChecks();
   RunGainChecks();
+  RunGraphCalibrationChecks();
   RunGraphChecks();
   RunGraphHandoffChecks();
   RunGraphJsonChecks();

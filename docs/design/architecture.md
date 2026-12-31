@@ -44,11 +44,19 @@ galah (headless DSP, graph, runtime)
 2. **Compile:** `Compile(desc, registry)` validates types, parameters, node
    references, ports, layouts, control/file wires and feedback cycles and
    produces an immutable `RuntimeGraph` with processors, buffers, schedule and
-   PDC delay lines.
+   PDC delay lines. The runtime keeps per-node resolved layouts, effective
+   enabled state, known tails and processor load diagnostics for read-only
+   queries (`RuntimeGraph::GetNode*`).
 3. **Prepare/process:** `RuntimeGraph::Prepare` allocates and prepares all
    processors; `Process` runs the control layer once per block before audio,
    then processes each chunk in schedule order. `GraphHandoff` publishes a
    prepared graph from the UI thread to the audio thread lock-free.
+   `GraphCalibration` (headless `galah/GraphCalibration`) runs offline
+   calibration: it snapshots the current `GraphDesc`, extracts each
+   `level_normalize` node's probe-to-input slice, renders the deterministic
+   probe through a scratch graph built with the same registry and resolved
+   layouts, and returns per-node gain/measurement/fingerprint results without
+   touching the live audio graph.
 4. **Products:** `ProductRuntime` loads a `StudioProject` archive, builds the
    graph and host parameter namespace, and prepares/rebuilds it when required.
    During compile it wraps the registry with `ArchiveResources` so loader
@@ -116,9 +124,11 @@ the standard registry entries.
   meter, gain rules) is implemented and built/tested (release and ASan). Phase
   2 (`level_probe`/`level_normalize` nodes, parameter/output descriptors,
   `probe` reference validation and registrations) is implemented and
-  built/tested (release and ASan); Phase 3 (slice extraction and calibration
-  service `galah/GraphCalibration`) is next. G12 waits until the plan is done
-  or paused.
+  built/tested (release and ASan). Phase 3 (slice extraction and calibration
+  service `galah/GraphCalibration`, runtime layout/tail/diagnostic queries and
+  tests) is implemented and built/tested (release and ASan); Phase 4 (editor
+  integration in GalahLab/GalahStudio) is next. G12 waits until the plan is
+  done or paused.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the

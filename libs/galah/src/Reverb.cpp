@@ -380,6 +380,44 @@ void ReverbProcessor::Reset()
     channel.Reset();
 }
 
+double ReverbProcessor::TailSeconds() const
+{
+  // Conservative -60 dB decay of the longest, highest-feedback comb, plus the
+  // wet pre-delay. Mirrors ApplyMode()'s per-mode table.
+  static constexpr double kMaxCombSeconds[5] = {0.0437, 0.0741, 0.0389, 0.0257, 0.0503};
+  static constexpr double kMaxFeedback[5] = {0.76, 0.86, 0.82, 0.71, 0.80};
+  const int mode = mParameters != nullptr
+                     ? std::clamp(static_cast<int>(std::lround(
+                                    mParameters[kParamMode].load(std::memory_order_relaxed))),
+                                  0, 4)
+                     : static_cast<int>(ReverbMode::Hall);
+  const double amount = mParameters != nullptr
+                          ? mParameters[kParamReverb].load(std::memory_order_relaxed)
+                          : 35.0;
+
+  if (amount <= 0.0001)
+    return 0.0;
+
+  const double decay =
+    mParameters != nullptr ? mParameters[kParamDecay].load(std::memory_order_relaxed) : 50.0;
+  const double preDelay =
+    mParameters != nullptr ? mParameters[kParamPreDelay].load(std::memory_order_relaxed) : 0.0;
+  const double decayScale = std::clamp(decay, 0.0, 100.0) / 50.0;
+  const double feedback =
+    std::clamp(kMaxFeedback[mode] * decayScale, 0.0, 0.98);
+
+  if (feedback <= 0.0)
+    return 0.0;
+
+  const double decaySeconds =
+    kMaxCombSeconds[mode] * std::log(0.001) / std::log(feedback);
+
+  if (!(decaySeconds > 0.0) || !std::isfinite(decaySeconds))
+    return 0.0;
+
+  return std::clamp(preDelay, 0.0, 200.0) * 0.001 + decaySeconds;
+}
+
 void ReverbProcessor::Process(const ProcessContext& context, AudioBlock* const* inputs,
                               AudioBlock* const* outputs)
 {

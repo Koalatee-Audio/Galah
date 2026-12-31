@@ -52,6 +52,7 @@ public:
 
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
+  double TailSeconds() const override;
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override;
 

@@ -143,6 +143,7 @@ class IrProcessor final : public Processor
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
   int LatencySamples() const override;
+  double TailSeconds() const override;
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override;
 
@@ -182,6 +183,7 @@ public:
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;
   int LatencySamples() const override;
+  double TailSeconds() const override;
   void Process(const ProcessContext& context, AudioBlock* const* inputs,
                AudioBlock* const* outputs) override;
 

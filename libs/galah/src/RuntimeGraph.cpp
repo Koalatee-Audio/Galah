@@ -559,6 +559,17 @@ public:
       }
     }
 
+    impl->nodeDiagnostics.resize(static_cast<std::size_t>(nodeCount));
+
+    for (int nodeId = 0; nodeId < nodeCount; ++nodeId)
+    {
+      const Processor* processor = processors[static_cast<std::size_t>(nodeId)].get();
+
+      if (processor != nullptr)
+        impl->nodeDiagnostics[static_cast<std::size_t>(nodeId)] =
+          std::string(processor->Diagnostic());
+    }
+
     // File wires need the processor instances: the source must be an
     // exposed_file marker and the destination must accept that file slot.
     for (int index = 0; index < static_cast<int>(graph.fileWires.size()); ++index)
@@ -1136,6 +1147,7 @@ public:
 
     const Schedule schedule = BuildSchedule(graph, processors, errors);
     const std::vector<int>& position = schedule.position;
+    impl->nodePositions = position;
 
     impl->components.resize(schedule.components.size());
 
@@ -2141,6 +2153,10 @@ public:
   GraphDesc description;
   // Effective per-node enabled state after structural switches.
   std::vector<bool> nodeEnabled;
+  // GraphDesc node id -> schedule position in `nodes`.
+  std::vector<int> nodePositions;
+  // Per-node load diagnostics collected during compilation.
+  std::vector<std::string> nodeDiagnostics;
   // Control pass units in dependency order (logic nodes and control wires).
   struct ControlUnit
   {
@@ -2307,6 +2323,105 @@ bool RuntimeGraph::IsNodeEnabled(int nodeId) const
     return false;
 
   return mImpl->nodeEnabled[static_cast<std::size_t>(nodeId)];
+}
+
+int RuntimeGraph::GetNodeInputPortCount(int nodeId) const
+{
+  if (nodeId < 0 || nodeId >= static_cast<int>(mImpl->nodePositions.size()))
+    return 0;
+
+  const int position = mImpl->nodePositions[static_cast<std::size_t>(nodeId)];
+
+  if (position < 0 || position >= static_cast<int>(mImpl->nodes.size()))
+    return 0;
+
+  return static_cast<int>(mImpl->nodes[static_cast<std::size_t>(position)].inputLayouts.size());
+}
+
+int RuntimeGraph::GetNodeOutputPortCount(int nodeId) const
+{
+  if (nodeId < 0 || nodeId >= static_cast<int>(mImpl->nodePositions.size()))
+    return 0;
+
+  const int position = mImpl->nodePositions[static_cast<std::size_t>(nodeId)];
+
+  if (position < 0 || position >= static_cast<int>(mImpl->nodes.size()))
+    return 0;
+
+  return static_cast<int>(mImpl->nodes[static_cast<std::size_t>(position)].outputLayouts.size());
+}
+
+ChannelLayout RuntimeGraph::GetNodeInputLayout(int nodeId, int port) const
+{
+  if (nodeId < 0 || nodeId >= static_cast<int>(mImpl->nodePositions.size()))
+    return ChannelLayout::Mono;
+
+  const int position = mImpl->nodePositions[static_cast<std::size_t>(nodeId)];
+
+  if (position < 0 || position >= static_cast<int>(mImpl->nodes.size()))
+    return ChannelLayout::Mono;
+
+  const std::vector<ChannelLayout>& layouts =
+    mImpl->nodes[static_cast<std::size_t>(position)].inputLayouts;
+
+  if (port < 0 || port >= static_cast<int>(layouts.size()))
+    return ChannelLayout::Mono;
+
+  return layouts[static_cast<std::size_t>(port)];
+}
+
+ChannelLayout RuntimeGraph::GetNodeOutputLayout(int nodeId, int port) const
+{
+  if (nodeId < 0 || nodeId >= static_cast<int>(mImpl->nodePositions.size()))
+    return ChannelLayout::Mono;
+
+  const int position = mImpl->nodePositions[static_cast<std::size_t>(nodeId)];
+
+  if (position < 0 || position >= static_cast<int>(mImpl->nodes.size()))
+    return ChannelLayout::Mono;
+
+  const std::vector<ChannelLayout>& layouts =
+    mImpl->nodes[static_cast<std::size_t>(position)].outputLayouts;
+
+  if (port < 0 || port >= static_cast<int>(layouts.size()))
+    return ChannelLayout::Mono;
+
+  return layouts[static_cast<std::size_t>(port)];
+}
+
+double RuntimeGraph::GetNodeTailSeconds(int nodeId) const
+{
+  if (nodeId < 0 || nodeId >= static_cast<int>(mImpl->nodePositions.size()))
+    return 0.0;
+
+  const int position = mImpl->nodePositions[static_cast<std::size_t>(nodeId)];
+
+  if (position < 0 || position >= static_cast<int>(mImpl->nodes.size()))
+    return 0.0;
+
+  const Processor* processor = mImpl->nodes[static_cast<std::size_t>(position)].processor.get();
+  return processor != nullptr ? processor->TailSeconds() : 0.0;
+}
+
+double RuntimeGraph::TailSeconds() const
+{
+  double tail = 0.0;
+
+  for (const Impl::Node& node : mImpl->nodes)
+  {
+    if (node.processor != nullptr)
+      tail = std::max(tail, node.processor->TailSeconds());
+  }
+
+  return tail;
+}
+
+std::string_view RuntimeGraph::GetNodeDiagnostic(int nodeId) const
+{
+  if (nodeId < 0 || nodeId >= static_cast<int>(mImpl->nodeDiagnostics.size()))
+    return {};
+
+  return mImpl->nodeDiagnostics[static_cast<std::size_t>(nodeId)];
 }
 
 GraphDesc RuntimeGraph::CaptureState() const

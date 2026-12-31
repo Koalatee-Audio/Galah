@@ -14,6 +14,7 @@ add_library(galah_core STATIC
   src/Echo.cpp
   src/Gain.cpp
   src/Graph.cpp
+  src/GraphCalibration.cpp
   src/GraphHandoff.cpp
   src/GraphJson.cpp
   src/GraphState.cpp

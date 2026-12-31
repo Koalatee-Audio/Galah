@@ -1,6 +1,8 @@
 #pragma once
 
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "galah/AudioBlock.h"
@@ -130,6 +132,22 @@ public:
   }
 
   /**
+   * Non-empty diagnostic from construction or loading, for example a model
+   * file that failed to load and left the node silent. Off the audio thread.
+   * Graph compilation keeps the diagnostic for callers that need to report
+   * resource failures separately from the silent fallback.
+   */
+  std::string_view Diagnostic() const { return mDiagnostic; }
+  void SetDiagnostic(std::string diagnostic) { mDiagnostic = std::move(diagnostic); }
+
+  /**
+   * Known audible tail after the input goes silent, in seconds (for example an
+   * impulse response's length or a reverb's decay). Used to size calibration
+   * probe renders; 0 when no tail is known. Safe off the audio thread.
+   */
+  virtual double TailSeconds() const { return 0.0; }
+
+  /**
    * Binds this node's graph-owned parameter values. The graph calls it before
    * Prepare(), and the pointer stays valid for the node's lifetime; read it in
    * Prepare() (latency, allocation) and at the start of each Process block.
@@ -182,5 +200,8 @@ public:
    */
   virtual void Process(const ProcessContext& context, AudioBlock* const* inputs,
                        AudioBlock* const* outputs) = 0;
+
+private:
+  std::string mDiagnostic;
 };
 } // namespace galah
