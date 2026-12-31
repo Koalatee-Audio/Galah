@@ -34,8 +34,10 @@ documented step instead of a silent reinterpretation.
   operations, `tempo_sync` divisions/multiplier/`bpm`, `unit_conversion`
   units, and the appended `envelope_follower` `level`, `compressor`
   `gain_reduction` and `noise_gate` `gain` output parameters are also
-  append-only (existing indices and stored parameter ids are unchanged).
-  The Phase 1 stereo
+  append-only (existing indices and stored parameter ids are unchanged). The
+  calibration node types `level_probe` and `level_normalize` and their
+  parameters/output parameters are likewise append-only vocabulary that keeps
+  graph chunk/JSON v10 and lab v12. The Phase 1 stereo
   behavior of `nam_model`/`nam_loader`/`ir`/`ir_loader` also changes no stored
   fields: those nodes continue to decode unchanged and follow the host-supplied
   input layout at compile time (`ir`/`ir_loader` widen their output for a

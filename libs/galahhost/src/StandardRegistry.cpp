@@ -11,6 +11,7 @@
 #include "galah/Delay.h"
 #include "galah/Echo.h"
 #include "galah/Gain.h"
+#include "galah/LevelCalibrationNodes.h"
 #include "galah/Logic.h"
 #include "galah/Meter.h"
 #include "galah/Mixer.h"
@@ -51,6 +52,10 @@ ProcessorRegistry MakeStandardRegistry()
                     { return std::make_unique<CompressorProcessor>(); });
   registry.Register("reverb", [](const NodeDesc&)
                     { return std::make_unique<ReverbProcessor>(); });
+  registry.Register("level_probe", [](const NodeDesc&)
+                    { return std::make_unique<LevelProbeProcessor>(); });
+  registry.Register("level_normalize", [](const NodeDesc&)
+                    { return std::make_unique<LevelNormalizeProcessor>(); });
   registry.Register("delay", [](const NodeDesc&)
                     { return std::make_unique<SampleDelayProcessor>(192000); });
   registry.Register("delay_ms", [](const NodeDesc&)

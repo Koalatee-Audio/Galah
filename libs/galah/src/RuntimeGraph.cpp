@@ -1073,6 +1073,8 @@ public:
       if (!valuesValid)
         continue;
 
+      node->ValidateNodeReferences(graph, nodeId, errors);
+
       parameterOffsets[static_cast<std::size_t>(nodeId)] = totalParameters;
 
       for (int index = 0; index < static_cast<int>(descs.size()); ++index)

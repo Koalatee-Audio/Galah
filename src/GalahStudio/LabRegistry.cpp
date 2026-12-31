@@ -12,6 +12,7 @@
 #include "galah/Delay.h"
 #include "galah/Echo.h"
 #include "galah/Gain.h"
+#include "galah/LevelCalibrationNodes.h"
 #include "galah/Logic.h"
 #include "galah/Meter.h"
 #include "galah/Mixer.h"
@@ -91,6 +92,10 @@ ProcessorRegistry MakeLabRegistry()
                     { return std::make_unique<CompressorProcessor>(); });
   registry.Register("reverb", [](const NodeDesc&)
                     { return std::make_unique<ReverbProcessor>(); });
+  registry.Register("level_probe", [](const NodeDesc&)
+                    { return std::make_unique<LevelProbeProcessor>(); });
+  registry.Register("level_normalize", [](const NodeDesc&)
+                    { return std::make_unique<LevelNormalizeProcessor>(); });
   registry.Register("band_splitter", [](const NodeDesc& node)
                     { return std::make_unique<BandSplitterProcessor>(
                         BandSplitterSettingsFromNode(node)); });
@@ -342,6 +347,12 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"reverb", "", "", "Reverb",
      "Adds room-like reflections: Spring, Hall, Plate, Room or Chamber character, with decay, "
      "damping, pre-delay and low cut."},
+    {"level_probe", "", "", "Utility",
+     "Marks where the calibration test signal enters a section. Passes audio through unchanged; "
+     "a Level Normalize node refers to it."},
+    {"level_normalize", "", "", "Utility",
+     "Levels the section between a Level Probe and this node to a target by applying a gain, "
+     "with input/output targets, gain and peak limits and a Level/Loudness metric."},
     {"nam_model", "model", "nam", "Models",
      "A neural amp model: emulates an amp or pedal from a trained model."},
     {"nam_loader", "file", "nam", "Models",

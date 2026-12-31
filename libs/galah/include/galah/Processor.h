@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "galah/AudioBlock.h"
+#include "galah/Graph.h"
 #include "galah/Parameter.h"
 #include "galah/Port.h"
 
@@ -116,6 +117,17 @@ public:
    * (for example "file" on a NAM/IR loader). File wires target these slots.
    */
   virtual bool HasFileSlot(std::string_view /*slot*/) const { return false; }
+
+  /**
+   * Compile-time validation of node references carried by parameter values
+   * (for example a level_normalize node's `probe` id). Compile() calls it once
+   * per node after the node's parameters pass domain validation; add
+   * diagnostics to errors. The default validates nothing.
+   */
+  virtual void ValidateNodeReferences(const GraphDesc& /*graph*/, NodeId /*nodeId*/,
+                                      std::vector<GraphError>& /*errors*/) const
+  {
+  }
 
   /**
    * Binds this node's graph-owned parameter values. The graph calls it before

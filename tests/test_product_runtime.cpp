@@ -765,6 +765,8 @@ void RunProductRuntimeChecks()
     CHECK(standard.Contains("noise_gate"));
     CHECK(standard.Contains("compressor"));
     CHECK(standard.Contains("reverb"));
+    CHECK(standard.Contains("level_probe"));
+    CHECK(standard.Contains("level_normalize"));
     CHECK(standard.Contains("band_splitter"));
     CHECK(standard.Contains("svf"));
     CHECK(standard.Contains("mixer3"));

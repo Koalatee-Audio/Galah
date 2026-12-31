@@ -41,9 +41,10 @@ galah (headless DSP, graph, runtime)
    wires, endpoints, control/file wires). `NodeDesc::name` is presentation
    metadata: renaming it does not bump `GraphDocument::Revision` or rebuild
    the DSP graph.
-2. **Compile:** `Compile(desc, registry)` validates types, parameters, ports,
-   layouts, control/file wires and feedback cycles and produces an immutable
-   `RuntimeGraph` with processors, buffers, schedule and PDC delay lines.
+2. **Compile:** `Compile(desc, registry)` validates types, parameters, node
+   references, ports, layouts, control/file wires and feedback cycles and
+   produces an immutable `RuntimeGraph` with processors, buffers, schedule and
+   PDC delay lines.
 3. **Prepare/process:** `RuntimeGraph::Prepare` allocates and prepares all
    processors; `Process` runs the control layer once per block before audio,
    then processes each chunk in schedule order. `GraphHandoff` publishes a
@@ -112,9 +113,12 @@ the standard registry entries.
   GalahLab document v12, inline name row) is implemented and built/tested with
   layout capture; interactive rename click check remains before closing the
   phase. Phase 1 (calibration math engine `galah/LevelCalibration`: probe,
-  meter, gain rules) is implemented and built/tested (release and ASan); Phase
-  2 (`level_probe`/`level_normalize` nodes and registries) is next. G12 waits
-  until the plan is done or paused.
+  meter, gain rules) is implemented and built/tested (release and ASan). Phase
+  2 (`level_probe`/`level_normalize` nodes, parameter/output descriptors,
+  `probe` reference validation and registrations) is implemented and
+  built/tested (release and ASan); Phase 3 (slice extraction and calibration
+  service `galah/GraphCalibration`) is next. G12 waits until the plan is done
+  or paused.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the

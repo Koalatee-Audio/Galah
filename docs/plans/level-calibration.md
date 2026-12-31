@@ -1,6 +1,6 @@
 # Graph level calibration and normalization
 
-**Status:** in progress (Phase 1 implemented; interactive rename click check pending)
+**Status:** in progress (Phase 2 implemented; interactive rename click check pending)
 **Created:** 2026-12-30.
 **Updated:** 2026-12-31.
 **Dependencies:** none beyond the current build; Phase 0 (node names/format
@@ -255,11 +255,12 @@ read-only layout query API on `RuntimeGraph`).
     gated loudness, peak, tail/latency handling, gain/ceiling/max-gain result;
     unit tests for determinism, known signal levels, metrics, clamps and stereo.
     Built, `ctest --preset release` and `ctest --preset asan` passed.
-- [ ] **Phase 2 - `level_probe` and `level_normalize` nodes.**
+- [x] **Phase 2 - `level_probe` and `level_normalize` nodes.**
   - Implement processors and parameter descriptors/Output parameters; register
     in all three registries with descriptions; `Compile` validation for `probe`
     reference; smoothing/write-through tests; update
-    `docs/design/processor-contract.md` and node tables.
+    `docs/design/processor-contract.md` and node tables. Built; `ctest --preset
+    release` and `ctest --preset asan` passed.
 - [ ] **Phase 3 - Slice extraction and calibration service.**
   - `galah/GraphCalibration.h/.cpp`: resolved-layout query API on
     `RuntimeGraph` if missing, slice extraction rules, scratch compile/prepare
@@ -307,3 +308,4 @@ read-only layout query API on `RuntimeGraph`).
 | 2026-12-30 | Plan agreed | Planned | Two-node slice calibration design (level_probe + level_normalize), node names/format bump and manual/auto trigger scope confirmed; no code started |
 | 2026-12-31 | Phase 0 | Implemented | Added `NodeDesc::name`; graph chunk/JSON v10, GalahLab doc v12, embedded lab v12; explicit v7-v9 graph/v9-v11 lab upgrades with empty names; inline node-name row + header type caption; tests passed; off-screen layout capture verified. Interactive click-to-edit and rename undo still need a manual/Roam pass, so the Phase 0 checkbox stays open. |
 | 2026-12-31 | Phase 1 | Implemented | Added `galah/LevelCalibration.h/.cpp`: deterministic pink probe with shared left seed, tail sizing, streaming meter (RMS/power level, BS.1770-style K-weighted gated loudness, 4x oversampled peak with flush), latency discard and gain/ceiling/max-gain/floor rules. Stereo averages channel power for level and loudness (mono-compatible) and takes peak as channel max. Unit tests cover probe determinism/levels, tail, known signal levels, stereo, latency/chunking/idempotent finish, loudness/K-weight/gating/absolute gate, inter-sample peak, and all clamp rules. Release and ASan test suites passed. |
+| 2026-12-31 | Phase 2 | Implemented | Added `galah/LevelCalibrationNodes.h/.cpp` (`level_probe` bit-identical passthrough; `level_normalize` with probe/targets/limits/metric/auto-recalibrate/gain_db and Output result parameters, 10 ms gain smoothing), `Processor::ValidateNodeReferences` compile-time probe-reference checking (integer id of an existing `level_probe` in the same graph, `InvalidParameter` otherwise), and registration in both lab registries with palette descriptions plus the standard registry. Unit tests cover descriptors/defaults/labels, mono/stereo passthrough and gain, smoothing/Reset, graph write-through, layout propagation, probe validation errors and registry entries. Built; release and ASan test suites passed. |

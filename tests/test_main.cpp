@@ -15,6 +15,7 @@ void RunGraphJsonChecks();
 void RunGraphRunnerChecks();
 void RunGraphStateChecks();
 void RunLevelCalibrationChecks();
+void RunLevelNodeChecks();
 void RunLogicChecks();
 void RunMeterChecks();
 void RunMixerChecks();
@@ -68,6 +69,7 @@ int main()
   RunGraphRunnerChecks();
   RunGraphStateChecks();
   RunLevelCalibrationChecks();
+  RunLevelNodeChecks();
   RunLogicChecks();
   RunMeterChecks();
   RunMixerChecks();
