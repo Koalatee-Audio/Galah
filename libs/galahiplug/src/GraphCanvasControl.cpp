@@ -81,6 +81,40 @@ std::string UpperCase(std::string text)
   return text;
 }
 
+std::uint64_t DisplayNodeId(const GraphDesc& graph, const NodeDesc& node)
+{
+  if (node.id != 0)
+    return node.id;
+
+  const std::ptrdiff_t index = &node - graph.nodes.data();
+  return index >= 0 ? static_cast<std::uint64_t>(index) + 1 : 1;
+}
+
+bool HasDuplicateCustomName(const GraphDesc& graph, const NodeDesc& node)
+{
+  if (node.name.empty())
+    return false;
+
+  int count = 0;
+
+  for (const NodeDesc& other : graph.nodes)
+  {
+    if (other.name == node.name)
+      ++count;
+  }
+
+  return count > 1;
+}
+
+std::string DisplayNodeTitle(const GraphDesc& graph, const NodeDesc& node,
+                             const std::string& baseTitle)
+{
+  if (node.name.empty() || !HasDuplicateCustomName(graph, node))
+    return baseTitle;
+
+  return baseTitle + " #" + std::to_string(DisplayNodeId(graph, node));
+}
+
 /** Body rows a node needs: one row per parameter. Audio ports sit on the top
  *  and bottom edges, control sockets on the row's left and right edges, so
  *  ports no longer consume body rows. */
@@ -882,6 +916,7 @@ std::vector<::galah::iplug::NodePickerItem> GraphCanvasControl::ProbeChoices() c
   for (int index = 0; index < static_cast<int>(nodes.size()); ++index)
   {
     const galah::NodeDesc& node = nodes[static_cast<std::size_t>(index)];
+    const galah::GraphDesc& graph = mDocument.Description();
 
     if (node.typeId != "level_probe")
       continue;
@@ -891,8 +926,12 @@ std::vector<::galah::iplug::NodePickerItem> GraphCanvasControl::ProbeChoices() c
     if (label.empty())
     {
       const std::string typeTitle = UpperCase(node.typeId);
-      const std::uint64_t shownId = node.id != 0 ? node.id : static_cast<std::uint64_t>(index + 1);
+      const std::uint64_t shownId = DisplayNodeId(graph, node);
       label = typeTitle + " #" + std::to_string(shownId);
+    }
+    else if (HasDuplicateCustomName(graph, node))
+    {
+      label += " #" + std::to_string(DisplayNodeId(graph, node));
     }
 
     items.push_back({static_cast<double>(node.id), label});
@@ -2280,7 +2319,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
     }
 
     if (!node.name.empty())
-      title = node.name;
+      title = DisplayNodeTitle(graph, node, node.name);
 
     if (title != typeTitle)
     {

@@ -593,6 +593,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
                                                                *mCatalog, theme);
     canvasControl->OnStructureChanged = [this]()
     {
+      mActiveMaskStale = true;
       mGraphDirty = true;
       mDirty = true;
     };
@@ -1321,6 +1322,7 @@ void GalahLab::RebuildGraph(bool fade)
 
   if (!galah::ValidateSubgraphs(mDocument.Description(), subgraphLoader, subgraphErrors))
   {
+    mActiveMaskStale = true;
     mStatus = "subgraph: " + subgraphErrors.front();
 
     if (subgraphErrors.size() > 1)
@@ -1346,6 +1348,7 @@ void GalahLab::RebuildGraph(bool fade)
 
   if (!compiled.graph)
   {
+    mActiveMaskStale = true;
     mStatus = "compile failed";
 
     for (const galah::GraphError& error : compiled.errors)
@@ -1358,6 +1361,7 @@ void GalahLab::RebuildGraph(bool fade)
   const double sampleRate = mSampleRate.load(std::memory_order_relaxed);
   compiled.graph->Prepare({sampleRate > 0.0 ? sampleRate : 48000.0, kMaxBlockSize});
   mParameters = compiled.graph->GetParameters();
+  mActiveMaskStale = false;
 
   // Keep the old graph running for a short crossfade. Its pointer stays valid
   // because Collect() is deferred until the fade is over.
@@ -1550,7 +1554,9 @@ void GalahLab::ApplyCalibrationCompletion(
 
   if (completion.stale)
   {
-    mStatus = "calibration stale: the graph changed";
+    if (!mActiveMaskStale)
+      mStatus = "calibration stale: the graph changed";
+
     RefreshCanvas();
     RefreshStatus();
     return;
@@ -1627,6 +1633,7 @@ void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& pa
       {
         mDocument.SetParameter(nodeId, parameterId, value);
         mActiveGraph->SetParameter(info.index, value);
+        mActiveMaskStale = true;
         mGraphDirty.store(true);
         return;
       }
@@ -1657,9 +1664,10 @@ void GalahLab::RefreshCanvas()
     mCanvas->RefreshFields();
     mCanvas->SetCalibratingNode(mCalibrationRunner.ActiveNode());
 
-    if (mActiveGraph != nullptr)
+    std::vector<std::uint64_t> activeNodes;
+
+    if (mActiveGraph != nullptr && !mActiveMaskStale)
     {
-      std::vector<std::uint64_t> activeNodes;
       const galah::GraphDesc& graph = mActiveGraph->GetDescription();
 
       for (int index = 0; index < static_cast<int>(graph.nodes.size()); ++index)
@@ -1667,9 +1675,9 @@ void GalahLab::RefreshCanvas()
         if (mActiveGraph->IsNodeEnabled(index))
           activeNodes.push_back(graph.nodes[static_cast<std::size_t>(index)].id);
       }
-
-      mCanvas->SetActiveNodes(std::move(activeNodes));
     }
+
+    mCanvas->SetActiveNodes(std::move(activeNodes));
   }
 
   if (IControl* canvas = pGraphics->GetControlWithTag(kCanvasTag))

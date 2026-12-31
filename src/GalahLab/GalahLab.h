@@ -187,6 +187,10 @@ private:
   bool mThemeDirty = false;
   galah::GraphHandoff mHandoff;
   galah::RuntimeGraph* mActiveGraph = nullptr; // Owned by mHandoff.
+  // True when mActiveGraph may not reflect the document's structural active
+  // mask (pending rebuild or last compile failed); the canvas then falls back
+  // to documented enabled flags instead of dimming nodes from a stale graph.
+  bool mActiveMaskStale = true;
   std::vector<galah::ParameterInfo> mParameters;
   galah::iplug::CalibrationRunner mCalibrationRunner;
   DocumentHistory mGraphHistory;
