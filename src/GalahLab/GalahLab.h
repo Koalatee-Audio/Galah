@@ -113,6 +113,12 @@ private:
   void ExplodeSubgraphNode(std::uint64_t nodeId);
   /** Starts async level calibration for one `level_normalize` node. */
   void CalibrateNode(std::uint64_t nodeId);
+  /** Starts the calibration worker for an already validated node. */
+  bool StartCalibrationForNode(std::uint64_t nodeId);
+  /** Queues `auto_recalibrate` nodes whose slice fingerprint changed. */
+  void ScheduleAutoCalibrations();
+  /** Starts the next dirty auto-calibration node when the worker is idle. */
+  void PumpAutoCalibrations();
   /** Compiles and prepares a stable live clone for the calibration worker. */
   bool CompileCalibrationGraph(const galah::GraphDesc& snapshot,
                                const galah::ProcessSetup& setup,
@@ -193,6 +199,9 @@ private:
   bool mActiveMaskStale = true;
   std::vector<galah::ParameterInfo> mParameters;
   galah::iplug::CalibrationRunner mCalibrationRunner;
+  std::map<std::uint64_t, std::uint64_t> mCalibrationFingerprints;
+  std::vector<std::uint64_t> mAutoCalibrationQueue;
+  bool mAutoCalibrationCheck = false;
   DocumentHistory mGraphHistory;
   std::string mStatus;
   std::atomic<bool> mGraphDirty{false};

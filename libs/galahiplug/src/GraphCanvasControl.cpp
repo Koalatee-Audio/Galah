@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "galahiplug/DrawHelpers.h"
 #include "galahiplug/Icons.h"
 #include "galahiplug/IconButtonControl.h"
 #include "galahiplug/TextHelpers.h"
@@ -40,7 +41,9 @@ constexpr float kControlSocketHit = 11.f;
 constexpr float kSocketOffset = 9.f;
 constexpr float kParameterInset = 14.f;
 constexpr float kNodeOuterMargin = 18.f;
-constexpr float kWireClearance = 7.f;
+// Clear of parameter sockets (which sit 9 px out with a 4 px radius), audio
+// port stems and their labels so routed wires stay visually separate.
+constexpr float kWireClearance = 24.f;
 constexpr float kWireStub = 20.f;
 constexpr float kWireCornerRadius = 9.f;
 constexpr int kWireSamples = 24;
@@ -90,28 +93,9 @@ std::uint64_t DisplayNodeId(const GraphDesc& graph, const NodeDesc& node)
   return index >= 0 ? static_cast<std::uint64_t>(index) + 1 : 1;
 }
 
-bool HasDuplicateCustomName(const GraphDesc& graph, const NodeDesc& node)
-{
-  if (node.name.empty())
-    return false;
-
-  int count = 0;
-
-  for (const NodeDesc& other : graph.nodes)
-  {
-    if (other.name == node.name)
-      ++count;
-  }
-
-  return count > 1;
-}
-
 std::string DisplayNodeTitle(const GraphDesc& graph, const NodeDesc& node,
                              const std::string& baseTitle)
 {
-  if (node.name.empty() || !HasDuplicateCustomName(graph, node))
-    return baseTitle;
-
   return baseTitle + " #" + std::to_string(DisplayNodeId(graph, node));
 }
 
@@ -309,10 +293,11 @@ float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& 
       : (galah::IsFileExposedNodeType(info.typeId)
            ? kRowHeight * static_cast<float>(kFileExposureRowCount)
            : 0.f);
+  const float calibrationRow = info.typeId == "level_normalize" ? kRowHeight : 0.f;
   // The first body row is the editable node-name row; parameters follow.
   return kHeaderHeight + kRowHeight +
          kRowHeight * static_cast<float>(BodyRows(parameterCount)) + exposureRows + fileRows +
-         kFooterHeight + 6.f;
+         calibrationRow + kFooterHeight + 6.f;
 }
 
 IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
@@ -921,18 +906,9 @@ std::vector<::galah::iplug::NodePickerItem> GraphCanvasControl::ProbeChoices() c
     if (node.typeId != "level_probe")
       continue;
 
-    std::string label = node.name;
-
-    if (label.empty())
-    {
-      const std::string typeTitle = UpperCase(node.typeId);
-      const std::uint64_t shownId = DisplayNodeId(graph, node);
-      label = typeTitle + " #" + std::to_string(shownId);
-    }
-    else if (HasDuplicateCustomName(graph, node))
-    {
-      label += " #" + std::to_string(DisplayNodeId(graph, node));
-    }
+    const std::uint64_t shownId = DisplayNodeId(graph, node);
+    std::string label = node.name.empty() ? UpperCase(node.typeId) : node.name;
+    label += " #" + std::to_string(shownId);
 
     items.push_back({static_cast<double>(node.id), label});
   }
@@ -966,9 +942,12 @@ IRECT GraphCanvasControl::ExplodeBounds(std::uint64_t id) const
   return IRECT(bounds.R - 50.f, bounds.T + 7.f, bounds.R - 32.f, bounds.T + 25.f);
 }
 
-IRECT GraphCanvasControl::CalibrateBounds(std::uint64_t id) const
+IRECT GraphCanvasControl::CalibrateButtonBounds(std::uint64_t id) const
 {
-  return ExplodeBounds(id);
+  const IRECT bounds = NodeBounds(id);
+  const float bottom = bounds.B - kFooterHeight - 8.f;
+  return IRECT(bounds.L + kParameterInset, bottom - (kRowHeight - 4.f),
+               bounds.R - kParameterInset, bottom);
 }
 
 IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
@@ -1131,6 +1110,26 @@ GraphCanvasControl::WirePath GraphCanvasControl::RouteWire(const WireEnd& from,
     return false;
   };
 
+  // A direct curve begins inside its own endpoint node's clearance padding;
+  // ignore those two obstacles for the direct-curve check while still routing
+  // it clear of every other node.
+  const auto insideOtherObstacle = [&obstacles, &from, &to](const Point& point)
+  {
+    constexpr float kEps = 0.01f;
+
+    for (const IRECT& rect : obstacles)
+    {
+      if (rect.Contains(from.x, from.y) || rect.Contains(to.x, to.y))
+        continue;
+
+      if (point.x > rect.L + kEps && point.x < rect.R - kEps &&
+          point.y > rect.T + kEps && point.y < rect.B - kEps)
+        return true;
+    }
+
+    return false;
+  };
+
   // Prefer a direct port-to-port curve. It is readable and keeps the delete
   // affordance naturally centred; fall back to routed lanes only when it
   // would pass through a node.
@@ -1147,7 +1146,7 @@ GraphCanvasControl::WirePath GraphCanvasControl::RouteWire(const WireEnd& from,
       const Point point = cubicPoint(direct, static_cast<float>(sample) /
                                                static_cast<float>(kWireSamples));
 
-      if (insideObstacle(point))
+      if (insideOtherObstacle(point))
         clear = false;
     }
 
@@ -2145,7 +2144,7 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
       return hit;
     }
 
-    if (node.typeId == "level_normalize" && CalibrateBounds(node.id).Contains(x, y))
+    if (node.typeId == "level_normalize" && CalibrateButtonBounds(node.id).Contains(x, y))
     {
       Hit hit;
       hit.node = node.id;
@@ -2319,9 +2318,12 @@ void GraphCanvasControl::Draw(IGraphics& g)
     }
 
     if (!node.name.empty())
-      title = DisplayNodeTitle(graph, node, node.name);
+      title = node.name;
 
-    if (title != typeTitle)
+    const bool customTitle = title != typeTitle;
+    title = DisplayNodeTitle(graph, node, title);
+
+    if (customTitle)
     {
       const IRECT textBounds = headerBounds.GetPadded(-22.f, 2.f, -22.f, 2.f);
       const IRECT primaryBounds = textBounds.GetFromTop(textBounds.H() * 0.58f);
@@ -2338,8 +2340,13 @@ void GraphCanvasControl::Draw(IGraphics& g)
     }
     else
     {
-      g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
-                 title.c_str(), headerBounds.GetPadded(-22.f, 0.f, -22.f, 0.f));
+      const IText headerText =
+        IText(mTheme.textNormal, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
+      g.DrawText(headerText,
+                 FitText(g, title.c_str(), headerText,
+                         headerBounds.GetPadded(-22.f, 0.f, -22.f, 0.f).W())
+                   .Get(),
+                 headerBounds.GetPadded(-22.f, 0.f, -22.f, 0.f));
     }
 
     if (info != nullptr)
@@ -2355,16 +2362,6 @@ void GraphCanvasControl::Draw(IGraphics& g)
           g, ExplodeBounds(node.id).GetTranslated(offsetX, offsetY),
           IText(mTheme.textSmall, EAlign::Center, mTheme.dimText).WithFont(kRemixIconFont),
           kIconRiNodeTree, false, mTheme.text);
-      }
-
-      if (node.typeId == "level_normalize")
-      {
-        const bool busy = mCalibratingNode == node.id;
-        IconButtonControl::DrawGlyph(
-          g, CalibrateBounds(node.id).GetTranslated(offsetX, offsetY),
-          IText(mTheme.textSmall, EAlign::Center, busy ? mTheme.accent : mTheme.dimText)
-            .WithFont(kRemixIconFont),
-          busy ? kIconRiLoader4Line : kIconRiEqualizerLine, false, mTheme.text);
       }
     }
 
@@ -2431,6 +2428,20 @@ void GraphCanvasControl::Draw(IGraphics& g)
       g.FillCircle(hasOutput ? mTheme.accent : mTheme.panel, ox, oy,
                    kControlSocketRadius);
       g.DrawCircle(mTheme.dimText, ox, oy, kControlSocketRadius, nullptr, 1.f);
+    }
+
+    if (node.typeId == "level_normalize")
+    {
+      const IRECT button = CalibrateButtonBounds(node.id).GetTranslated(offsetX, offsetY);
+      const bool busy = mCalibratingNode == node.id;
+      g.FillRoundRect(busy ? mTheme.accent : mTheme.header, button, 4.f);
+      g.DrawRoundRect(mTheme.panelBorder, FramedButtonRect(button), 4.f, nullptr, 1.f);
+      const IText buttonText =
+        IText(mTheme.textSmall, EAlign::Center, busy ? mTheme.background : mTheme.text)
+          .WithFont(mTheme.fontBody);
+      const std::string label = busy ? "CALIBRATING..." : "CALIBRATE";
+      g.DrawText(buttonText,
+                 FitText(g, label.c_str(), buttonText, button.W() - 8.f).Get(), button);
     }
 
     // Inline exposure configuration on explicit exposed nodes: field label on

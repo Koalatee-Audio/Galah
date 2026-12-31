@@ -29,7 +29,7 @@ namespace galah::iplug
  *   type title in the header)
  * - click a parameter value to edit it (text entry, menu for enums, or the
  *   probe-node picker on a `level_normalize` node)
- * - click the calibrate icon on a `level_normalize` node
+ * - click the Calibrate button below the parameters on a `level_normalize` node
  * - click the trash can in a node's footer to remove it
  *
  * Icons are drawn with the Remix Icon font (`kRemixIconFont`), so the editor
@@ -164,7 +164,7 @@ private:
   ::iplug::igraphics::IRECT PowerBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT InfoBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT ExplodeBounds(std::uint64_t id) const;
-  ::iplug::igraphics::IRECT CalibrateBounds(std::uint64_t id) const;
+  ::iplug::igraphics::IRECT CalibrateButtonBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT FileIconBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT DefaultFileIconBounds(std::uint64_t id) const;
   std::pair<float, float> FileSocketCenter(std::uint64_t id, bool output) const;

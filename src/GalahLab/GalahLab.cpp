@@ -90,6 +90,20 @@ std::filesystem::path FindResourceFile(const std::filesystem::path& documentPath
   return {};
 }
 
+bool AutoRecalibrateEnabled(const galah::NodeDesc& node)
+{
+  if (node.typeId != "level_normalize")
+    return false;
+
+  for (const galah::ParameterValue& parameter : node.parameters)
+  {
+    if (parameter.id == "auto_recalibrate")
+      return parameter.value >= 0.5;
+  }
+
+  return false;
+}
+
 // Left sidebar geometry shared by the graph palette and the main canvas. The
 // divider sits in the gap between the two rounded panels.
 constexpr float kHeaderHeight = 44.f;
@@ -615,6 +629,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     {
       ApplyParameterToGraph(nodeId, parameterId, value);
       ApplyPreviewCalculations();
+      mAutoCalibrationCheck = true;
       mDirty = true;
     };
     canvasControl->ReadLiveParameter =
@@ -960,6 +975,14 @@ void GalahLab::OnIdle()
 
   mCalibrationRunner.Poll();
 
+  if (mAutoCalibrationCheck)
+  {
+    mAutoCalibrationCheck = false;
+    ScheduleAutoCalibrations();
+  }
+
+  PumpAutoCalibrations();
+
 #if IPLUG_DSP
   // A retired graph may still be fading out; collect only once it is done.
   if (mFadeRemaining.load(std::memory_order_acquire) == 0)
@@ -1080,6 +1103,7 @@ void GalahLab::AddNode(const std::string& typeId)
 void GalahLab::NewDocument()
 {
   CancelCalibration();
+  mCalibrationFingerprints.clear();
   ClearHistories();
   mRequiresPrepareSync.store(false, std::memory_order_release);
   mDocumentPath.clear();
@@ -1202,6 +1226,7 @@ void GalahLab::LoadDocument()
       if (mDocument.LoadGraphDocumentJson(json, error))
       {
         CancelCalibration();
+        mCalibrationFingerprints.clear();
         ClearHistories();
         mRequiresPrepareSync.store(false, std::memory_order_release);
         mDocumentPath = file;
@@ -1362,6 +1387,7 @@ void GalahLab::RebuildGraph(bool fade)
   compiled.graph->Prepare({sampleRate > 0.0 ? sampleRate : 48000.0, kMaxBlockSize});
   mParameters = compiled.graph->GetParameters();
   mActiveMaskStale = false;
+  mAutoCalibrationCheck = true;
 
   // Keep the old graph running for a short crossfade. Its pointer stays valid
   // because Collect() is deferred until the fade is over.
@@ -1450,12 +1476,13 @@ bool GalahLab::CompileCalibrationGraph(const galah::GraphDesc& snapshot,
 void GalahLab::CancelCalibration()
 {
   mCalibrationRunner.Cancel();
+  mAutoCalibrationQueue.clear();
 
   if (mCanvas != nullptr)
     mCanvas->SetCalibratingNode(0);
 }
 
-void GalahLab::CalibrateNode(std::uint64_t nodeId)
+bool GalahLab::StartCalibrationForNode(std::uint64_t nodeId)
 {
 #if IPLUG_DSP
   const int index = mDocument.IndexOf(nodeId);
@@ -1463,26 +1490,17 @@ void GalahLab::CalibrateNode(std::uint64_t nodeId)
   if (index < 0 ||
       mDocument.Description().nodes[static_cast<std::size_t>(index)].typeId !=
         "level_normalize")
-    return;
+    return false;
 
   if (mActiveGraph == nullptr)
   {
     mStatus = "calibrate: graph is not compiled";
     RefreshStatus();
-    return;
+    return false;
   }
 
-  if (mGraphDirty.exchange(false, std::memory_order_acq_rel))
-  {
-    if (mRequiresPrepareSync.exchange(false, std::memory_order_acq_rel))
-      SyncRequiresPrepareToDocument();
-
-    RebuildGraph(false);
-    RefreshCanvas();
-
-    if (mActiveGraph == nullptr)
-      return;
-  }
+  if (mGraphDirty.load(std::memory_order_acquire) || mActiveMaskStale)
+    return false;
 
   const galah::NodeDesc& node =
     mDocument.Description().nodes[static_cast<std::size_t>(index)];
@@ -1492,7 +1510,7 @@ void GalahLab::CalibrateNode(std::uint64_t nodeId)
   {
     mStatus = "calibrate: node has no stable id";
     RefreshStatus();
-    return;
+    return false;
   }
 
   const galah::ProcessSetup setup = CurrentProcessSetup();
@@ -1505,7 +1523,7 @@ void GalahLab::CalibrateNode(std::uint64_t nodeId)
   {
     mStatus = "calibrate: " + error;
     RefreshStatus();
-    return;
+    return false;
   }
 
   if (mCanvas != nullptr)
@@ -1529,8 +1547,117 @@ void GalahLab::CalibrateNode(std::uint64_t nodeId)
     [this](galah::iplug::CalibrationCompletion completion)
     { ApplyCalibrationCompletion(completion); });
   RefreshCanvas();
+  return true;
 #else
   (void)nodeId;
+  return false;
+#endif
+}
+
+void GalahLab::CalibrateNode(std::uint64_t nodeId)
+{
+#if IPLUG_DSP
+  const int index = mDocument.IndexOf(nodeId);
+
+  if (index < 0 ||
+      mDocument.Description().nodes[static_cast<std::size_t>(index)].typeId !=
+        "level_normalize")
+    return;
+
+  if (mGraphDirty.exchange(false, std::memory_order_acq_rel))
+  {
+    if (mRequiresPrepareSync.exchange(false, std::memory_order_acq_rel))
+      SyncRequiresPrepareToDocument();
+
+    RebuildGraph(false);
+    RefreshCanvas();
+  }
+
+  StartCalibrationForNode(nodeId);
+#else
+  (void)nodeId;
+#endif
+}
+
+void GalahLab::ScheduleAutoCalibrations()
+{
+#if IPLUG_DSP
+  if (mActiveGraph == nullptr || mActiveMaskStale || mGraphDirty.load())
+    return;
+
+  const galah::GraphDesc snapshot = mActiveGraph->CaptureState();
+  const galah::ProcessSetup setup = CurrentProcessSetup();
+
+  for (int index = 0; index < static_cast<int>(snapshot.nodes.size()); ++index)
+  {
+    const galah::NodeDesc& node = snapshot.nodes[static_cast<std::size_t>(index)];
+
+    if (!AutoRecalibrateEnabled(node) || node.id == 0)
+      continue;
+
+    const std::uint64_t fingerprint =
+      galah::ComputeCalibrationFingerprint(snapshot, *mActiveGraph, index, setup);
+
+    if (fingerprint == 0)
+      continue;
+
+    const auto tracked = mCalibrationFingerprints.find(node.id);
+
+    if (tracked != mCalibrationFingerprints.end() && tracked->second == fingerprint)
+      continue;
+
+    if (std::find(mAutoCalibrationQueue.begin(), mAutoCalibrationQueue.end(), node.id) ==
+        mAutoCalibrationQueue.end())
+      mAutoCalibrationQueue.push_back(node.id);
+  }
+#endif
+}
+
+void GalahLab::PumpAutoCalibrations()
+{
+#if IPLUG_DSP
+  if (mCalibrationRunner.Busy())
+    return;
+
+  while (!mAutoCalibrationQueue.empty())
+  {
+    const std::uint64_t nodeId = mAutoCalibrationQueue.front();
+    mAutoCalibrationQueue.erase(mAutoCalibrationQueue.begin());
+
+    if (mActiveGraph == nullptr || mActiveMaskStale || mGraphDirty.load())
+      return;
+
+    const galah::GraphDesc snapshot = mActiveGraph->CaptureState();
+    int nodeIndex = -1;
+
+    for (int index = 0; index < static_cast<int>(snapshot.nodes.size()); ++index)
+    {
+      const galah::NodeDesc& node = snapshot.nodes[static_cast<std::size_t>(index)];
+
+      if (node.id == nodeId && node.typeId == "level_normalize")
+      {
+        nodeIndex = index;
+        break;
+      }
+    }
+
+    if (nodeIndex < 0 || !AutoRecalibrateEnabled(snapshot.nodes[static_cast<std::size_t>(nodeIndex)]))
+      continue;
+
+    const std::uint64_t fingerprint = galah::ComputeCalibrationFingerprint(
+      snapshot, *mActiveGraph, nodeIndex, CurrentProcessSetup());
+
+    if (fingerprint == 0)
+      continue;
+
+    const auto tracked = mCalibrationFingerprints.find(nodeId);
+
+    if (tracked != mCalibrationFingerprints.end() && tracked->second == fingerprint)
+      continue;
+
+    if (StartCalibrationForNode(nodeId))
+      return;
+  }
 #endif
 }
 
@@ -1589,6 +1716,19 @@ void GalahLab::ApplyCalibrationCompletion(
 
   if (report.applied)
   {
+    for (const int resultIndex : accepted)
+    {
+      if (resultIndex < 0 ||
+          resultIndex >= static_cast<int>(completion.result.nodes.size()))
+        continue;
+
+      const galah::NodeCalibrationResult& node =
+        completion.result.nodes[static_cast<std::size_t>(resultIndex)];
+
+      if (node.stableId != 0)
+        mCalibrationFingerprints[node.stableId] = node.fingerprint;
+    }
+
     mDirty = true;
     char text[160] = {};
     std::snprintf(text, sizeof(text), "calibrated: gain %+.1f dB, measured %.1f dB%s",

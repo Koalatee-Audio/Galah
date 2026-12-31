@@ -241,6 +241,16 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "Pushes the signal off-center before a distortion, changing where it clips."},
     {"dc_block", "", "", "Utility",
      "Removes DC offset (a constant shift) left by asymmetric distortion."},
+    {"meter", "", "", "Utility",
+     "Measures the signal's level without changing it; a product's UI can display it."},
+    {"noise_gate", "", "", "Utility",
+     "Silences quiet background noise: fades the signal out when it falls below the threshold."},
+    {"level_probe", "", "", "Utility",
+     "Marks where the calibration test signal enters a section. Passes audio through unchanged; "
+     "a Level Normalize node refers to it."},
+    {"level_normalize", "", "", "Utility",
+     "Levels the section between a Level Probe and this node to a target by applying a gain, "
+     "with input/output targets, gain and peak limits and a Level/Loudness metric."},
     {"svf", "", "", "Filters",
      "One filter stage: low-pass, high-pass, band-pass, notch, peak/bell, shelves or all-pass, "
      "with optional audio-rate frequency modulation."},
@@ -249,6 +259,8 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
     {"waveshaper", "", "", "Distortion",
      "Distorts the signal with a soft, hard, cubic, fold, diode, tube or rectify curve; "
      "oversampling reduces aliasing."},
+    {"bitcrusher", "", "", "Distortion",
+     "Lo-fi bit-depth reduction and sample hold for gritty digital distortion."},
     {"mixer2", "", "", "Routing", "Sums two inputs, each with its own level."},
     {"mixer3", "", "", "Routing", "Sums three inputs, each with its own level."},
     {"mixer4", "", "", "Routing", "Sums four inputs, each with its own level."},
@@ -260,6 +272,14 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "Joins separate left and right mono wires back into a stereo signal."},
     {"pan", "", "", "Routing",
      "Places a mono signal between the left and right speakers with an equal-power pan law."},
+    {"switch", "", "", "Routing",
+     "Gates one input into one of N outputs, like a selector switch: exactly one output "
+     "is open."},
+    {"switch_structural", "", "", "Routing",
+     "Like a selector switch, but the branches behind the unselected outputs are turned off "
+     "to save processing. Selecting a path rebuilds the graph."},
+    {"router", "", "", "Routing",
+     "Picks one of N inputs to pass on - the other half of a selector switch."},
     {"lfo", "", "", "Modulation",
      "A repeating control signal (sine, triangle, square, saw or sample & hold) for tremolo, "
      "wobble and sweeps."},
@@ -272,22 +292,12 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "A finely modulated delay for chorus, flanger, vibrato and tape-style wobble."},
     {"oscillator", "", "", "Synth",
      "A tone generator: sine, triangle, saw, square or pulse, with optional pitch modulation."},
-    {"bitcrusher", "", "", "Distortion",
-     "Lo-fi bit-depth reduction and sample hold for gritty digital distortion."},
     {"pitch_detector", "", "", "Pitch",
      "Measures the pitch of a signal and reports frequency, level and confidence while passing "
      "the audio through."},
     {"pitch_shift", "", "", "Pitch",
      "Shifts pitch in semitones with selectable Time Domain or Phase Vocoder methods and "
      "Fast/Balanced/High quality."},
-    {"switch", "", "", "Routing",
-     "Gates one input into one of N outputs, like a selector switch: exactly one output "
-     "is open."},
-    {"switch_structural", "", "", "Routing",
-     "Like a selector switch, but the branches behind the unselected outputs are turned off "
-     "to save processing. Selecting a path rebuilds the graph."},
-    {"router", "", "", "Routing",
-     "Picks one of N inputs to pass on - the other half of a selector switch."},
     {"subgraph", "subgraph", "json", "Components",
      "A reusable graph from another lab file. Its ports come from that file's external inputs and outputs; use the explode action on the node to copy its nodes into this file."},
     {"value", "", "", "Logic",
@@ -346,21 +356,11 @@ const std::vector<galah::iplug::NodeTypeSource>& LabTypes()
      "Counts trigger pulses between a minimum and maximum, wrapping or clamping."},
     {"random", "", "", "Logic",
      "Holds a new random value between -1 and 1 each time its trigger rises."},
-    {"meter", "", "", "Utility",
-     "Measures the signal's level without changing it; a product's UI can display it."},
-    {"noise_gate", "", "", "Utility",
-     "Silences quiet background noise: fades the signal out when it falls below the threshold."},
     {"compressor", "", "", "Dynamics",
      "Reduces loud peaks so the signal sounds more even; amount, attack, release, ratio and mix."},
     {"reverb", "", "", "Reverb",
      "Adds room-like reflections: Spring, Hall, Plate, Room or Chamber character, with decay, "
      "damping, pre-delay and low cut."},
-    {"level_probe", "", "", "Utility",
-     "Marks where the calibration test signal enters a section. Passes audio through unchanged; "
-     "a Level Normalize node refers to it."},
-    {"level_normalize", "", "", "Utility",
-     "Levels the section between a Level Probe and this node to a target by applying a gain, "
-     "with input/output targets, gain and peak limits and a Level/Loudness metric."},
     {"nam_model", "model", "nam", "Models",
      "A neural amp model: emulates an amp or pedal from a trained model."},
     {"nam_loader", "file", "nam", "Models",

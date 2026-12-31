@@ -42,8 +42,8 @@ an optional product-level `meter` object with the same four dB keys.
   (`TabSwitchControl.h`), currently toolkit/gallery-only.
 - `DialKnobControl`, `SliderControl`, `GainMeterControl`, `ParameterField`,
   `NodePickerField` (editor node-reference dropdown used for `level_normalize`
-  `probe`, with live names, duplicate names disambiguated by `#id`, and
-  `TYPE #id` fallback), `Dialog`/modal controls,
+  `probe`, with live names always suffixed by `#id` and `TYPE #id` fallback),
+  `Dialog`/modal controls,
   `PresetDropdownControl`/`PresetMenuModal` (delete opens the shared
   `ConfirmModal`), `ProductChromePlaceholderControl` and drawing helpers are
   demonstrated in `examples/ControlGallery`. `CalibrationRunner` is the shared
