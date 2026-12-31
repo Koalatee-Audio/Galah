@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "galah/GraphCalibration.h"
 #include "galah/GraphJson.h"
 #include "galah/Product.h"
 #include "galah/Subgraph.h"
@@ -27,6 +28,46 @@ int ParameterIndex(const RuntimeGraph& graph, const std::string& path)
   }
 
   return -1;
+}
+
+double NodeParameterOr(const NodeDesc& node, const std::string& id, double fallback)
+{
+  for (const ParameterValue& value : node.parameters)
+  {
+    if (value.id == id)
+      return value.value;
+  }
+
+  return fallback;
+}
+
+int FindStableNode(const GraphDesc& graph, std::uint64_t stableId, const char* typeId)
+{
+  if (stableId == 0)
+    return -1;
+
+  for (int index = 0; index < static_cast<int>(graph.nodes.size()); ++index)
+  {
+    const NodeDesc& node = graph.nodes[static_cast<std::size_t>(index)];
+
+    if (node.id == stableId && node.typeId == typeId)
+      return index;
+  }
+
+  return -1;
+}
+
+void SetLiveParameter(RuntimeGraph& graph, int nodeIndex, const std::string& parameterId,
+                      double value)
+{
+  if (nodeIndex < 0)
+    return;
+
+  const int store =
+    ParameterIndex(graph, "n" + std::to_string(nodeIndex) + "/" + parameterId);
+
+  if (store >= 0)
+    graph.SetParameter(store, value);
 }
 
 void AppendGraphErrors(const CompileResult& compiled, std::string& error)
@@ -216,6 +257,12 @@ bool ProductRuntime::LoadArchive(const std::vector<unsigned char>& bytes, std::s
   if (!loaded.LoadArchive(bytes, error))
     return false;
 
+  mCalibrationRunner.Cancel();
+  mPendingCalibration = {};
+  mHasPendingCalibration = false;
+  mCurrentCalibrationAuto = false;
+  mAutoCalibrationQueue.clear();
+  mCalibrationFingerprints.clear();
   mProject = std::move(loaded);
   SnapshotDesignState();
   RefreshExposedView();
@@ -244,6 +291,10 @@ bool ProductRuntime::RestoreGraph(const std::string& json, std::string& error)
     return false;
   }
 
+  mCalibrationRunner.Cancel();
+  mPendingCalibration = {};
+  mHasPendingCalibration = false;
+  mAutoCalibrationQueue.clear();
   ApplyDesignState(description);
   mProject.Graph().ReplaceGraph(std::move(description));
   RefreshExposedView();
@@ -252,6 +303,10 @@ bool ProductRuntime::RestoreGraph(const std::string& json, std::string& error)
 
 void ProductRuntime::RestoreGraph(GraphDesc description)
 {
+  mCalibrationRunner.Cancel();
+  mPendingCalibration = {};
+  mHasPendingCalibration = false;
+  mAutoCalibrationQueue.clear();
   ApplyDesignState(description);
   mProject.Graph().ReplaceGraph(std::move(description));
   RefreshExposedView();
@@ -271,6 +326,10 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
                              std::string& error, ChannelLayout inputLayout)
 {
   error.clear();
+  mCalibrationRunner.Cancel();
+  mPendingCalibration = {};
+  mHasPendingCalibration = false;
+  mAutoCalibrationQueue.clear();
   RequireValidSubgraphs(mProject, registry, error);
 
   if (!error.empty())
@@ -323,6 +382,10 @@ bool ProductRuntime::Prepare(const ProcessorRegistry& registry, const ProcessSet
 
   mRebuildRequested.store(false, std::memory_order_release);
   mHandoff.Publish(std::move(compiled.graph));
+  mAutoCalibrationRegistry = registry;
+  mAutoCalibrationSetup = setup;
+  mAutoCalibrationInputLayout = inputLayout;
+  DetectAutoCalibrationTargets();
   return valid;
 }
 
@@ -399,7 +462,405 @@ bool ProductRuntime::Rebuild(const ProcessorRegistry& registry, const ProcessSet
   }
 
   mHandoff.Publish(std::move(compiled.graph));
+  mAutoCalibrationRegistry = registry;
+  mAutoCalibrationSetup = setup;
+  mAutoCalibrationInputLayout = inputLayout;
+  DetectAutoCalibrationTargets();
   return valid;
+}
+
+bool ProductRuntime::CompileCalibrationGraph(
+  const ProcessorRegistry& baseRegistry, const ProcessSetup& setup, ChannelLayout inputLayout,
+  GraphDesc& snapshot, ProcessorRegistry& calibrateRegistry,
+  std::shared_ptr<const RuntimeGraph>& live, std::string& error) const
+{
+  const RuntimeGraph* active = mHandoff.Active();
+
+  if (active == nullptr)
+  {
+    error = "graph is not prepared";
+    return false;
+  }
+
+  snapshot = active->CaptureState();
+
+  for (GraphEndpoint& input : snapshot.inputs)
+    input.layout = inputLayout;
+
+  calibrateRegistry = baseRegistry;
+  std::vector<std::string> resourceErrors;
+  RegisterArchiveResourceLoaders(
+    calibrateRegistry, mProject.Resources(),
+    [&resourceErrors](const std::string& message) { resourceErrors.push_back(message); });
+  SubgraphLoader subgraphLoader = MakeArchiveSubgraphLoader(mProject, calibrateRegistry);
+  std::vector<std::string> subgraphErrors;
+
+  if (!ValidateSubgraphs(snapshot, subgraphLoader, subgraphErrors))
+  {
+    error = subgraphErrors.empty() ? "subgraph error" : subgraphErrors.front();
+    return false;
+  }
+
+  RegisterSubgraph(calibrateRegistry, std::move(subgraphLoader));
+  CompileResult compiled = Compile(snapshot, calibrateRegistry);
+
+  if (!compiled.graph)
+  {
+    AppendGraphErrors(compiled, error);
+    return false;
+  }
+
+  compiled.graph->Prepare(setup);
+  compiled.graph->Reset();
+  live = std::shared_ptr<const RuntimeGraph>(std::move(compiled.graph));
+  return true;
+}
+
+bool ProductRuntime::StartCalibrationInternal(std::uint64_t nodeStableId,
+                                              const ProcessorRegistry& registry,
+                                              const ProcessSetup& setup,
+                                              ChannelLayout inputLayout, bool autoCalibration,
+                                              std::string& error)
+{
+  const int documentIndex =
+    FindStableNode(mProject.Graph().Description(), nodeStableId, "level_normalize");
+
+  if (nodeStableId == 0 || documentIndex < 0)
+  {
+    error = "level_normalize node " + std::to_string(nodeStableId) + " does not exist";
+    return false;
+  }
+
+  if (mRebuildRequested.load(std::memory_order_acquire))
+  {
+    error = "graph needs a rebuild before calibration";
+    return false;
+  }
+
+  GraphDesc snapshot;
+  ProcessorRegistry calibrateRegistry;
+  std::shared_ptr<const RuntimeGraph> live;
+
+  if (!CompileCalibrationGraph(registry, setup, inputLayout, snapshot, calibrateRegistry, live,
+                               error))
+    return false;
+
+  mCurrentCalibrationAuto = autoCalibration;
+  mCurrentCalibrationSetup = setup;
+  mCalibrationRunner.Start(
+    nodeStableId, snapshot, std::move(live), std::move(calibrateRegistry), setup,
+    [this, nodeStableId, setup](const GraphCalibrationResult& result)
+    {
+      const RuntimeGraph* active = mHandoff.Active();
+
+      if (active == nullptr)
+        return false;
+
+      const GraphDesc current = active->CaptureState();
+      return !iplug::ConsistentCalibrationResults(current, *active, setup, result,
+                                                  nodeStableId)
+                .empty();
+    },
+    [this](iplug::CalibrationCompletion completion)
+    {
+      mPendingCalibration = std::move(completion);
+      mHasPendingCalibration = true;
+    });
+  return true;
+}
+
+bool ProductRuntime::StartCalibration(std::uint64_t nodeStableId,
+                                      const ProcessorRegistry& registry,
+                                      const ProcessSetup& setup, ChannelLayout inputLayout,
+                                      std::string& error)
+{
+  error.clear();
+  return StartCalibrationInternal(nodeStableId, registry, setup, inputLayout, false, error);
+}
+
+void ProductRuntime::DetectAutoCalibrationTargets()
+{
+  mAutoCalibrationQueue.clear();
+
+  const RuntimeGraph* active = mHandoff.Active();
+
+  if (active == nullptr)
+    return;
+
+  const GraphDesc snapshot = active->CaptureState();
+
+  for (int index = 0; index < static_cast<int>(snapshot.nodes.size()); ++index)
+  {
+    const NodeDesc& node = snapshot.nodes[static_cast<std::size_t>(index)];
+
+    if (node.typeId != "level_normalize" || node.id == 0)
+      continue;
+
+    if (!(NodeParameterOr(node, "auto_recalibrate", 0.0) >= 0.5))
+      continue;
+
+    const std::uint64_t fingerprint =
+      ComputeCalibrationFingerprint(snapshot, *active, index, mAutoCalibrationSetup);
+
+    if (fingerprint == 0)
+      continue;
+
+    const auto tracked = mCalibrationFingerprints.find(node.id);
+
+    if (tracked == mCalibrationFingerprints.end() || tracked->second != fingerprint)
+      mAutoCalibrationQueue.push_back(node.id);
+  }
+}
+
+bool ProductRuntime::StartQueuedAutoCalibration()
+{
+  while (!mAutoCalibrationQueue.empty())
+  {
+    const std::uint64_t nodeStableId = mAutoCalibrationQueue.front();
+    mAutoCalibrationQueue.erase(mAutoCalibrationQueue.begin());
+    const RuntimeGraph* active = mHandoff.Active();
+
+    if (active == nullptr)
+      return false;
+
+    const GraphDesc snapshot = active->CaptureState();
+    const int index =
+      FindStableNode(snapshot, nodeStableId, "level_normalize");
+
+    if (index < 0)
+      continue;
+
+    const NodeDesc& node = snapshot.nodes[static_cast<std::size_t>(index)];
+
+    if (!(NodeParameterOr(node, "auto_recalibrate", 0.0) >= 0.5))
+      continue;
+
+    const std::uint64_t fingerprint =
+      ComputeCalibrationFingerprint(snapshot, *active, index, mAutoCalibrationSetup);
+
+    if (fingerprint == 0)
+      continue;
+
+    const auto tracked = mCalibrationFingerprints.find(nodeStableId);
+
+    if (tracked != mCalibrationFingerprints.end() && tracked->second == fingerprint)
+      continue;
+
+    std::string error;
+
+    if (StartCalibrationInternal(nodeStableId, mAutoCalibrationRegistry,
+                                 mAutoCalibrationSetup, mAutoCalibrationInputLayout, true,
+                                 error))
+      return true;
+  }
+
+  return false;
+}
+
+std::uint64_t ProductRuntime::CalibrationFingerprint(std::uint64_t nodeStableId) const
+{
+  const auto it = mCalibrationFingerprints.find(nodeStableId);
+  return it != mCalibrationFingerprints.end() ? it->second : 0;
+}
+
+void ProductRuntime::SyncExposedAfterCalibration(const GraphCalibrationResult& result,
+                                                 const std::vector<int>& accepted,
+                                                 CalibrationOutcome& outcome)
+{
+  RuntimeGraph* active = mHandoff.Active();
+
+  if (active == nullptr)
+    return;
+
+  const GraphDesc document = mProject.Graph().Description();
+  const GraphDesc& liveDescription = active->GetDescription();
+
+  for (const int resultIndex : accepted)
+  {
+    if (resultIndex < 0 || resultIndex >= static_cast<int>(result.nodes.size()))
+      continue;
+
+    const NodeCalibrationResult& node = result.nodes[static_cast<std::size_t>(resultIndex)];
+    const int documentNormalize =
+      FindStableNode(document, node.stableId, "level_normalize");
+
+    if (documentNormalize < 0)
+      continue;
+
+    const auto calibratedValue = [&node](const std::string& parameterId, double& value)
+    {
+      if (parameterId == "gain_db")
+      {
+        value = node.gainDb;
+        return true;
+      }
+
+      if (parameterId == "measured_level_db")
+      {
+        value = node.measuredDb;
+        return true;
+      }
+
+      if (parameterId == "measured_peak_db")
+      {
+        value = node.peakDb;
+        return true;
+      }
+
+      if (parameterId == "gain_clamped")
+      {
+        value = node.clamped ? 1.0 : 0.0;
+        return true;
+      }
+
+      return false;
+    };
+
+    for (const ControlWire& wire : document.controlWires)
+    {
+      // A direct exposed value driving gain_db must follow the calibration so
+      // the next control pass does not overwrite it and the host parameter
+      // shows the calibrated gain.
+      if (wire.toNode == documentNormalize && wire.toParameter == "gain_db" &&
+          wire.fromNode >= 0 && wire.fromNode < static_cast<int>(document.nodes.size()) &&
+          wire.fromParameter == "value")
+      {
+        const NodeDesc& source = document.nodes[static_cast<std::size_t>(wire.fromNode)];
+
+        if (source.typeId == "exposed_value" && source.id != 0 && !source.exposure.id.empty())
+        {
+          mProject.Graph().SetParameter(source.id, "value", node.gainDb);
+          const int liveSource =
+            FindStableNode(liveDescription, source.id, "exposed_value");
+          SetLiveParameter(*active, liveSource, "value", node.gainDb);
+          outcome.exposedUpdates.push_back({source.exposure.id, node.gainDb});
+        }
+      }
+
+      // Display-only outputs wired from the normalize node update immediately
+      // as well (meters/readouts poll the store on idle).
+      if (wire.fromNode == documentNormalize &&
+          wire.toNode >= 0 && wire.toNode < static_cast<int>(document.nodes.size()) &&
+          wire.toParameter == "value")
+      {
+        double value = 0.0;
+
+        if (!calibratedValue(wire.fromParameter, value))
+          continue;
+
+        const NodeDesc& destination = document.nodes[static_cast<std::size_t>(wire.toNode)];
+
+        if (destination.typeId != "exposed_output" || destination.id == 0)
+          continue;
+
+        mProject.Graph().SetParameter(destination.id, "value", value);
+        const int liveDestination =
+          FindStableNode(liveDescription, destination.id, "exposed_output");
+        SetLiveParameter(*active, liveDestination, "value", value);
+
+        if (!destination.exposure.id.empty())
+          outcome.exposedUpdates.push_back({destination.exposure.id, value});
+      }
+    }
+  }
+}
+
+ProductRuntime::CalibrationOutcome ProductRuntime::FinishCalibration(
+  const iplug::CalibrationCompletion& completion)
+{
+  CalibrationOutcome outcome;
+  outcome.completed = true;
+  outcome.nodeStableId = completion.nodeStableId;
+  outcome.autoCalibration = mCurrentCalibrationAuto;
+  mCurrentCalibrationAuto = false;
+
+  const NodeCalibrationResult* target =
+    completion.nodeStableId != 0 ? completion.result.FindByStableId(completion.nodeStableId)
+                                 : nullptr;
+
+  if (target != nullptr && !target->Succeeded())
+  {
+    outcome.error = target->error;
+    return outcome;
+  }
+
+  if (completion.stale)
+  {
+    outcome.stale = true;
+    outcome.error = "calibration stale: the graph changed";
+    return outcome;
+  }
+
+  RuntimeGraph* active = mHandoff.Active();
+
+  if (active == nullptr)
+  {
+    outcome.stale = true;
+    outcome.error = "calibration stale: the graph is not prepared";
+    return outcome;
+  }
+
+  const GraphDesc current = active->CaptureState();
+  const std::vector<int> accepted = iplug::ConsistentCalibrationResults(
+    current, *active, mCurrentCalibrationSetup, completion.result, completion.nodeStableId);
+
+  if (accepted.empty())
+  {
+    outcome.stale = true;
+    outcome.error = "calibration stale: the graph changed";
+    return outcome;
+  }
+
+  const iplug::CalibrationApplyReport report = iplug::ApplyCalibrationResults(
+    mProject.Graph(), active, completion.result, accepted, completion.nodeStableId);
+
+  if (!report.applied)
+  {
+    outcome.stale = report.stale;
+    outcome.error = report.error.empty() ? "calibration stale: the graph changed"
+                                         : report.error;
+    return outcome;
+  }
+
+  outcome.applied = true;
+  outcome.gainDb = report.gainDb;
+  outcome.measuredDb = report.measuredDb;
+  outcome.peakDb = report.peakDb;
+  outcome.clamped = report.clamped;
+  outcome.appliedNodes = report.appliedNodes;
+
+  for (const int index : accepted)
+  {
+    if (index < 0 || index >= static_cast<int>(completion.result.nodes.size()))
+      continue;
+
+    const NodeCalibrationResult& node =
+      completion.result.nodes[static_cast<std::size_t>(index)];
+
+    if (node.stableId != 0)
+      mCalibrationFingerprints[node.stableId] = node.fingerprint;
+  }
+
+  SyncExposedAfterCalibration(completion.result, accepted, outcome);
+  return outcome;
+}
+
+ProductRuntime::CalibrationOutcome ProductRuntime::PollCalibration()
+{
+  mCalibrationRunner.Poll();
+
+  if (mHasPendingCalibration)
+  {
+    const iplug::CalibrationCompletion completion = std::move(mPendingCalibration);
+    mPendingCalibration = {};
+    mHasPendingCalibration = false;
+    return FinishCalibration(completion);
+  }
+
+  if (!mCalibrationRunner.Busy())
+    StartQueuedAutoCalibration();
+
+  return {};
 }
 
 int ProductRuntime::StoreIndex(const std::string& exposedId) const

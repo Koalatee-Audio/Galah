@@ -1,6 +1,6 @@
 # Graph level calibration and normalization
 
-**Status:** in progress (Phases 0-4 implemented/verified; Phase 5 next)
+**Status:** in progress (Phases 0-5 implemented/verified; Phase 6 final sync next)
 **Created:** 2026-12-30.
 **Updated:** 2026-12-31.
 **Dependencies:** none beyond the current build; Phase 0 (node names/format
@@ -285,12 +285,21 @@ read-only layout query API on `RuntimeGraph`).
     CALIBRATE action updating the packaged lab and preview, and the Control
     Gallery has a picker row. Built and captured (release/ASan pending for
     Phase 6); interactions verified in Roam.
-- [ ] **Phase 5 - Host integration.**
+- [x] **Phase 5 - Host integration.**
   - `ProductRuntime`/`ProductPlugin` calibration action `normalize:<id>`,
     exposed-gain UI/host-parameter sync, `auto_recalibrate` rebuild hook and
     fingerprint tracking; tests for host action/state round-trip/preset save;
     VST3 validator and CLAP state check because the embedded graph format
-    changed; off-screen product capture if UI-visible.
+    changed; off-screen product capture if UI-visible. Added
+    `ProductRuntime::StartCalibration/PollCalibration` (shared worker, apply,
+    exposed gain/readout sync and fingerprint map),
+    `auto_recalibrate` queue/dirty detection on Prepare/Rebuild,
+    `ProductPlugin` built-in `normalize:<stableNodeId>` action and host
+    parameter/UI notification, and runtime tests covering manual calibration,
+    graph-state round-trip, auto rebuild/recalibration and auto-off. Release
+    tests, VST3 validator and CLAP state check passed; no packaged product UI
+    became visible in BinChicken (no normalize nodes), so no product capture
+    changed.
 - [ ] **Phase 6 - Final sync and verification.**
   - Full release build/tests, ASan tests for DSP/calibration math, VST3
     validator + CLAP state check, docs-sync checklist (`architecture.md`,
@@ -321,3 +330,4 @@ read-only layout query API on `RuntimeGraph`).
 | 2026-12-31 | Phase 2 | Implemented | Added `galah/LevelCalibrationNodes.h/.cpp` (`level_probe` bit-identical passthrough; `level_normalize` with probe/targets/limits/metric/auto-recalibrate/gain_db and Output result parameters, 10 ms gain smoothing), `Processor::ValidateNodeReferences` compile-time probe-reference checking (integer id of an existing `level_probe` in the same graph, `InvalidParameter` otherwise), and registration in both lab registries with palette descriptions plus the standard registry. Unit tests cover descriptors/defaults/labels, mono/stereo passthrough and gain, smoothing/Reset, graph write-through, layout propagation, probe validation errors and registry entries. Built; release and ASan test suites passed. |
 | 2026-12-31 | Phase 3 | Implemented | Added `galah/GraphCalibration.h/.cpp` (slice extraction, scratch compile/prepare/render, current-value and effective-enabled copy, silent boundary inputs preserving live layouts, nested bottom-up gains with cycle/inner-failure diagnostics, result and fingerprint APIs) and `tests/test_graph_calibration.cpp`. Added `RuntimeGraph` resolved layout/port-count/tail/diagnostic queries, `Processor::TailSeconds()` for IR/reverb tails and `SetDiagnostic()` captured during compilation, and loader diagnostic capture in all registries and `ArchiveResources` (also fixed the map-overload lookup lifetime). Release and ASan test suites passed. |
 | 2026-12-31 | Phase 4 | Implemented | Added `galahiplug/NodePickerField` (probe picker with live labels, fallback `TYPE #id` and missing/none display), `galahiplug/CalibrationRunner` (worker thread, cancellation/supersede, UI-thread validation and fingerprint-checked apply helpers with nested-normalizer consistency), `GraphCalibration` cancellation + `innerNormalizerIds`, GalahLab per-node calibrate action/busy glyph/result readout, GalahStudio CALIBRATE action over the packaged lab, and a Control Gallery picker row. Release build/tests passed; Roam captures verified renamed header/picker label, picker dropdown, calibration readout and Studio action; ASan verification carries to Phase 6. |
+| 2026-12-31 | Phase 5 | Implemented | Added `ProductRuntime` async calibration (`StartCalibration`, `PollCalibration`, `CalibrationOutcome`, fingerprint tracking, `auto_recalibrate` dirty queue on Prepare/Rebuild, document/live/exposed-gain/readout sync) and `ProductPlugin` built-in `normalize:<stableNodeId>` UI action with host parameter/control updates. Tests cover manual calibration, state round-trip, auto dirty/clean rebuild and auto-off; release tests pass. VST3 validator (47 tests) and `clap_state_check` passed for BinChicken. |

@@ -70,8 +70,15 @@ galah (headless DSP, graph, runtime)
    bytes through the `galahnam` memory loaders. Host state/presets capture only
    runtime user selections (`state["file"]`); on restore design-owned node
    state (loader defaults and fixed model/IR paths) is overlaid from the
-   current archive. `ProductPlugin` is the generic iPlug wrapper around that
-   runtime, chrome, presets and state.
+   current archive. `ProductRuntime` also owns async level calibration
+   (`StartCalibration`/`PollCalibration` over `galahiplug/CalibrationRunner`):
+   manual runs apply `gain_db` and output readouts to the packaged graph and
+   live store, keep direct exposed-value gain controls and display outputs in
+   sync, and track per-node fingerprints; `auto_recalibrate` nodes are queued
+   as dirty when Prepare/Rebuild detects a changed slice fingerprint.
+   `ProductPlugin` is the generic iPlug wrapper around that runtime, chrome,
+   presets and state; its built-in UI actions are `tap-tempo` and
+   `normalize:<stableNodeId>`.
 
 ## Studio product and UI flow
 
@@ -93,7 +100,8 @@ galah (headless DSP, graph, runtime)
   per-element `meter` overrides over product `UiSpec.meter` defaults over the
   built-in `meter::` values. Action buttons and Action footswitches call the
   shared `UiBinding::action`; `ProductPlugin` handles built-in actions such as
-  `tap-tempo` before product `OnUiAction` overrides.
+  `tap-tempo` and `normalize:<stableNodeId>` before product `OnUiAction`
+  overrides.
 - The standalone/tool footers, host chrome and product windows share the
   `ProductChrome` geometry and `Theme` tokens. Footer Mono/Stereo toggles and
   product icon toggles use `IconToggleControl`; `PresetMenuModal` deletion
@@ -135,8 +143,11 @@ the standard registry entries.
   tests) is implemented and built/tested (release and ASan). Phase 4 (editor
   integration in GalahLab/GalahStudio: `NodePickerField`, `CalibrationRunner`,
   per-node calibrate action, Studio CALIBRATE action, Gallery picker row) is
-  implemented, built/tested and captured, with Roam interaction verified;
-  ASan verification carries into Phase 6. Phase 5 (host integration) is next.
+  implemented, built/tested and captured, with Roam interaction verified.
+  Phase 5 (host integration: `ProductRuntime` async calibration/auto dirty
+  queue/fingerprints, `ProductPlugin` built-in `normalize:<id>` action and
+  exposed gain/readout sync) is implemented and tested (release tests, VST3
+  validator, CLAP state check); Phase 6 (final sync/verification) is next.
   G12 waits until the plan is done or paused.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.

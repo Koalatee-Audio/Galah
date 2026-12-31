@@ -203,6 +203,9 @@ private:
    *  has requested it. Main thread only. */
   void ApplyPendingRebuild();
 
+  /** Syncs exposed host parameters and controls after a calibration run. */
+  void ApplyCalibrationOutcome(const ProductRuntime::CalibrationOutcome& outcome);
+
   ProductRuntime mRuntime;
   // The preset browser: the Default preset is the document's defaults; user
   // presets are files in mPresetDirectory. The graph state and preset share

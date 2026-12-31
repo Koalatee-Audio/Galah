@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
+#include <string_view>
 #include <utility>
 
 #include "galah/GraphState.h"
@@ -538,6 +541,33 @@ bool ProductPlugin::HandleBuiltInUiAction(const std::string& action)
     return true;
   }
 
+  constexpr std::string_view kNormalizePrefix = "normalize:";
+
+  if (action.rfind(kNormalizePrefix, 0) == 0)
+  {
+    const std::string text = action.substr(kNormalizePrefix.size());
+    char* end = nullptr;
+    errno = 0;
+    const unsigned long long parsed = std::strtoull(text.c_str(), &end, 10);
+
+    if (errno != 0 || end == text.c_str() || *end != '\0' || parsed == 0)
+    {
+      DBGMSG("Product calibration: invalid node id in action \"%s\"\n", action.c_str());
+      return true;
+    }
+
+    ApplyPendingRebuild();
+    const double sampleRate = GetSampleRate();
+    const galah::ProcessSetup setup{sampleRate > 0.0 ? sampleRate : 48000.0, 1024};
+    std::string error;
+
+    if (!mRuntime.StartCalibration(static_cast<std::uint64_t>(parsed), MakeRegistry(), setup,
+                                   HostInputLayout(), error))
+      DBGMSG("Product calibration: %s\n", error.c_str());
+
+    return true;
+  }
+
   return false;
 }
 
@@ -942,6 +972,36 @@ void ProductPlugin::ApplyPendingRebuild()
 #endif
 }
 
+void ProductPlugin::ApplyCalibrationOutcome(
+  const ProductRuntime::CalibrationOutcome& outcome)
+{
+  if (!outcome.error.empty())
+    DBGMSG("Product calibration: %s\n", outcome.error.c_str());
+
+  if (!outcome.applied)
+    return;
+
+  for (const auto& [exposedId, value] : outcome.exposedUpdates)
+  {
+    const int hostIndex = HostIndex(exposedId);
+
+    if (hostIndex < 0)
+      continue;
+
+    auto* param = GetParam(hostIndex);
+
+    if (param == nullptr)
+      continue;
+
+    if (std::abs(param->Value() - value) <= 1e-12)
+      continue;
+
+    param->Set(value);
+    InformHostOfParamChange(hostIndex, param->GetNormalized());
+    SendParameterValueFromDelegate(hostIndex, param->Value(), false);
+  }
+}
+
 void ProductPlugin::OnIdle()
 {
   // The host's input layout can change (mono/stereo track, standalone input
@@ -952,6 +1012,11 @@ void ProductPlugin::OnIdle()
     mRuntime.RequestRebuild();
 
   ApplyPendingRebuild();
+
+  const ProductRuntime::CalibrationOutcome calibration = mRuntime.PollCalibration();
+
+  if (calibration.completed)
+    ApplyCalibrationOutcome(calibration);
 
 #if IPLUG_EDITOR
   if (mRefreshUiActive && GetUI() != nullptr)

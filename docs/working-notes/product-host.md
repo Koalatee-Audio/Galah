@@ -59,6 +59,19 @@
   standalone footer controls must stay clear of the corner-resizer hit square.
 - Tap tempo (`galahhost/TapTempo.h`): `ProductPlugin` handles the built-in
   `tap-tempo` UI action before calling the product's `OnUiAction` override.
+- Calibration: `ProductPlugin` also handles the built-in
+  `normalize:<stableNodeId>` UI action. `ProductRuntime::StartCalibration`
+  snapshots the active graph and runs `galah::CalibrateGraph` on the shared
+  calibration worker; `PollCalibration()` in OnIdle applies results through
+  the document + live store, updates direct exposed-value gain controls and
+  exposed-output readouts, and reports exposed ids so `ProductPlugin` can
+  update the host parameter (`InformHostOfParamChange` +
+  `SendParameterValueFromDelegate`) and attached controls. `level_normalize`
+  nodes with `auto_recalibrate` On are queued when Prepare/Rebuild sees a
+  changed slice fingerprint; clean rebuilds skip calibration. Computed
+  `gain_db`, output readouts and exposed source values travel with graph
+  state and presets; without auto-recalibrate a changed model/IR keeps the old
+  gain until the action or calibration tool is run again.
   Intervals inside a 2 s timeout are averaged over the last 4 taps and clamped
   to 30..300 BPM; a longer gap starts a new tapping session without changing
   the current tempo. Standalone (`APP_API`) always uses the tapped tempo

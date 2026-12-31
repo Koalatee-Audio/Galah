@@ -1,14 +1,17 @@
 #include "galahhost/ProductRuntime.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "galah/GraphJson.h"
+#include "galah/GraphState.h"
 #include "galah/Logic.h"
 #include "galahhost/StandardRegistry.h"
 #include "test_harness.h"
@@ -95,6 +98,82 @@ std::vector<unsigned char> ReadBytes(const std::string& path)
 {
   std::ifstream stream(path, std::ios::binary);
   return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+
+StudioProject MakeCalibrationProject(bool autoRecalibrate, bool exposeGain)
+{
+  StudioProject project;
+  galah::iplug::GraphDocument& graph = project.Graph();
+  const std::uint64_t probe = graph.AddNode("level_probe", {0.f, 0.f});
+  const std::uint64_t gain = graph.AddNode("gain_db", {100.f, 0.f});
+  const std::uint64_t normalize = graph.AddNode("level_normalize", {200.f, 0.f});
+  graph.SetParameter(gain, "gain", 6.0);
+  graph.SetParameter(normalize, "probe", static_cast<double>(probe));
+  graph.SetParameter(normalize, "output_target_db", -20.0);
+  if (autoRecalibrate)
+    graph.SetParameter(normalize, "auto_recalibrate", 1.0);
+  graph.SetState(gain, "tag", "a");
+  CHECK(graph.Connect(probe, 0, gain, 0));
+  CHECK(graph.Connect(gain, 0, normalize, 0));
+  CHECK(graph.SetGraphInput(probe, 0));
+  CHECK(graph.SetGraphOutput(normalize, 0));
+
+  if (exposeGain)
+  {
+    const std::uint64_t exposed =
+      AddExposedValue(project, "gain", "Gain", -60.0, 60.0, 0.0, galah::ParameterFlags::None);
+    CHECK(graph.ConnectControl(exposed, "value", normalize, "gain_db"));
+  }
+
+  project.Product().name = "Calibration Product";
+  project.Product().uniqueId = "ClPr";
+  return project;
+}
+
+std::uint64_t NodeIdOfType(const galah::iplug::GraphDocument& document, const char* type)
+{
+  for (const galah::NodeDesc& node : document.Description().nodes)
+  {
+    if (node.typeId == type)
+      return node.id;
+  }
+
+  return 0;
+}
+
+double NodeParameter(const galah::iplug::GraphDocument& document, std::uint64_t nodeId,
+                     const std::string& parameterId)
+{
+  const galah::NodeDesc* node = document.Node(nodeId);
+
+  if (node == nullptr)
+    return std::numeric_limits<double>::quiet_NaN();
+
+  for (const galah::ParameterValue& value : node->parameters)
+  {
+    if (value.id == parameterId)
+      return value.value;
+  }
+
+  return std::numeric_limits<double>::quiet_NaN();
+}
+
+bool WaitForCalibration(ProductRuntime& runtime, ProductRuntime::CalibrationOutcome& outcome)
+{
+  for (int attempt = 0; attempt < 10000; ++attempt)
+  {
+    ProductRuntime::CalibrationOutcome polled = runtime.PollCalibration();
+
+    if (polled.completed)
+    {
+      outcome = polled;
+      return true;
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  return false;
 }
 } // namespace
 
@@ -1067,6 +1146,193 @@ void RunProductRuntimeChecks()
       CHECK(target >= 0);
     }
 
+    runtime.Collect();
+  }
+
+  // Manual calibration action path: async run, apply to the document/live
+  // graph and exposed gain, and persist through a graph-state round-trip.
+  {
+    StudioProject project = MakeCalibrationProject(false, true);
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+    {
+      const std::uint64_t normalizeId = NodeIdOfType(runtime.Document(), "level_normalize");
+      const std::uint64_t exposedId = NodeIdOfType(runtime.Document(), "exposed_value");
+      CHECK(normalizeId != 0);
+      CHECK(exposedId != 0);
+      CHECK(runtime.StartCalibration(normalizeId, registry, setup, galah::ChannelLayout::Mono,
+                                     error));
+
+      ProductRuntime::CalibrationOutcome outcome;
+
+      if (WaitForCalibration(runtime, outcome))
+      {
+        CHECK(outcome.applied);
+        CHECK(!outcome.stale);
+        CHECK(!outcome.autoCalibration);
+        CHECK(outcome.appliedNodes == std::vector<std::uint64_t>{normalizeId});
+        CHECK(outcome.gainDb < -10.0);
+        CHECK(outcome.gainDb > -17.0);
+        CHECK_NEAR(NodeParameter(runtime.Document(), normalizeId, "gain_db"), outcome.gainDb,
+                   1e-12);
+        CHECK_NEAR(NodeParameter(runtime.Document(), normalizeId, "measured_level_db"),
+                   outcome.measuredDb, 1e-12);
+        CHECK_NEAR(NodeParameter(runtime.Document(), exposedId, "value"), outcome.gainDb,
+                   1e-12);
+
+        bool foundGainUpdate = false;
+
+        for (const auto& [id, value] : outcome.exposedUpdates)
+        {
+          if (id == "gain")
+          {
+            foundGainUpdate = true;
+            CHECK_NEAR(value, outcome.gainDb, 1e-12);
+          }
+        }
+
+        CHECK(foundGainUpdate);
+        CHECK(runtime.CalibrationFingerprint(normalizeId) != 0);
+
+        const int normalizeIndex = runtime.Document().IndexOf(normalizeId);
+        const int exposedIndex = runtime.Document().IndexOf(exposedId);
+        const int normalizeStore = ParameterIndexAtPath(
+          *runtime.Graph(), "n" + std::to_string(normalizeIndex) + "/gain_db");
+        const int exposedStore = ParameterIndexAtPath(
+          *runtime.Graph(), "n" + std::to_string(exposedIndex) + "/value");
+        CHECK(normalizeStore >= 0);
+        CHECK(exposedStore >= 0);
+
+        if (normalizeStore >= 0)
+          CHECK_NEAR(runtime.Graph()->GetParameter(normalizeStore), outcome.gainDb, 1e-12);
+
+        if (exposedStore >= 0)
+          CHECK_NEAR(runtime.Graph()->GetParameter(exposedStore), outcome.gainDb, 1e-12);
+
+        const std::vector<unsigned char> chunk =
+          galah::SaveGraphState(runtime.CaptureGraph());
+        galah::GraphDesc restoredGraph;
+        galah::GraphStateError stateError;
+        CHECK(galah::LoadGraphState(chunk, restoredGraph, stateError));
+
+        ProductRuntime restored;
+        std::string restoreError;
+        CHECK(restored.LoadArchive(ArchiveOf(project), restoreError));
+        restored.RestoreGraph(restoredGraph);
+        CHECK(restored.Prepare(registry, setup, restoreError));
+        CHECK_NEAR(NodeParameter(restored.Document(), normalizeId, "gain_db"), outcome.gainDb,
+                   1e-12);
+        CHECK_NEAR(NodeParameter(restored.Document(), exposedId, "value"), outcome.gainDb,
+                   1e-12);
+        restored.Collect();
+      }
+      else
+      {
+        CHECK(false);
+      }
+    }
+
+    runtime.Collect();
+  }
+
+  // auto_recalibrate schedules dirty slices on build, skips clean rebuilds and
+  // recalibrates after a slice-affecting state change.
+  {
+    StudioProject project = MakeCalibrationProject(true, false);
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+    {
+      const std::uint64_t normalizeId = NodeIdOfType(runtime.Document(), "level_normalize");
+      const std::uint64_t gainId = NodeIdOfType(runtime.Document(), "gain_db");
+      CHECK(normalizeId != 0);
+      CHECK(gainId != 0);
+
+      ProductRuntime::CalibrationOutcome first;
+
+      if (WaitForCalibration(runtime, first))
+      {
+        CHECK(first.autoCalibration);
+        CHECK(first.applied);
+        const std::uint64_t firstFingerprint =
+          runtime.CalibrationFingerprint(normalizeId);
+        CHECK(firstFingerprint != 0);
+
+        // Rebuilding with the same slice does not schedule another run.
+        CHECK(runtime.Rebuild(registry, setup, error));
+        CHECK(!runtime.CalibrationBusy());
+        bool extraCompleted = false;
+
+        for (int attempt = 0; attempt < 30; ++attempt)
+        {
+          ProductRuntime::CalibrationOutcome polled = runtime.PollCalibration();
+          extraCompleted = extraCompleted || polled.completed;
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        CHECK(!extraCompleted);
+
+        // A changed file/state inside the slice dirties the tracked fingerprint.
+        galah::GraphDesc changed = runtime.CaptureGraph();
+
+        for (galah::NodeDesc& node : changed.nodes)
+        {
+          if (node.id == gainId)
+            node.state["tag"] = "b";
+        }
+
+        runtime.RestoreGraph(changed);
+        CHECK(runtime.Rebuild(registry, setup, error));
+
+        ProductRuntime::CalibrationOutcome second;
+
+        if (WaitForCalibration(runtime, second))
+        {
+          CHECK(second.autoCalibration);
+          CHECK(second.applied);
+          CHECK(runtime.CalibrationFingerprint(normalizeId) != firstFingerprint);
+        }
+        else
+        {
+          CHECK(false);
+        }
+      }
+      else
+      {
+        CHECK(false);
+      }
+    }
+
+    runtime.Collect();
+  }
+
+  // With auto_recalibrate off nothing is scheduled automatically.
+  {
+    StudioProject project = MakeCalibrationProject(false, false);
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(registry, setup, error));
+    bool completed = false;
+
+    for (int attempt = 0; attempt < 30; ++attempt)
+    {
+      ProductRuntime::CalibrationOutcome polled = runtime.PollCalibration();
+      completed = completed || polled.completed;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    CHECK(!completed);
+    CHECK(!runtime.CalibrationBusy());
     runtime.Collect();
   }
 }

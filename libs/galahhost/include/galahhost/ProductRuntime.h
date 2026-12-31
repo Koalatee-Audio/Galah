@@ -13,6 +13,7 @@
 #include "galah/ProcessorRegistry.h"
 #include "galah/RuntimeGraph.h"
 
+#include "galahiplug/CalibrationRunner.h"
 #include "galahiplug/StudioProject.h"
 
 namespace galah::host
@@ -122,6 +123,48 @@ public:
    *  The audio thread must use BeginBlock() instead. */
   RuntimeGraph* Graph() const { return mHandoff.Active(); }
 
+  /** Outcome of one finished async calibration run. */
+  struct CalibrationOutcome
+  {
+    bool completed = false;
+    bool applied = false;
+    bool stale = false;
+    bool autoCalibration = false;
+    std::uint64_t nodeStableId = 0;
+    double gainDb = 0.0;
+    double measuredDb = 0.0;
+    double peakDb = 0.0;
+    bool clamped = false;
+    std::vector<std::uint64_t> appliedNodes;
+    /** Exposed parameter ids whose values changed (for host/UI sync). */
+    std::vector<std::pair<std::string, double>> exposedUpdates;
+    std::string error;
+  };
+
+  /**
+   * Starts async calibration for one `level_normalize` node (`normalize:<id>`
+   * action). Main thread only. `PollCalibration()` must be called on the main
+   * thread to deliver and apply the result.
+   */
+  bool StartCalibration(std::uint64_t nodeStableId, const ProcessorRegistry& registry,
+                        const ProcessSetup& setup, ChannelLayout inputLayout,
+                        std::string& error);
+
+  /** Main-thread pump for manual and auto calibration; applies completed
+   *  results to the document and live graph. Returns an empty outcome while
+   *  no run has finished since the previous call. */
+  CalibrationOutcome PollCalibration();
+
+  bool CalibrationBusy() const { return mCalibrationRunner.Busy(); }
+  std::uint64_t ActiveCalibrationNode() const
+  {
+    return mCalibrationRunner.ActiveNode();
+  }
+
+  /** Last applied calibration fingerprint for a normalize node stable id, or
+   *  0 when none is tracked (used by dirty detection/tests). */
+  std::uint64_t CalibrationFingerprint(std::uint64_t nodeStableId) const;
+
 private:
   struct DesignNodeState
   {
@@ -132,11 +175,36 @@ private:
   void RefreshExposedView();
   void SnapshotDesignState();
   void ApplyDesignState(GraphDesc& graph) const;
+  bool CompileCalibrationGraph(const ProcessorRegistry& baseRegistry,
+                               const ProcessSetup& setup, ChannelLayout inputLayout,
+                               GraphDesc& snapshot, ProcessorRegistry& calibrateRegistry,
+                               std::shared_ptr<const RuntimeGraph>& live,
+                               std::string& error) const;
+  bool StartCalibrationInternal(std::uint64_t nodeStableId,
+                                const ProcessorRegistry& registry, const ProcessSetup& setup,
+                                ChannelLayout inputLayout, bool autoCalibration,
+                                std::string& error);
+  void DetectAutoCalibrationTargets();
+  bool StartQueuedAutoCalibration();
+  CalibrationOutcome FinishCalibration(const iplug::CalibrationCompletion& completion);
+  void SyncExposedAfterCalibration(const galah::GraphCalibrationResult& result,
+                                   const std::vector<int>& accepted,
+                                   CalibrationOutcome& outcome);
 
   iplug::StudioProject mProject;
   std::map<std::uint64_t, DesignNodeState> mDesignState;
   galah::GraphHandoff mHandoff;
   std::atomic<bool> mRebuildRequested{false};
+  iplug::CalibrationRunner mCalibrationRunner;
+  iplug::CalibrationCompletion mPendingCalibration;
+  bool mHasPendingCalibration = false;
+  bool mCurrentCalibrationAuto = false;
+  ProcessSetup mCurrentCalibrationSetup;
+  std::vector<std::uint64_t> mAutoCalibrationQueue;
+  std::map<std::uint64_t, std::uint64_t> mCalibrationFingerprints;
+  ProcessorRegistry mAutoCalibrationRegistry;
+  ProcessSetup mAutoCalibrationSetup;
+  ChannelLayout mAutoCalibrationInputLayout = ChannelLayout::Mono;
   std::vector<galah::ExposedParameter> mExposedParameters;
   std::vector<galah::ExposedFile> mExposedFiles;
   std::vector<std::string> mParameterIds;
