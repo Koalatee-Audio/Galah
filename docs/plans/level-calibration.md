@@ -283,8 +283,8 @@ read-only layout query API on `RuntimeGraph`).
     `CalibrationRunner`/apply helpers in `galahiplug`; GalahLab has per-node
     picker and calibrate action with live output readout, GalahStudio has a
     CALIBRATE action updating the packaged lab and preview, and the Control
-    Gallery has a picker row. Built and captured (release/ASan pending for
-    Phase 6); interactions verified in Roam.
+    Gallery has a picker row. Built, captured and verified (release/ASan
+    tests in Phase 6); interactions verified in Roam.
 - [x] **Phase 5 - Host integration.**
   - `ProductRuntime`/`ProductPlugin` calibration action `normalize:<id>`,
     exposed-gain UI/host-parameter sync, `auto_recalibrate` rebuild hook and
