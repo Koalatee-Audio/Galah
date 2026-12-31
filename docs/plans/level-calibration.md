@@ -323,7 +323,7 @@ read-only layout query API on `RuntimeGraph`).
 - Probe cost for NAM models: async job, cancellation, supersede and fingerprint
   check are required; no calibration on load when manual mode is off.
 - Format bump must update every consumer and fixture/test carefully; existing
-  v11 labs and v9 chunks must load through explicit upgrades.
+  older lab documents and graph chunks must load through explicit upgrades.
 - Computed gain is saved with graph/presets; stale gains after file/default
   changes are expected until recalibration, unless `auto_recalibrate` is on.
 - Keep `galah` headless; calibration math and slicing live in `galah`, UI/async
@@ -347,3 +347,4 @@ read-only layout query API on `RuntimeGraph`).
 | 2026-12-31 | Lab follow-up 2 | Implemented | GalahLab parameter edits after a failed/pending compile or for an unknown live path now schedule a rebuild, and `probe` changes always recompile so fixing a blank probe recovers and later gain edits trigger auto-recalibrate; probe compile errors name `node #<stable id> (index <position>)`. Direct wire curves use the unpadded endpoint node body as their obstacle (not skipped entirely), so they still avoid their own nodes while clearing other nodes' parameter sockets. Release build and tests passed. |
 | 2026-12-31 | Studio auto-calibrate | Implemented | GalahStudio now mirrors GalahLab's `auto_recalibrate` fingerprint tracking and dirty queue after rebuilds/resource changes, with per-node async jobs through the shared runner and manual CALIBRATE still calibrating all nodes. Release build and tests passed. |
 | 2026-12-31 | Subgraph exposure follow-up | Implemented | Subgraph parameter rows use the inner exposed node display name (fallback exposure name/type) and are editable parent bindings unless control-wired; inner `exposed_file` nodes appear as file slot rows/sockets (`n<innerIndex>`) accepted by `RuntimeGraph::HasFileSlot`, with parent state paths propagated into the inner loader file state on subgraph compilation. Added headless subgraph file-slot selection/propagation test; release build and tests passed. |
+| 2026-12-31 | Exposure name cleanup | Implemented | Removed the duplicate `ExposureConfig::name` / `FileExposureConfig::name`; exposed parameter/file display names derive from `NodeDesc::name` (fallbacks `Value`/`Output`/`File`). Graph chunk/JSON v10->v11 and lab document v12->v13 migrate legacy exposure/file names into empty node names (existing node names win); GalahLab exposure rows drop the name row (off-screen capture verified the node-name row/header and remaining rows fit); BinChicken graph/audition/archive fixtures refreshed; tests/docs synced. Release/ASan tests, VST3 validator and CLAP state check passed. |

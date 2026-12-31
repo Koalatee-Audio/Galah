@@ -21,8 +21,8 @@ documented step instead of a silent reinterpretation.
 - **Vocabulary additions and removals do not bump these formats.** New
   processor type ids, new parameter ids and optional append-only ports (for
   example the optional `Mod` input added to `svf` in the pedal-vocabulary
-  work) keep the current graph chunk v10 / graph JSON v10 / GalahLab document
-  v12. Phase 1 added `stereo_split`, `stereo_merge`, `pan`, `lfo`,
+  work) keep the current graph chunk v11 / graph JSON v11 / GalahLab document
+  v13. Phase 1 added `stereo_split`, `stereo_merge`, `pan`, `lfo`,
   `envelope_follower`, `vca` and `mod_delay` together with `svf`'s optional
   `Mod` input and `mod_depth` parameter the same way. Phase 2's `is_mono`,
   `is_stereo`, `oscillator`, `bitcrusher`, `pitch_detector` and `pitch_shift` nodes and the appended
@@ -37,7 +37,7 @@ documented step instead of a silent reinterpretation.
   append-only (existing indices and stored parameter ids are unchanged). The
   calibration node types `level_probe` and `level_normalize` and their
   parameters/output parameters are likewise append-only vocabulary that keeps
-  graph chunk/JSON v10 and lab v12. The Phase 1 stereo
+  the current graph chunk/JSON and lab document versions. The Phase 1 stereo
   behavior of `nam_model`/`nam_loader`/`ir`/`ir_loader` also changes no stored
   fields: those nodes continue to decode unchanged and follow the host-supplied
   input layout at compile time (`ir`/`ir_loader` widen their output for a
@@ -61,17 +61,19 @@ documented step instead of a silent reinterpretation.
 
 | Format | Where | Version | Notes |
 |---|---|---|---|
-| GalahLab graph document (`.galahlab.json`) | `libs/galahiplug/src/GraphDocument.cpp`, `kGraphDocumentVersion` | 12 | A reusable pure graph document: graph, node positions, wires, inline exposed-node configuration, reusable subgraph references and optional per-node display names. It has no UI spec, theme, product metadata, resource list or product parameter sections. `exposed_value`, `exposed_output` and `exposed_file` are explicit graph node types; regular `value` nodes stay internal. v12 embeds graph v10 (adding optional `NodeDesc::name`); v11/v10/v9 documents load through the embedded graph upgrade with empty node names where the embedded graph is older than v10. Older formats (including the pre-split v7 product document) are rejected. |
-| GalahStudio project archive (`.galahstudio.zip`) | `libs/galahiplug/include/galahiplug/StudioProject.h`, `kProjectVersion` / `kArchiveVersion` | 4 / 1 | A store-only zip containing `project.galahstudio.json` (product metadata including semantic `product.version`, UI spec/theme and element bindings), `main.galahlab.json` (v12; v11/v10/v9 load through the embedded graph upgrade), a `labs/` subfolder with dependency lab files referenced by subgraph nodes by relative path, and the `resources/` folder. Project v4 is the current split-format project; revised in place (2026-12-29/30, no v5) it has `tuner`, `icon_toggle` and Boolean `toggle` styles (Pill/Checkbox/Icon), removes `selector`, and adds the knob/slider/label/footswitch/meter style sets (including the action-bound footswitch style) plus optional `design`/`led`/`centerFill`/`onIcon`/`offIcon` element fields and product `meter` defaults/per-element `meter` overrides (`lowDb`/`highDb`/`idealLowDb`/`idealHighDb`). Older project v1/v2/v3 files are rejected without migration. GalahHost embeds and runs this archive, and `galah_add_product()` derives iPlug's `PLUG_VERSION_HEX`/`PLUG_VERSION_STR` from `product.version`. |
-| Graph state chunk (`GLSG`) | `libs/galah/include/galah/GraphState.h`, `kGraphStateVersion` | 10 | Magic `GLSG`. v10 adds optional `NodeDesc::name` (display metadata, empty when unnamed); v7-v9 chunks load with empty names. v9 stops persisting external input channel layouts (the host supplies them at compile time; v7/v8 chunks load and discard their stored layouts). v8 added `NodeDesc::fileExposure` for explicit `exposed_file` nodes and `GraphDesc::fileWires` connecting them to loader file slots; v7 chunks load with empty file fields. v7 added `NodeDesc::subgraphPath`; v6 added inline `NodeDesc::exposure`. Pre-split chunks are rejected as a whole. |
-| Product state blob | `libs/galahhost/include/galahhost/ProductState.h`, `kProductStateVersion` | 2 | Magic `GLSP`: graph state chunk plus every host parameter value in host order (exposed parameters). Used by host state save/restore. The outer layout is v2; it embeds graph chunk v10 and accepts v7/v8/v9 through the graph upgrade. Pre-split v1 blobs are rejected. |
-| Preset file (`.galahpreset`) | `libs/galahhost/include/galahhost/ProductPresets.h`, `kPresetFileVersion` | 2 | JSON: `version`, `name`, `graph` (graph JSON v10; v7/v8/v9 load through the graph upgrade), `parameters` (host order). User presets live in `%APPDATA%\Koalatee Audio\<Product>\presets` on Windows (`~/Library/Application Support/...` on macOS, `$XDG_CONFIG_HOME` or `~/.config/...` elsewhere). The outer file layout is v2; pre-split v1 files are rejected. |
+| GalahLab graph document (`.galahlab.json`) | `libs/galahiplug/src/GraphDocument.cpp`, `kGraphDocumentVersion` | 13 | A reusable pure graph document: graph, node positions, wires, inline exposed-node configuration, reusable subgraph references and optional per-node display names. It has no UI spec, theme, product metadata, resource list or product parameter sections. `exposed_value`, `exposed_output` and `exposed_file` are explicit graph node types; regular `value` nodes stay internal. v13 embeds graph v11 (exposure/file display names come from `NodeDesc::name`, with plain `Value`/`Output`/`File` fallbacks); v12/v11/v10/v9 documents load through the embedded graph upgrade (legacy exposure/file names copy into empty node names; nodes with no name and no legacy name stay unnamed). Older formats (including the pre-split v7 product document) are rejected. |
+| GalahStudio project archive (`.galahstudio.zip`) | `libs/galahiplug/include/galahiplug/StudioProject.h`, `kProjectVersion` / `kArchiveVersion` | 4 / 1 | A store-only zip containing `project.galahstudio.json` (product metadata including semantic `product.version`, UI spec/theme and element bindings), `main.galahlab.json` (v13; v9-v12 load through the embedded graph upgrade), a `labs/` subfolder with dependency lab files referenced by subgraph nodes by relative path, and the `resources/` folder. Project v4 is the current split-format project; revised in place (2026-12-29/30, no v5) it has `tuner`, `icon_toggle` and Boolean `toggle` styles (Pill/Checkbox/Icon), removes `selector`, and adds the knob/slider/label/footswitch/meter style sets (including the action-bound footswitch style) plus optional `design`/`led`/`centerFill`/`onIcon`/`offIcon` element fields and product `meter` defaults/per-element `meter` overrides (`lowDb`/`highDb`/`idealLowDb`/`idealHighDb`). Older project v1/v2/v3 files are rejected without migration. GalahHost embeds and runs this archive, and `galah_add_product()` derives iPlug's `PLUG_VERSION_HEX`/`PLUG_VERSION_STR` from `product.version`. |
+| Graph state chunk (`GLSG`) | `libs/galah/include/galah/GraphState.h`, `kGraphStateVersion` | 11 | Magic `GLSG`. v11 removes the duplicate `ExposureConfig::name` / `FileExposureConfig::name` fields: exposed parameter/file display names come from `NodeDesc::name` (with `Value`/`Output`/`File` fallbacks), and a v7-v10 legacy exposure/file name becomes the node name only when the node has no name of its own. v10 added optional `NodeDesc::name`; v7-v9 chunks load with empty names unless a legacy exposure/file name migrates. v9 stops persisting external input channel layouts (the host supplies them at compile time; v7/v8 chunks load and discard their stored layouts). v8 added `NodeDesc::fileExposure` for explicit `exposed_file` nodes and `GraphDesc::fileWires` connecting them to loader file slots; v7 chunks load with empty file fields. v7 added `NodeDesc::subgraphPath`; v6 added inline `NodeDesc::exposure`. Pre-split chunks are rejected as a whole. |
+| Product state blob | `libs/galahhost/include/galahhost/ProductState.h`, `kProductStateVersion` | 2 | Magic `GLSP`: graph state chunk plus every host parameter value in host order (exposed parameters). Used by host state save/restore. The outer layout is v2; it embeds graph chunk v11 and accepts v7-v10 through the graph upgrade. Pre-split v1 blobs are rejected. |
+| Preset file (`.galahpreset`) | `libs/galahhost/include/galahhost/ProductPresets.h`, `kPresetFileVersion` | 2 | JSON: `version`, `name`, `graph` (graph JSON v11; v7-v10 load through the graph upgrade), `parameters` (host order). User presets live in `%APPDATA%\Koalatee Audio\<Product>\presets` on Windows (`~/Library/Application Support/...` on macOS, `$XDG_CONFIG_HOME` or `~/.config/...` elsewhere). The outer file layout is v2; pre-split v1 files are rejected. |
 | Standalone app settings | `libs/galahhost/include/galahhost/ProductSettings.h`, `kProductSettingsVersion` | 1 | JSON next to the presets folder (`<user config>/<manufacturer>/<product>/settings.json`): `version`, `inputStereo`. Not part of host state or presets. |
 
-Node display names (`NodeDesc::name`) are optional, non-unique editor
-metadata: graph chunk/JSON v10 and lab v12 round-trip them, while older
-versions upgrade with empty names (a graph JSON document below v10 ignores any
-stray `name` field rather than reinterpreting it). Renaming never affects
+Node display names (`NodeDesc::name`) are optional, non-unique display
+metadata: graph chunk/JSON since v10 and lab documents since v12 round-trip
+them, and v11/v13 make them the sole display-name source for exposed
+parameters/files (legacy exposure/file `name` fields copy into an empty node
+name during migration; a graph JSON document below v10 ignores any stray
+`name` field rather than reinterpreting it). Renaming never affects
 compilation, ports, parameters or DSP.
 
 There is no separately persisted product descriptor and no embedded resource
@@ -83,7 +85,8 @@ inside a referenced subgraph stay internal to that subgraph; a product that
 needs to expose one adds its own top-level exposed node in the main graph.
 
 File selection is separate from host parameters: `exposed_file` nodes carry
-`FileExposureConfig` inline and connect through `fileWires` to a loader node's
+`FileExposureConfig` inline (id, group and extension; the display name is the
+node's `NodeDesc::name`, falling back to `File`) and connect through `fileWires` to a loader node's
 file slot or a subgraph node's `n<innerIndex>` slot (an inner exposed_file).
 The selected absolute path is stored in the loader node's opaque
 state (for example `state["file"]` on `nam_loader`/`ir_loader`), so it travels

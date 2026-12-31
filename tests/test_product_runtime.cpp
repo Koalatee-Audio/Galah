@@ -37,9 +37,9 @@ std::uint64_t AddExposedValue(StudioProject& project, const std::string& id,
   const std::uint64_t node = graph.AddNode("exposed_value", {0.f, 0.f});
   graph.SetParameter(node, "value", value);
 
+  CHECK(graph.SetNodeName(node, name));
   galah::ExposureConfig config;
   config.id = id;
-  config.name = name;
   config.minValue = minValue;
   config.maxValue = maxValue;
   config.flags = flags;
@@ -222,8 +222,8 @@ void RunProductRuntimeChecks()
     const std::uint64_t loader = document.AddNode("probe_loader", {100.f, 0.f});
     galah::FileExposureConfig config;
     config.id = "model";
-    config.name = "Amp model";
     config.extension = "nam";
+    CHECK(document.SetNodeName(exposed, "Amp model"));
     CHECK(document.SetNodeFileExposure(exposed, config));
     CHECK(document.ConnectFile(exposed, loader, "file"));
     document.SetGraphInput(loader, 0);
@@ -300,8 +300,8 @@ void RunProductRuntimeChecks()
     const std::uint64_t exposed = document.AddNode("exposed_file", {0.f, 0.f});
     galah::FileExposureConfig config;
     config.id = "model";
-    config.name = "Amp model";
     config.extension = "nam";
+    CHECK(document.SetNodeName(exposed, "Amp model"));
     CHECK(document.SetNodeFileExposure(exposed, config));
     CHECK(document.ConnectFile(exposed, loader, "file"));
     CHECK(document.SetState(loader, "file", firstModel));
@@ -386,16 +386,16 @@ void RunProductRuntimeChecks()
 
     galah::FileExposureConfig modelConfig;
     modelConfig.id = "model";
-    modelConfig.name = "Amp model";
     modelConfig.extension = "nam";
+    CHECK(document.SetNodeName(modelExposed, "Amp model"));
     CHECK(document.SetNodeFileExposure(modelExposed, modelConfig));
     CHECK(document.ConnectFile(modelExposed, model, "file"));
     CHECK(document.SetState(model, "default", "resources/models/wavenet.nam"));
 
     galah::FileExposureConfig irConfig;
     irConfig.id = "ir";
-    irConfig.name = "Cabinet IR";
     irConfig.extension = "wav";
+    CHECK(document.SetNodeName(irExposed, "Cabinet IR"));
     CHECK(document.SetNodeFileExposure(irExposed, irConfig));
     CHECK(document.ConnectFile(irExposed, ir, "file"));
     CHECK(document.SetState(ir, "default", "resources/irs/cab.wav"));
@@ -770,9 +770,9 @@ void RunProductRuntimeChecks()
 
     const std::uint64_t level = graph.AddNode("exposed_output", {440.f, 40.f});
     graph.SetParameter(level, "value", 0.0);
+    CHECK(graph.SetNodeName(level, "Level"));
     galah::ExposureConfig levelConfig;
     levelConfig.id = "level";
-    levelConfig.name = "Level";
     levelConfig.minValue = 0.0;
     levelConfig.maxValue = 1.0;
     CHECK(graph.SetNodeExposure(level, levelConfig));
@@ -1030,9 +1030,9 @@ void RunProductRuntimeChecks()
     innerGraph.SetParameter(innerMix, "value", 0.5);
     galah::ExposureConfig innerExposure;
     innerExposure.id = "innerMix";
-    innerExposure.name = "Inner Mix";
     innerExposure.minValue = 0.0;
     innerExposure.maxValue = 1.0;
+    CHECK(innerGraph.SetNodeName(innerMix, "Inner Mix"));
     CHECK(innerGraph.SetNodeExposure(innerMix, innerExposure));
     const std::uint64_t innerGain = innerGraph.AddNode("gain", {100.f, 0.f});
     innerGraph.SetParameter(innerGain, "gain", 0.5);
@@ -1130,8 +1130,8 @@ void RunProductRuntimeChecks()
     const std::uint64_t innerLoader = innerGraph.AddNode("state_gain", {100.f, 0.f});
     galah::FileExposureConfig innerExposure;
     innerExposure.id = "innerFile";
-    innerExposure.name = "Inner File";
     innerExposure.extension = ".nam";
+    CHECK(innerGraph.SetNodeName(innerExposed, "Inner File"));
     CHECK(innerGraph.SetNodeFileExposure(innerExposed, innerExposure));
     CHECK(innerGraph.SetState(innerLoader, "file", "default.nam"));
     CHECK(innerGraph.ConnectFile(innerExposed, innerLoader, "file"));
@@ -1145,8 +1145,8 @@ void RunProductRuntimeChecks()
     const std::uint64_t outerExposed = project.Graph().AddNode("exposed_file", {0.f, 0.f});
     galah::FileExposureConfig outerExposure;
     outerExposure.id = "innerFile";
-    outerExposure.name = "Inner File";
     outerExposure.extension = ".nam";
+    CHECK(project.Graph().SetNodeName(outerExposed, "Inner File"));
     CHECK(project.Graph().SetNodeFileExposure(outerExposed, outerExposure));
     const std::uint64_t sub = project.Graph().AddNode("subgraph", {100.f, 0.f});
     CHECK(project.Graph().SetNodeSubgraph(sub, "inner.galahlab.json"));

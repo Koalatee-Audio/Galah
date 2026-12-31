@@ -76,8 +76,8 @@ void RunProductChecks()
     mix.typeId = "exposed_value";
     mix.id = 3;
     mix.parameters = {{"value", 0.25}};
+    mix.name = "Mix";
     mix.exposure.id = "mix";
-    mix.exposure.name = "Mix";
     mix.exposure.group = "Amp";
     mix.exposure.minValue = 0.0;
     mix.exposure.maxValue = 1.0;
@@ -90,8 +90,8 @@ void RunProductChecks()
     galah::NodeDesc level;
     level.typeId = "exposed_output";
     level.id = 4;
+    level.name = "Level";
     level.exposure.id = "level";
-    level.exposure.name = "Level";
     level.exposure.minValue = 0.0;
     level.exposure.maxValue = 1.0;
     level.exposure.flags = galah::ParameterFlags::Output;
@@ -112,12 +112,14 @@ void RunProductChecks()
     {
       CHECK_EQ(parameters[0].id, std::string("mix"));
       CHECK_EQ(parameters[0].path, std::string("n0/value"));
+      CHECK_EQ(parameters[0].name, std::string("Mix"));
       CHECK_EQ(parameters[0].defaultValue, 0.25);
       CHECK_EQ(parameters[0].displayScale, 100.0);
       CHECK_EQ(parameters[0].valueLabels.size(), std::size_t{2});
       CHECK(!galah::HasFlag(parameters[0].flags, galah::ParameterFlags::Output));
       CHECK_EQ(parameters[1].id, std::string("level"));
       CHECK_EQ(parameters[1].path, std::string("n1/value"));
+      CHECK_EQ(parameters[1].name, std::string("Level"));
       CHECK(galah::HasFlag(parameters[1].flags, galah::ParameterFlags::Output));
     }
 
@@ -126,11 +128,10 @@ void RunProductChecks()
     CHECK_EQ(errors.size(), std::size_t{0});
 
     graph.nodes[0].exposure.id = "level";
-    graph.nodes[0].exposure.name.clear();
     graph.nodes[0].exposure.skew = 0.0;
     graph.nodes[0].parameters[0].value = 2.0;
     CHECK(!galah::ValidateExposedParameters(graph, nullptr, errors));
-    CHECK_EQ(errors.size(), std::size_t{4});
+    CHECK_EQ(errors.size(), std::size_t{3});
   }
 
   // Exposed files are derived from exposed_file nodes and file wires, and
@@ -139,8 +140,8 @@ void RunProductChecks()
     galah::GraphDesc graph;
     galah::NodeDesc exposed;
     exposed.typeId = "exposed_file";
+    exposed.name = "Amp model";
     exposed.fileExposure.id = "model";
-    exposed.fileExposure.name = "Amp model";
     exposed.fileExposure.group = "Amp";
     exposed.fileExposure.extension = "nam";
     galah::NodeDesc loader;
@@ -169,13 +170,15 @@ void RunProductChecks()
     CHECK(!galah::ValidateExposedFiles(graph, errors));
     errors.clear();
 
-    graph.nodes[0].fileExposure.name.clear();
+    // An unnamed exposed file falls back to "File" and validates.
+    graph.nodes[0].name.clear();
     graph.fileWires = {{0, 1, "file"}};
-    CHECK(!galah::ValidateExposedFiles(graph, errors));
+    CHECK(galah::ValidateExposedFiles(graph, errors));
     errors.clear();
+    CHECK_EQ(galah::DeriveExposedFiles(graph)[0].name, std::string("File"));
 
     // A numeric exposure id and a file exposure id cannot collide.
-    graph.nodes[0].fileExposure.name = "Amp model";
+    graph.nodes[0].name = "Amp model";
     graph.nodes.push_back(galah::NodeDesc{.typeId = "exposed_value"});
     graph.nodes[2].exposure.id = "model";
     CHECK(!galah::ValidateExposedFiles(graph, errors));

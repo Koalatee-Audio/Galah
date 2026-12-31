@@ -3,10 +3,12 @@
 Current split formats (the full registry and migration rules live in
 `docs/design/state-versions.md`):
 
-- `.galahlab.json` v12: pure graph, node positions and optional node display
-  names, inline exposed-node/file config, `exposed_file` file wires and
-  `subgraph` relative paths; graph chunk/JSON v10. v9-v11 lab documents load
-  through the embedded graph upgrade with empty node names.
+- `.galahlab.json` v13: pure graph, node positions and optional node display
+  names, inline exposed-node/file config (no exposure/file name; display names
+  come from `NodeDesc::name` with `Value`/`Output`/`File` fallbacks),
+  `exposed_file` file wires and `subgraph` relative paths; graph chunk/JSON
+  v11. v9-v12 lab documents load through the embedded graph upgrade; legacy
+  exposure/file names copy into empty node names during migration.
 - `.galahstudio.zip` archive v1, project JSON v4: `project.galahstudio.json`
   with metadata including `product.version`, UI spec/theme,
   `main.galahlab.json`, `labs/` dependency lab files and `resources/`.
@@ -16,8 +18,8 @@ Current split formats (the full registry and migration rules live in
   fields; v3 added `file_selector`); older project v1/v2/v3 drafts are
   rejected without migration.
 - Product state and `.galahpreset` v2: the outer layout embeds graph chunk/JSON
-  v10 and loads v7/v8/v9 through the graph upgrade (older graphs get empty node
-  names).
+  v11 and loads v7-v10 through the graph upgrade (older graphs get node names
+  from legacy exposure/file names when present, otherwise empty names).
 
 Other ownership rules:
 
@@ -41,9 +43,12 @@ Other ownership rules:
   v9+ discard the layout field from older payloads.
 - Node display names are the top-level `name` field on graph nodes (graph
   chunk/JSON v10+), separate from opaque node state such as loader
-  `state["name"]` and exposure `name`. They are optional, non-unique editor
-  metadata: renaming never bumps `GraphDocument::Revision` or rebuilds DSP, and
-  older graph versions upgrade with empty names.
+  `state["name"]`. Since v11 they are also the exposed parameter/file display
+  names (`ExposedNodeDisplayName`/`ExposedFileDisplayName`, fallback
+  `Value`/`Output`/`File`); `ExposureConfig`/`FileExposureConfig` carry no
+  name. They are optional, non-unique display metadata: renaming never bumps
+  `GraphDocument::Revision` or rebuilds DSP, and older graph versions upgrade
+  with empty names or a migrated legacy exposure/file name.
 - Runtime-selectable NAM/IR files use explicit `exposed_file` nodes connected
   by `GraphDesc::fileWires` to a loader's `"file"` slot (`nam_loader` /
   `ir_loader`); the selected absolute path travels in the loader node's opaque
@@ -80,7 +85,7 @@ Other ownership rules:
   `SaveUiJson` shape: `width`, `height`, `theme`, optional `meter` defaults,
   `elements` with `id`/`type`/`bounds`/`parameter`/`parameterRight`/`asset`/
   `action`/`text`/`style` and optional `design`/`centerFill`/`led`/`onIcon`/
-  `offIcon`/`meter`). `main.galahlab.json` is the GalahLab document v12
+  `offIcon`/`meter`). `main.galahlab.json` is the GalahLab document v13
   (`GraphDocument::SaveGraphDocumentJson`). For a throwaway verification
   archive, either use `StudioProject` from a test/helper or copy an existing
   archive and edit those JSON entries, then validate with

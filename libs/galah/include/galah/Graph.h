@@ -45,14 +45,13 @@ inline bool IsSubgraphNodeType(const std::string& typeId)
  * Typed exposure metadata carried inline by an exposed graph node. The node's
  * `value` parameter is the default/live value (or the display sink for an
  * `exposed_output`); `flags` carries the UI display flags and the Output bit
- * is implied by `exposed_output`.
+ * is implied by `exposed_output`. The display name is the node's
+ * NodeDesc::name (see ExposedNodeDisplayName).
  */
 struct ExposureConfig
 {
   /** Stable product/UI id ("drive"); must be unique in the graph. */
   std::string id;
-  /** Display name. */
-  std::string name;
   /** Grouping label for the UI and host ("Amp"); may be empty. */
   std::string group;
   double minValue = 0.0;
@@ -71,16 +70,15 @@ struct ExposureConfig
 };
 
 /**
- * Inline configuration for an `exposed_file` node: the product-UI id, display
- * name, grouping and file extension filter. The selected file itself lives in
- * the target loader node's state (the file wire selects the destination).
+ * Inline configuration for an `exposed_file` node: the product-UI id, grouping
+ * and file extension filter. The display name is the node's NodeDesc::name
+ * (see ExposedFileDisplayName). The selected file itself lives in the target
+ * loader node's state (the file wire selects the destination).
  */
 struct FileExposureConfig
 {
   /** Stable product/UI id ("model"); must be unique in the graph. */
   std::string id;
-  /** Display name. */
-  std::string name;
   /** Grouping label for the UI; may be empty. */
   std::string group;
   /** File extension filter ("nam", "wav"); empty accepts any file. */
@@ -100,10 +98,13 @@ struct NodeDesc
   /** Registered processor type ("gain", "nam", ...). */
   std::string typeId;
   /**
-   * Optional display label for editors and node pickers; may be empty and is
-   * not required to be unique. Purely presentation metadata: it never affects
-   * compilation, ports, parameters or DSP behaviour. Persisted since graph
-   * state/JSON v10; older documents upgrade with empty names.
+   * Optional display label for editors, node pickers and exposed parameters/
+   * files; may be empty and is not required to be unique. Purely presentation
+   * metadata: it never affects compilation, ports, parameters or DSP
+   * behaviour. Persisted since graph state/JSON v10; v11 removed the duplicate
+   * exposure/file name fields and migrated a non-empty legacy name here when
+   * empty. Older documents upgrade with empty names when no legacy exposure
+   * name exists.
    */
   std::string name;
   /** Values by parameter id; a missing id takes the declared default. */
@@ -130,6 +131,23 @@ struct NodeDesc
    */
   bool enabled = true;
 };
+
+/** Product/UI display name for an exposed value/output node: its node display
+ *  name when set, otherwise the type's plain default. */
+inline std::string ExposedNodeDisplayName(const NodeDesc& node)
+{
+  if (!node.name.empty())
+    return node.name;
+
+  return node.typeId == "exposed_output" ? "Output" : "Value";
+}
+
+/** Product/UI display name for an exposed_file node: its node display name
+ *  when set, otherwise "File". */
+inline std::string ExposedFileDisplayName(const NodeDesc& node)
+{
+  return node.name.empty() ? "File" : node.name;
+}
 
 /** A connection from one output port to one input port. */
 struct Wire

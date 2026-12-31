@@ -86,6 +86,7 @@
         "toParameter": "time"
       }
     ],
+    "fileWires": [],
     "inputs": [
       {
         "node": 13,
@@ -237,12 +238,12 @@
           "id": "mix",
           "max": 1.0,
           "min": 0.0,
-          "name": "Mix",
           "skew": 1.0,
           "unit": "%",
           "valueLabels": []
         },
         "id": 18,
+        "name": "Mix",
         "parameters": {
           "value": 0.5
         },
@@ -260,7 +261,6 @@
           "id": "bypass",
           "max": 1.0,
           "min": 0.0,
-          "name": "Bypass",
           "skew": 1.0,
           "unit": "",
           "valueLabels": [
@@ -269,6 +269,7 @@
           ]
         },
         "id": 19,
+        "name": "Bypass",
         "parameters": {
           "value": 1.0
         },
@@ -311,12 +312,12 @@
           "id": "drive",
           "max": 48.0,
           "min": -24.0,
-          "name": "Drive",
           "skew": 1.0,
           "unit": "dB",
           "valueLabels": []
         },
         "id": 23,
+        "name": "Drive",
         "parameters": {
           "value": 18.0
         },
@@ -331,12 +332,12 @@
           "id": "bias",
           "max": 0.5,
           "min": -0.5,
-          "name": "Bias",
           "skew": 1.0,
           "unit": "%",
           "valueLabels": []
         },
         "id": 24,
+        "name": "Bias",
         "parameters": {
           "value": 0.2
         },
@@ -351,12 +352,12 @@
           "id": "low",
           "max": 2000.0,
           "min": 20.0,
-          "name": "Low",
           "skew": 0.5,
           "unit": "Hz",
           "valueLabels": []
         },
         "id": 25,
+        "name": "Low",
         "parameters": {
           "value": 120.0
         },
@@ -371,12 +372,12 @@
           "id": "high",
           "max": 12000.0,
           "min": 1000.0,
-          "name": "High",
           "skew": 0.5,
           "unit": "Hz",
           "valueLabels": []
         },
         "id": 26,
+        "name": "High",
         "parameters": {
           "value": 6000.0
         },
@@ -391,12 +392,12 @@
           "id": "presence",
           "max": 12.0,
           "min": -12.0,
-          "name": "Presence",
           "skew": 1.0,
           "unit": "dB",
           "valueLabels": []
         },
         "id": 27,
+        "name": "Presence",
         "parameters": {
           "value": 4.0
         },
@@ -411,12 +412,12 @@
           "id": "level",
           "max": 0.0,
           "min": -48.0,
-          "name": "Level",
           "skew": 1.0,
           "unit": "dB",
           "valueLabels": []
         },
         "id": 28,
+        "name": "Level",
         "parameters": {
           "value": -20.0
         },
@@ -431,12 +432,12 @@
           "id": "fat",
           "max": 1.0,
           "min": 0.0,
-          "name": "Fat",
           "skew": 1.0,
           "unit": "%",
           "valueLabels": []
         },
         "id": 29,
+        "name": "Fat",
         "parameters": {
           "value": 0.25
         },
@@ -450,7 +451,7 @@
         "port": 0
       }
     ],
-    "version": 7,
+    "version": 11,
     "wires": [
       {
         "fromNode": 0,
@@ -669,5 +670,5 @@
       "y": 246.0
     }
   },
-  "version": 9
+  "version": 13
 }

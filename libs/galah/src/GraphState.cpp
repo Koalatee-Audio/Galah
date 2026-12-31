@@ -186,7 +186,7 @@ void WriteEndpoints(Writer& writer, const std::vector<GraphEndpoint>& endpoints)
 bool HasExposureConfig(const NodeDesc& node)
 {
   const ExposureConfig& config = node.exposure;
-  return IsExposedNodeType(node.typeId) || !config.id.empty() || !config.name.empty() ||
+  return IsExposedNodeType(node.typeId) || !config.id.empty() ||
          !config.group.empty() || !config.unit.empty() || !config.valueLabels.empty() ||
          config.minValue != ExposureConfig{}.minValue ||
          config.maxValue != ExposureConfig{}.maxValue ||
@@ -198,28 +198,32 @@ bool HasExposureConfig(const NodeDesc& node)
 bool HasFileExposureConfig(const NodeDesc& node)
 {
   const FileExposureConfig& config = node.fileExposure;
-  return IsFileExposedNodeType(node.typeId) || !config.id.empty() || !config.name.empty() ||
+  return IsFileExposedNodeType(node.typeId) || !config.id.empty() ||
          !config.group.empty() || !config.extension.empty();
 }
 
 void WriteFileExposure(Writer& writer, const FileExposureConfig& config)
 {
   writer.String(config.id);
-  writer.String(config.name);
   writer.String(config.group);
   writer.String(config.extension);
 }
 
-bool ReadFileExposure(Reader& reader, FileExposureConfig& config)
+bool ReadFileExposure(Reader& reader, FileExposureConfig& config, bool legacy,
+                      std::string& legacyName)
 {
-  return reader.String(config.id) && reader.String(config.name) &&
-         reader.String(config.group) && reader.String(config.extension);
+  if (!reader.String(config.id))
+    return false;
+
+  if (legacy && !reader.String(legacyName))
+    return false;
+
+  return reader.String(config.group) && reader.String(config.extension);
 }
 
 void WriteExposure(Writer& writer, const ExposureConfig& config)
 {
   writer.String(config.id);
-  writer.String(config.name);
   writer.String(config.group);
   writer.String(config.unit);
   writer.F64(config.minValue);
@@ -233,12 +237,13 @@ void WriteExposure(Writer& writer, const ExposureConfig& config)
     writer.String(label);
 }
 
-bool ReadExposure(Reader& reader, ExposureConfig& config)
+bool ReadExposure(Reader& reader, ExposureConfig& config, bool legacy,
+                  std::string& legacyName)
 {
   std::uint32_t flags = 0;
   std::uint32_t labelCount = 0;
 
-  if (!reader.String(config.id) || !reader.String(config.name) ||
+  if (!reader.String(config.id) || (legacy && !reader.String(legacyName)) ||
       !reader.String(config.group) || !reader.String(config.unit) ||
       !reader.F64(config.minValue) || !reader.F64(config.maxValue) ||
       !reader.F64(config.skew) || !reader.F64(config.displayScale) ||
@@ -384,10 +389,11 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Versions 7-9 upgrade to 10: v10 adds NodeDesc::name (empty for older
-  // versions), v7 defaults the file-exposure fields, and v7/v8 discard their
-  // persisted external input layouts. Older split versions are rejected, never
-  // reinterpreted.
+  // Versions 7-10 upgrade to 11: v11 removes the duplicate exposure/file name
+  // fields (a legacy exposure name becomes the node name when the node has no
+  // name), v10 added NodeDesc::name, v7 defaults the file-exposure fields, and
+  // v7/v8 discard their persisted external input layouts. Older split versions
+  // are rejected, never reinterpreted.
   if (version < 7 || version > static_cast<std::uint32_t>(kGraphStateVersion))
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
@@ -480,7 +486,10 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
       return false;
     }
 
-    if (hasExposure != 0 && !ReadExposure(reader, node.exposure))
+    std::string legacyExposureName;
+
+    if (hasExposure != 0 &&
+        !ReadExposure(reader, node.exposure, version < 11, legacyExposureName))
     {
       error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
       return false;
@@ -496,12 +505,16 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
         return false;
       }
 
-      if (hasFileExposure != 0 && !ReadFileExposure(reader, node.fileExposure))
+      if (hasFileExposure != 0 &&
+          !ReadFileExposure(reader, node.fileExposure, version < 11, legacyExposureName))
       {
         error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
         return false;
       }
     }
+
+    if (version < 11 && node.name.empty() && !legacyExposureName.empty())
+      node.name = std::move(legacyExposureName);
   }
 
   std::uint32_t wireCount = 0;

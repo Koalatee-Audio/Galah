@@ -52,7 +52,7 @@ Json FlagsToJson(ParameterFlags flags)
 bool HasExposureConfig(const NodeDesc& node)
 {
   const ExposureConfig& config = node.exposure;
-  return IsExposedNodeType(node.typeId) || !config.id.empty() || !config.name.empty() ||
+  return IsExposedNodeType(node.typeId) || !config.id.empty() ||
          !config.group.empty() || !config.unit.empty() || !config.valueLabels.empty() ||
          config.minValue != ExposureConfig{}.minValue ||
          config.maxValue != ExposureConfig{}.maxValue ||
@@ -64,20 +64,18 @@ bool HasExposureConfig(const NodeDesc& node)
 bool HasFileExposureConfig(const NodeDesc& node)
 {
   const FileExposureConfig& config = node.fileExposure;
-  return IsFileExposedNodeType(node.typeId) || !config.id.empty() || !config.name.empty() ||
+  return IsFileExposedNodeType(node.typeId) || !config.id.empty() ||
          !config.group.empty() || !config.extension.empty();
 }
 
 Json WriteFileExposureJson(const FileExposureConfig& config)
 {
-  return Json{{"id", config.id},
-              {"name", config.name},
-              {"group", config.group},
-              {"extension", config.extension}};
+  return Json{
+    {"id", config.id}, {"group", config.group}, {"extension", config.extension}};
 }
 
 bool ReadFileExposureJson(const Json& entry, FileExposureConfig& config, int nodeIndex,
-                          GraphStateError& error)
+                          int version, std::string& legacyName, GraphStateError& error)
 {
   const std::string context = "nodes[" + std::to_string(nodeIndex) + "].fileExposure";
 
@@ -105,14 +103,18 @@ bool ReadFileExposureJson(const Json& entry, FileExposureConfig& config, int nod
     return true;
   };
 
-  return readString("id", config.id) && readString("name", config.name) &&
-         readString("group", config.group) && readString("extension", config.extension);
+  if (!readString("id", config.id))
+    return false;
+
+  if (version < 11 && !readString("name", legacyName))
+    return false;
+
+  return readString("group", config.group) && readString("extension", config.extension);
 }
 
 Json WriteExposureJson(const ExposureConfig& config)
 {
   return Json{{"id", config.id},
-              {"name", config.name},
               {"group", config.group},
               {"min", config.minValue},
               {"max", config.maxValue},
@@ -123,8 +125,8 @@ Json WriteExposureJson(const ExposureConfig& config)
               {"valueLabels", config.valueLabels}};
 }
 
-bool ReadExposureJson(const Json& entry, ExposureConfig& config, int nodeIndex,
-                      GraphStateError& error)
+bool ReadExposureJson(const Json& entry, ExposureConfig& config, int nodeIndex, int version,
+                      std::string& legacyName, GraphStateError& error)
 {
   const std::string context = "nodes[" + std::to_string(nodeIndex) + "].exposure";
 
@@ -179,7 +181,8 @@ bool ReadExposureJson(const Json& entry, ExposureConfig& config, int nodeIndex,
     return true;
   };
 
-  if (!readString("id", config.id, false) || !readString("name", config.name, false) ||
+  if (!readString("id", config.id, false) ||
+      (version < 11 && !readString("name", legacyName, false)) ||
       !readString("group", config.group, false) || !readString("unit", config.unit, false) ||
       !readNumber("min", config.minValue) || !readNumber("max", config.maxValue) ||
       !readNumber("skew", config.skew) || !readNumber("displayScale", config.displayScale))
@@ -433,10 +436,11 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     return false;
   }
 
-  // Versions 7-9 upgrade to 10: v10 adds optional node names (empty for older
-  // versions), v7 defaults the file-exposure fields, and v7/v8 ignore their
-  // persisted external input layouts. Older split documents are rejected, never
-  // reinterpreted.
+  // Versions 7-10 upgrade to 11: v11 removes the duplicate exposure/file name
+  // fields (a legacy name becomes the node name when the node has no name),
+  // v10 added optional node names, v7 defaults the file-exposure fields, and
+  // v7/v8 ignore their persisted external input layouts. Older split documents
+  // are rejected, never reinterpreted.
   if (version < 7 || version > kGraphStateVersion)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
@@ -597,17 +601,23 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
       node.subgraphPath = subgraphIt->get<std::string>();
     }
 
+    std::string legacyExposureName;
     const auto exposureIt = entry.find("exposure");
 
     if (exposureIt != entry.end() &&
-        !ReadExposureJson(*exposureIt, node.exposure, index, error))
+        !ReadExposureJson(*exposureIt, node.exposure, index, version, legacyExposureName,
+                          error))
       return false;
 
     const auto fileExposureIt = entry.find("fileExposure");
 
     if (fileExposureIt != entry.end() &&
-        !ReadFileExposureJson(*fileExposureIt, node.fileExposure, index, error))
+        !ReadFileExposureJson(*fileExposureIt, node.fileExposure, index, version,
+                              legacyExposureName, error))
       return false;
+
+    if (version < 11 && node.name.empty() && !legacyExposureName.empty())
+      node.name = std::move(legacyExposureName);
   }
 
   const auto wiresIt = root.find("wires");

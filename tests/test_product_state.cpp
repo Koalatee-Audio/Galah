@@ -37,8 +37,8 @@ void RunProductStateChecks()
   }
 
   // The outer state stays v2 while the embedded graph chunk migrates: a v9
-  // graph chunk (no node names) loads through the graph upgrade, and a v10
-  // graph chunk round-trips node names.
+  // graph chunk (no node names) loads through the graph upgrade, and the
+  // current graph chunk round-trips node names.
   {
     const std::vector<unsigned char> legacyGraph = {
       'G', 'L', 'S', 'G', 9, 0, 0, 0,

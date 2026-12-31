@@ -120,8 +120,8 @@ void RunGraphStateChecks()
     graph.nodes = {Node("exposed_value", {{"value", 0.25}}),
                    Node("exposed_output", {{"value", 0.0}})};
     galah::NodeDesc& value = graph.nodes[0];
+    value.name = "Drive";
     value.exposure.id = "drive";
-    value.exposure.name = "Drive";
     value.exposure.group = "Gain";
     value.exposure.minValue = -24.0;
     value.exposure.maxValue = 24.0;
@@ -132,8 +132,8 @@ void RunGraphStateChecks()
     value.exposure.valueLabels = {"Low", "High"};
 
     galah::NodeDesc& output = graph.nodes[1];
+    output.name = "Level";
     output.exposure.id = "level";
-    output.exposure.name = "Level";
     output.exposure.flags = galah::ParameterFlags::Output;
 
     galah::GraphDesc loaded;
@@ -148,8 +148,8 @@ void RunGraphStateChecks()
     if (loaded.nodes.size() == 2)
     {
       const galah::ExposureConfig& config = loaded.nodes[0].exposure;
+      CHECK_EQ(loaded.nodes[0].name, std::string("Drive"));
       CHECK_EQ(config.id, std::string("drive"));
-      CHECK_EQ(config.name, std::string("Drive"));
       CHECK_EQ(config.group, std::string("Gain"));
       CHECK_EQ(config.minValue, -24.0);
       CHECK_EQ(config.maxValue, 24.0);
@@ -171,8 +171,8 @@ void RunGraphStateChecks()
     graph.nodes = {Node("exposed_file"), Node("nam_loader")};
     graph.nodes[0].id = 11;
     graph.nodes[1].id = 12;
+    graph.nodes[0].name = "Amp model";
     graph.nodes[0].fileExposure.id = "model";
-    graph.nodes[0].fileExposure.name = "Amp model";
     graph.nodes[0].fileExposure.group = "Amp";
     graph.nodes[0].fileExposure.extension = "nam";
     graph.nodes[1].state["file"] = "C:/models/amp.nam";
@@ -185,8 +185,8 @@ void RunGraphStateChecks()
 
     if (loaded.nodes.size() == 2 && loaded.fileWires.size() == 1)
     {
+      CHECK_EQ(loaded.nodes[0].name, std::string("Amp model"));
       CHECK_EQ(loaded.nodes[0].fileExposure.id, std::string("model"));
-      CHECK_EQ(loaded.nodes[0].fileExposure.name, std::string("Amp model"));
       CHECK_EQ(loaded.nodes[0].fileExposure.group, std::string("Amp"));
       CHECK_EQ(loaded.nodes[0].fileExposure.extension, std::string("nam"));
       CHECK_EQ(loaded.nodes[1].state.at("file"), std::string("C:/models/amp.nam"));
@@ -244,6 +244,88 @@ void RunGraphStateChecks()
       CHECK_EQ(loaded.nodes[0].name, std::string(""));
       CHECK_EQ(loaded.nodes[0].parameters.size(), 1u);
       CHECK_EQ(loaded.nodes[0].parameters[0].value, 0.5);
+    }
+  }
+
+  // A version 10 chunk migrates exposure/file names into node display names
+  // when the node has no name of its own.
+  {
+    std::vector<unsigned char> chunk = {'G', 'L', 'S', 'G'};
+    const auto u32 = [&chunk](std::uint32_t value)
+    {
+      for (int shift = 0; shift < 32; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+    };
+    const auto u64 = [&chunk](std::uint64_t value)
+    {
+      for (int shift = 0; shift < 64; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+    };
+    const auto f64 = [&chunk](double value)
+    {
+      std::uint64_t bits = 0;
+      std::memcpy(&bits, &value, sizeof(bits));
+      for (int shift = 0; shift < 64; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((bits >> shift) & 0xFFu));
+    };
+    const auto str = [&chunk, &u32](const char* text)
+    {
+      const std::uint32_t size = static_cast<std::uint32_t>(std::strlen(text));
+      u32(size);
+      chunk.insert(chunk.end(), text, text + size);
+    };
+
+    u32(10);      // version
+    u32(2);       // two nodes
+    u64(3);       // node id
+    str("exposed_value");
+    str("");      // v10 node name empty
+    u32(1);       // enabled
+    u32(0);       // parameters
+    u32(0);       // state
+    str("");      // subgraph path
+    u32(1);       // has exposure
+    str("mix");
+    str("Legacy Mix");
+    str("");
+    str("");
+    f64(0.0);
+    f64(1.0);
+    f64(1.0);
+    f64(1.0);
+    u32(0);       // flags
+    u32(0);       // labels
+    u32(0);       // no file exposure
+    u64(4);       // node id
+    str("exposed_file");
+    str("");      // v10 node name empty
+    u32(1);
+    u32(0);
+    u32(0);
+    str("");
+    u32(0);       // no exposure
+    u32(1);       // has file exposure
+    str("model");
+    str("Legacy File");
+    str("");
+    str("nam");
+    u32(0);       // wires
+    u32(0);       // inputs
+    u32(0);       // outputs
+    u32(0);       // control wires
+    u32(0);       // file wires
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(chunk, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 2u);
+
+    if (loaded.nodes.size() == 2)
+    {
+      CHECK_EQ(loaded.nodes[0].name, std::string("Legacy Mix"));
+      CHECK_EQ(loaded.nodes[0].exposure.id, std::string("mix"));
+      CHECK_EQ(loaded.nodes[1].name, std::string("Legacy File"));
+      CHECK_EQ(loaded.nodes[1].fileExposure.id, std::string("model"));
     }
   }
 

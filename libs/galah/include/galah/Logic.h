@@ -70,8 +70,8 @@ protected:
 
 /**
  * An explicit exposed input value: behaves like `value` but its NodeDesc
- * carries the inline ExposureConfig that names the host/UI parameter. Deleting
- * the node removes the exposure.
+ * carries the inline ExposureConfig that configures the host/UI parameter
+ * (its display name is NodeDesc::name). Deleting the node removes the exposure.
  */
 class ExposedValueNode final : public LogicNodeBase
 {
@@ -107,9 +107,9 @@ protected:
 
 /**
  * An explicit exposed file: a zero-audio-port marker whose inline
- * FileExposureConfig names a product-UI file selector. A file wire from this
- * node chooses which loader node's file slot it drives. Deleting the node
- * removes the exposure.
+ * FileExposureConfig configures a product-UI file selector (its display name
+ * is NodeDesc::name). A file wire from this node chooses which loader node's
+ * file slot it drives. Deleting the node removes the exposure.
  */
 class ExposedFileNode final : public Processor
 {

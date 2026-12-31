@@ -16,9 +16,9 @@ galah::iplug::StudioProject MakeProject()
   galah::iplug::StudioProject project;
   const std::uint64_t source = project.Graph().AddNode("exposed_value", {20.f, 20.f});
   project.Graph().SetParameter(source, "value", 0.5);
+  CHECK(project.Graph().SetNodeName(source, "Drive"));
   galah::ExposureConfig exposure;
   exposure.id = "drive";
-  exposure.name = "Drive";
   exposure.minValue = 0.0;
   exposure.maxValue = 1.0;
   project.Graph().SetNodeExposure(source, exposure);
@@ -50,7 +50,7 @@ galah::iplug::StudioProject MakeProject()
 
 void RunStudioProjectChecks()
 {
-  // The pure lab document v12 has no product/UI sections and round-trips its
+  // The pure lab document v13 has no product/UI sections and round-trips its
   // exposed nodes, names and positions.
   {
     galah::iplug::GraphDocument document;
@@ -63,7 +63,6 @@ void RunStudioProjectChecks()
     CHECK(!document.SetNodeName(999, "Missing"));
     galah::ExposureConfig exposure;
     exposure.id = "mix";
-    exposure.name = "Mix";
     exposure.minValue = 0.0;
     exposure.maxValue = 1.0;
     exposure.flags = galah::ParameterFlags::Stepped;
@@ -71,8 +70,8 @@ void RunStudioProjectChecks()
     CHECK(document.SetNodeExposure(exposed, exposure));
 
     const std::string json = document.SaveGraphDocumentJson();
-    CHECK(json.find("\"version\": 12") != std::string::npos);
-    CHECK(json.find("\"version\": 10") != std::string::npos);
+    CHECK(json.find("\"version\": 13") != std::string::npos);
+    CHECK(json.find("\"version\": 11") != std::string::npos);
     CHECK(json.find("\"ui\"") == std::string::npos);
     CHECK(json.find("\"product\"") == std::string::npos);
     CHECK(json.find("\"exposure\"") != std::string::npos);
@@ -88,7 +87,6 @@ void RunStudioProjectChecks()
       CHECK_EQ(loaded.Description().nodes[0].typeId, std::string("exposed_value"));
       CHECK_EQ(loaded.Description().nodes[0].name, std::string("Drive"));
       CHECK_EQ(loaded.Description().nodes[0].exposure.id, std::string("mix"));
-      CHECK_EQ(loaded.Description().nodes[0].exposure.name, std::string("Mix"));
       CHECK_EQ(loaded.Description().nodes[0].exposure.valueLabels.size(), std::size_t{2});
     }
 
@@ -101,12 +99,12 @@ void RunStudioProjectChecks()
                             galah::SaveGraphJson(document.Description()) +
                             ", \"positions\": {}}";
     CHECK(!loaded.LoadGraphDocumentJson(old, error));
-    CHECK(error.find("v12") != std::string::npos);
+    CHECK(error.find("v13") != std::string::npos);
     CHECK_EQ(loaded.Description().nodes.size(), std::size_t{1});
 
-    // Older lab documents (v9/v10/v11) upgrade through their embedded graph
+    // Older lab documents (v9-v12) upgrade through their embedded graph
     // format: the node survives with an empty name.
-    for (const int version : {9, 10, 11})
+    for (const int version : {9, 10, 11, 12})
     {
       const std::string embeddedGraphVersion = std::to_string(version - 2);
       const std::string legacy =
@@ -128,6 +126,27 @@ void RunStudioProjectChecks()
       CHECK_NEAR(upgraded.NodePosition(3).x, 12.f, 1e-6f);
       CHECK_NEAR(upgraded.NodePosition(3).y, 34.f, 1e-6f);
     }
+
+    // A v12 lab's legacy exposure name migrates to the node display name only
+    // when the node itself has no name.
+    const std::string legacyNames =
+      "{\"version\": 12, \"nextId\": 6, \"graph\": {\"version\": 10, "
+      "\"nodes\": ["
+      "{\"id\": 3, \"type\": \"exposed_value\", \"exposure\": "
+      "{\"id\": \"a\", \"name\": \"Legacy A\"}}, "
+      "{\"id\": 4, \"type\": \"exposed_value\", \"name\": \"Node B\", "
+      "\"exposure\": {\"id\": \"b\", \"name\": \"Legacy B\"}}], "
+      "\"wires\": [], \"inputs\": [], \"outputs\": [], "
+      "\"controlWires\": [], \"fileWires\": []}, \"positions\": {}}";
+    galah::iplug::GraphDocument named;
+    CHECK(named.LoadGraphDocumentJson(legacyNames, error));
+    CHECK_EQ(named.Description().nodes.size(), std::size_t{2});
+
+    if (named.Description().nodes.size() == 2)
+    {
+      CHECK_EQ(named.Description().nodes[0].name, std::string("Legacy A"));
+      CHECK_EQ(named.Description().nodes[1].name, std::string("Node B"));
+    }
   }
 
   // File wires resolve to loader state, round-trip through the lab document,
@@ -138,8 +157,8 @@ void RunStudioProjectChecks()
     const std::uint64_t loader = document.AddNode("nam_loader", {100.f, 0.f});
     galah::FileExposureConfig config;
     config.id = "model";
-    config.name = "Amp model";
     config.extension = "nam";
+    CHECK(document.SetNodeName(exposed, "Amp model"));
     CHECK(document.SetNodeFileExposure(exposed, config));
     CHECK(document.ConnectFile(exposed, loader, "file"));
     CHECK(document.SetState(loader, "file", "C:/models/amp.nam"));
@@ -295,9 +314,22 @@ void RunStudioProjectChecks()
     CHECK(project.LoadArchiveFile(file, error));
     CHECK(!project.Ui().elements.empty());
     std::vector<std::string> errors;
-    CHECK(galah::iplug::ValidateUi(project.Ui(), project.Graph().ExposedParameters(),
+    const auto exposed = project.Graph().ExposedParameters();
+    CHECK(galah::iplug::ValidateUi(project.Ui(), exposed,
                                    project.Graph().ExposedFiles(), errors));
     CHECK(errors.empty());
+    bool foundDrive = false;
+
+    for (const galah::ExposedParameter& parameter : exposed)
+    {
+      if (parameter.id == "drive")
+      {
+        foundDrive = true;
+        CHECK_EQ(parameter.name, std::string("Drive"));
+      }
+    }
+
+    CHECK(foundDrive);
 #endif
   }
 

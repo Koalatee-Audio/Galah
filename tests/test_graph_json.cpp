@@ -149,8 +149,8 @@ void RunGraphJsonChecks()
     graph.nodes[0].id = 3;
     graph.nodes[0].typeId = "exposed_value";
     graph.nodes[0].parameters = {{"value", 0.5}};
+    graph.nodes[0].name = "Mix";
     graph.nodes[0].exposure.id = "mix";
-    graph.nodes[0].exposure.name = "Mix";
     graph.nodes[0].exposure.group = "Amp";
     graph.nodes[0].exposure.minValue = 0.0;
     graph.nodes[0].exposure.maxValue = 1.0;
@@ -161,8 +161,8 @@ void RunGraphJsonChecks()
     graph.nodes[0].exposure.valueLabels = {"Dry", "Wet"};
     graph.nodes[1].id = 4;
     graph.nodes[1].typeId = "exposed_output";
+    graph.nodes[1].name = "Level";
     graph.nodes[1].exposure.id = "level";
-    graph.nodes[1].exposure.name = "Level";
     graph.nodes[1].exposure.flags = galah::ParameterFlags::Output;
 
     const std::string json = galah::SaveGraphJson(graph);
@@ -176,8 +176,8 @@ void RunGraphJsonChecks()
     if (loaded.nodes.size() == 2)
     {
       const galah::ExposureConfig& config = loaded.nodes[0].exposure;
+      CHECK_EQ(loaded.nodes[0].name, std::string("Mix"));
       CHECK_EQ(config.id, std::string("mix"));
-      CHECK_EQ(config.name, std::string("Mix"));
       CHECK_EQ(config.group, std::string("Amp"));
       CHECK_EQ(config.minValue, 0.0);
       CHECK_EQ(config.maxValue, 1.0);
@@ -186,9 +186,35 @@ void RunGraphJsonChecks()
       CHECK_EQ(config.displayScale, 100.0);
       CHECK(galah::HasFlag(config.flags, galah::ParameterFlags::Stepped));
       CHECK_EQ(config.valueLabels.size(), std::size_t{2});
-      CHECK_EQ(loaded.nodes[1].exposure.name, std::string("Level"));
+      CHECK_EQ(loaded.nodes[1].name, std::string("Level"));
       CHECK(galah::HasFlag(loaded.nodes[1].exposure.flags,
                            galah::ParameterFlags::Output));
+    }
+  }
+
+  // v10 exposure/file names migrate to the node display name only when the
+  // node has no name of its own.
+  {
+    const std::string legacy =
+      "{\"version\": 10, \"nodes\": ["
+      "{\"id\": 1, \"type\": \"exposed_value\", \"exposure\": "
+      "{\"id\": \"a\", \"name\": \"Legacy A\"}},"
+      "{\"id\": 2, \"type\": \"exposed_value\", \"name\": \"Node B\", \"exposure\": "
+      "{\"id\": \"b\", \"name\": \"Legacy B\"}},"
+      "{\"id\": 3, \"type\": \"exposed_file\", \"fileExposure\": "
+      "{\"id\": \"f\", \"name\": \"Legacy File\"}}]}";
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson(legacy, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), std::size_t{3});
+
+    if (loaded.nodes.size() == 3)
+    {
+      CHECK_EQ(loaded.nodes[0].name, std::string("Legacy A"));
+      CHECK_EQ(loaded.nodes[1].name, std::string("Node B"));
+      CHECK_EQ(loaded.nodes[2].name, std::string("Legacy File"));
+      CHECK_EQ(galah::ExposedNodeDisplayName(loaded.nodes[0]), std::string("Legacy A"));
+      CHECK_EQ(galah::ExposedFileDisplayName(loaded.nodes[2]), std::string("Legacy File"));
     }
   }
 
@@ -209,8 +235,8 @@ void RunGraphJsonChecks()
     graph.nodes.resize(2);
     graph.nodes[0].id = 20;
     graph.nodes[0].typeId = "exposed_file";
+    graph.nodes[0].name = "Amp model";
     graph.nodes[0].fileExposure.id = "model";
-    graph.nodes[0].fileExposure.name = "Amp model";
     graph.nodes[0].fileExposure.group = "Amp";
     graph.nodes[0].fileExposure.extension = "nam";
     graph.nodes[1].id = 21;
@@ -229,8 +255,8 @@ void RunGraphJsonChecks()
 
     if (loaded.nodes.size() == 2 && loaded.fileWires.size() == 1)
     {
+      CHECK_EQ(loaded.nodes[0].name, std::string("Amp model"));
       CHECK_EQ(loaded.nodes[0].fileExposure.id, std::string("model"));
-      CHECK_EQ(loaded.nodes[0].fileExposure.name, std::string("Amp model"));
       CHECK_EQ(loaded.nodes[0].fileExposure.extension, std::string("nam"));
       CHECK_EQ(loaded.fileWires[0].fromNode, 0);
       CHECK_EQ(loaded.fileWires[0].toNode, 1);

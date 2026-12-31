@@ -89,7 +89,7 @@ std::vector<ExposedParameter> DeriveExposedParameters(const GraphDesc& graph)
     ExposedParameter parameter;
     parameter.id = node.exposure.id;
     parameter.path = "n" + std::to_string(index) + "/value";
-    parameter.name = node.exposure.name;
+    parameter.name = ExposedNodeDisplayName(node);
     parameter.group = node.exposure.group;
     parameter.minValue = node.exposure.minValue;
     parameter.maxValue = node.exposure.maxValue;
@@ -159,9 +159,6 @@ bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compi
     if (!paths.insert(path).second)
       add(context + ": value path exposed twice");
 
-    if (config.name.empty())
-      add(context + ": empty name");
-
     if (config.minValue > config.maxValue)
       add(context + ": min is above max");
 
@@ -224,7 +221,7 @@ std::vector<ExposedFile> DeriveExposedFiles(const GraphDesc& graph)
 
     ExposedFile file;
     file.id = node.fileExposure.id;
-    file.name = node.fileExposure.name;
+    file.name = ExposedFileDisplayName(node);
     file.group = node.fileExposure.group;
     file.extension = node.fileExposure.extension;
 
@@ -288,9 +285,6 @@ bool ValidateExposedFiles(const GraphDesc& graph, std::vector<ProductError>& err
       add("exposed file node " + std::to_string(index) + ": empty id");
     else if (!ids.insert(node.fileExposure.id).second)
       add(context + ": duplicate exposed id");
-
-    if (node.fileExposure.name.empty())
-      add(context + ": empty name");
 
     const FileWire* wire = nullptr;
 

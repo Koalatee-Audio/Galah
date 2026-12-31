@@ -37,10 +37,11 @@ galah (headless DSP, graph, runtime)
 1. **Edit/document layer:** `GraphDocument` (GalahLab/Studio) stores node
    positions and display names, exposure nodes, file wires and control wires
    and serializes the pure lab document. `GraphDesc` is the compiled
-   description (nodes with optional editor-only display names, parameters,
-   wires, endpoints, control/file wires). `NodeDesc::name` is presentation
-   metadata: renaming it does not bump `GraphDocument::Revision` or rebuild
-   the DSP graph.
+   description (nodes with optional display names, parameters, wires,
+   endpoints, control/file wires). `NodeDesc::name` is presentation metadata
+   and also supplies exposed parameter/file display names (with
+   `Value`/`Output`/`File` fallbacks): renaming it does not bump
+   `GraphDocument::Revision` or rebuild the DSP graph.
 2. **Compile:** `Compile(desc, registry)` validates types, parameters, node
    references, ports, layouts, control/file wires and feedback cycles and
    produces an immutable `RuntimeGraph` with processors, buffers, schedule and
@@ -132,7 +133,7 @@ the standard registry entries.
 - Normalization plan (`docs/plans/level-calibration.md`): complete. Graph
   level calibration/normalization (`level_probe` + `level_normalize`, shared
   offline calibration pass) is implemented through Phase 6: node names and
-  format v10/v12, calibration math engine `galah/LevelCalibration`, the two
+  format v11/v13, calibration math engine `galah/LevelCalibration`, the two
   nodes with `probe` validation, slice service `galah/GraphCalibration` with
   runtime layout/tail/diagnostic queries, `galahiplug` picker/async runner,
   GalahLab/GalahStudio actions and captures (Roam-verified rename/undo/picker/

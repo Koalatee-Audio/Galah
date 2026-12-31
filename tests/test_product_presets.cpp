@@ -57,9 +57,9 @@ void RunProductPresetsChecks()
     state.parameters = {18.0, -6.5, 1.0};
 
     const std::string json = SavePresetJson("Tight Low End", state);
-    // Outer preset stays v2; the embedded graph JSON is current v10.
+    // Outer preset stays v2; the embedded graph JSON is current v11.
     CHECK(json.find("\"version\": 2") != std::string::npos);
-    CHECK(json.find("\"version\": 10") != std::string::npos);
+    CHECK(json.find("\"version\": 11") != std::string::npos);
     std::string name;
     ProductState loaded;
     std::string error;

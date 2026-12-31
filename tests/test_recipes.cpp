@@ -49,7 +49,7 @@ struct Builder
     node.typeId = "exposed_value";
     node.parameters.push_back({"value", value});
     node.exposure.id = id;
-    node.exposure.name = name;
+    node.name = name;
     node.exposure.minValue = minValue;
     node.exposure.maxValue = maxValue;
     desc.nodes.push_back(std::move(node));
@@ -63,7 +63,7 @@ struct Builder
     node.typeId = "exposed_output";
     node.parameters.push_back({"value", 0.0});
     node.exposure.id = id;
-    node.exposure.name = name;
+    node.name = name;
     node.exposure.minValue = minValue;
     node.exposure.maxValue = maxValue;
     desc.nodes.push_back(std::move(node));

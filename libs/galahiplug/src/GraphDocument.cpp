@@ -13,9 +13,10 @@ namespace galah::iplug
 {
 namespace
 {
-constexpr int kGraphDocumentVersion = 12;
-// v9-v11 labs still load: their embedded graph JSON upgrades to v10 with empty
-// node names (and older graph versions through their own migrations).
+constexpr int kGraphDocumentVersion = 13;
+// v9-v12 labs still load: their embedded graph JSON upgrades to current,
+// deriving node names from legacy exposure names where applicable (and older
+// graph versions through their own migrations).
 constexpr int kOldestGraphDocumentVersion = 9;
 
 /** Drops a node index from a wire list and shifts the ones after it. */
@@ -118,12 +119,12 @@ std::uint64_t GraphDocument::AddNode(std::string typeId, Position position)
   {
     node.exposure.id = (node.typeId == "exposed_value" ? "value_" : "output_") +
                        std::to_string(id);
-    node.exposure.name = node.typeId == "exposed_value" ? "Value" : "Output";
+    node.name = node.typeId == "exposed_value" ? "Value" : "Output";
   }
   else if (galah::IsFileExposedNodeType(node.typeId))
   {
     node.fileExposure.id = "file_" + std::to_string(id);
-    node.fileExposure.name = "File";
+    node.name = "File";
   }
 
   mDescription.nodes.push_back(std::move(node));

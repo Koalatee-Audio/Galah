@@ -2148,11 +2148,7 @@ std::vector<galah::ParameterDesc> GalahLab::SubgraphParameters(const galah::Node
     // The composite exposes the inner node's flattened path as its parameter
     // id, so a control wire on the parent targets the compiled inner value.
     desc.id = "n" + std::to_string(index) + "/value";
-    desc.name = !inner.name.empty()
-                  ? inner.name
-                  : (!config.name.empty()
-                       ? config.name
-                       : (inner.typeId == "exposed_output" ? "Output" : "Value"));
+    desc.name = galah::ExposedNodeDisplayName(inner);
     desc.minValue = config.minValue;
     desc.maxValue = config.maxValue;
     desc.unit = config.unit;
@@ -2203,9 +2199,7 @@ std::vector<galah::iplug::NodeFileSlot> GalahLab::SubgraphFileSlots(
 
     galah::iplug::NodeFileSlot slot;
     slot.slot = "n" + std::to_string(index);
-    slot.label = !inner.name.empty()
-                   ? inner.name
-                   : (!inner.fileExposure.name.empty() ? inner.fileExposure.name : "File");
+    slot.label = galah::ExposedFileDisplayName(inner);
     slot.extension = inner.fileExposure.extension;
     slots.push_back(std::move(slot));
   }

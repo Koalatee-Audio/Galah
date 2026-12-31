@@ -151,7 +151,9 @@ reports `mixer2`/`mixer4` for its configured input count.
 value source. `exposed_value` and `exposed_output` become explicit
 zero-audio-port node types carrying typed exposure configuration on `NodeDesc`
 (configured inline on the node; deleting the node removes the exposure).
-`exposed_value` exposes an input the host and UI can drive; `exposed_output`
+Exposed parameter/file display names come from `NodeDesc::name` (falling back
+to `Value`/`Output`/`File`); `ExposureConfig`/`FileExposureConfig` carry no
+separate name. `exposed_value` exposes an input the host and UI can drive; `exposed_output`
 exposes a display-only output (meter/logic result) and binding a meter element
 to it is a UI responsibility owned by GalahStudio. GalahLab saves reusable
 `.galahlab.json` graph files containing those nodes and no UI/product
@@ -401,7 +403,10 @@ Implemented in `galah/GraphState.h`:
   endpoints. `RuntimeGraph::CaptureState()` snapshots the live parameter
   values into it.
 - `SaveGraphState`/`LoadGraphState` encode it as a versioned little-endian
-  binary chunk. Version 9 stops persisting external input layouts (the host
+  binary chunk. Version 11 removes the duplicate exposure/file name fields and
+  derives exposed display names from `NodeDesc::name` (v7-v10 legacy
+  exposure/file names copy into empty node names); version 10 adds
+  `NodeDesc::name`; version 9 stops persisting external input layouts (the host
   supplies them at compile time; v7/v8 chunks drop their stored layouts);
   version 8 adds `NodeDesc::fileExposure` and `fileWires` (v7 upgrades with
   empty file fields); version 5 adds plain control wires; version 3 adds the
@@ -410,7 +415,9 @@ Implemented in `galah/GraphState.h`:
   is rejected and an older one is migrated, never reinterpreted. Version 1
   (positional values, no ids) is rejected: the project is pre-release and has
   no v1 documents.
-- File selection: `exposed_file` nodes carry `FileExposureConfig` inline;
+- File selection: `exposed_file` nodes carry `FileExposureConfig` inline
+  (id, group, extension; display name from `NodeDesc::name` with `File`
+  fallback);
   `GraphDesc::fileWires` targets a loader node's `"file"` slot (validated
   against `Processor::HasFileSlot`). A composite/subgraph node accepts slot
   `n<innerIndex>` for each inner `exposed_file`; the selected path is stored in

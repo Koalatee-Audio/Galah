@@ -49,12 +49,11 @@ constexpr float kWireCornerRadius = 9.f;
 constexpr int kWireSamples = 24;
 constexpr float kBoundaryWidth = 90.f;
 constexpr float kBoundaryHeight = 46.f;
-constexpr int kExposureRowCount = 10;
+constexpr int kExposureRowCount = 9;
 const char* const kExposureRowLabels[kExposureRowCount] = {
-  "id", "name", "group", "min", "max", "skew", "unit", "scale", "kind", "labels"};
-constexpr int kFileExposureRowCount = 4;
-const char* const kFileExposureRowLabels[kFileExposureRowCount] = {
-  "id", "name", "group", "ext"};
+  "id", "group", "min", "max", "skew", "unit", "scale", "kind", "labels"};
+constexpr int kFileExposureRowCount = 3;
+const char* const kFileExposureRowLabels[kFileExposureRowCount] = {"id", "group", "ext"};
 
 IRECT DeleteBoundsAt(std::pair<float, float> center)
 {
@@ -414,7 +413,7 @@ IRECT GraphCanvasControl::ExposureRowBounds(std::uint64_t id, int row) const
 IRECT GraphCanvasControl::ExposureValueBounds(std::uint64_t id, int row) const
 {
   const IRECT bounds = ExposureRowBounds(id, row);
-  const float width = row == 9 ? 156.f : 92.f;
+  const float width = row == 8 ? 156.f : 92.f;
   return bounds.GetFromRight(std::min(width, bounds.W() * 0.7f))
     .GetPadded(0.f, -3.f, 0.f, -3.f);
 }
@@ -428,9 +427,8 @@ std::string GraphCanvasControl::ExposureFieldText(const galah::NodeDesc& node, i
     switch (row)
     {
       case 0: return file.id;
-      case 1: return file.name;
-      case 2: return file.group;
-      case 3: return file.extension;
+      case 1: return file.group;
+      case 2: return file.extension;
       default: return {};
     }
   }
@@ -440,41 +438,40 @@ std::string GraphCanvasControl::ExposureFieldText(const galah::NodeDesc& node, i
   switch (row)
   {
     case 0: return config.id;
-    case 1: return config.name;
-    case 2: return config.group;
-    case 3:
+    case 1: return config.group;
+    case 2:
     {
       char text[32] = {};
       std::snprintf(text, sizeof(text), "%g", config.minValue);
       return text;
     }
-    case 4:
+    case 3:
     {
       char text[32] = {};
       std::snprintf(text, sizeof(text), "%g", config.maxValue);
       return text;
     }
-    case 5:
+    case 4:
     {
       char text[32] = {};
       std::snprintf(text, sizeof(text), "%g", config.skew);
       return text;
     }
-    case 6: return config.unit;
-    case 7:
+    case 5: return config.unit;
+    case 6:
     {
       char text[32] = {};
       std::snprintf(text, sizeof(text), "%g", config.displayScale);
       return text;
     }
-    case 8:
+    case 7:
       if (galah::HasFlag(config.flags, galah::ParameterFlags::Boolean))
         return "Toggle";
       if (galah::HasFlag(config.flags, galah::ParameterFlags::Stepped) &&
           config.valueLabels.size() >= 2)
         return "Choice";
       return "Number";
-    case 9:
+    case 8:
     {
       std::string joined;
 
@@ -509,10 +506,8 @@ void GraphCanvasControl::ApplyExposureText(const std::string& text)
     if (fileField == 0)
       fileConfig.id = text;
     else if (fileField == 1)
-      fileConfig.name = text;
-    else if (fileField == 2)
       fileConfig.group = text;
-    else if (fileField == 3)
+    else if (fileField == 2)
       fileConfig.extension = text;
 
     if (OnBeforeEdit)
@@ -551,45 +546,41 @@ void GraphCanvasControl::ApplyExposureText(const std::string& text)
   }
   else if (field == 1)
   {
-    config.name = text;
-  }
-  else if (field == 2)
-  {
     config.group = text;
   }
-  else if (field == 3)
+  else if (field == 2)
   {
     double value = 0.0;
     if (!parseNumber(text, value))
       return;
     config.minValue = value;
   }
-  else if (field == 4)
+  else if (field == 3)
   {
     double value = 0.0;
     if (!parseNumber(text, value))
       return;
     config.maxValue = value;
   }
-  else if (field == 5)
+  else if (field == 4)
   {
     double value = 0.0;
     if (!parseNumber(text, value) || !(value > 0.0))
       return;
     config.skew = value;
   }
-  else if (field == 6)
+  else if (field == 5)
   {
     config.unit = text;
   }
-  else if (field == 7)
+  else if (field == 6)
   {
     double value = 0.0;
     if (!parseNumber(text, value) || !(value > 0.0))
       return;
     config.displayScale = value;
   }
-  else if (field == 9)
+  else if (field == 8)
   {
     config.valueLabels.clear();
     std::string item;
@@ -2379,23 +2370,15 @@ void GraphCanvasControl::Draw(IGraphics& g)
     g.DrawRoundRect(selected ? mTheme.accent : mTheme.panelBorder, bounds, 5.f, nullptr,
                     selected ? 2.f : 1.f);
 
-    // An exposed node shows its configured name on an accented header with a
-    // pin; ordinary nodes stay plain. A custom node name wins over both the
-    // type title and the exposure name. Whenever the header title differs from
-    // the type title, the type stays visible as a small dim caption beneath it
-    // so a renamed node is never ambiguous.
+    // An exposed node gets an accented header with a pin; ordinary nodes stay
+    // plain. A custom node name wins over the type title. Whenever the header
+    // title differs from the type title, the type stays visible as a small dim
+    // caption beneath it so a renamed node is never ambiguous.
     const std::string typeTitle = UpperCase(node.typeId);
     std::string title = typeTitle;
 
     if (exposedValue)
     {
-      const std::string& exposedName = galah::IsFileExposedNodeType(node.typeId)
-                                         ? node.fileExposure.name
-                                         : node.exposure.name;
-
-      if (!exposedName.empty())
-        title = UpperCase(exposedName);
-
       g.DrawText(IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(kRemixIconFont),
                  kIconRiPushpinFill, headerBounds.GetFromLeft(24.f));
     }
@@ -3106,7 +3089,7 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     mActiveExposureNode = hit.node;
     mActiveExposureField = hit.exposure;
 
-    if (hit.exposure == 8)
+    if (hit.exposure == 7)
     {
       mExposureMenu = std::make_unique<IPopupMenu>();
       mExposureMenu->AddItem(new IPopupMenu::Item("Number", IPopupMenu::Item::kNoFlags, 0));

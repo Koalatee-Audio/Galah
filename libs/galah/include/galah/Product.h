@@ -139,8 +139,10 @@ std::vector<ExposedParameter> DeriveExposedParameters(const GraphDesc& graph);
 
 /**
  * Checks the exposure configuration on exposed nodes: unique product ids,
- * names, valid ranges/defaults, positive skew/display scale and (when graph is
+ * valid ranges/defaults, positive skew/display scale and (when graph is
  * non-null) resolution of each node's value path in the compiled namespace.
+ * Display names come from NodeDesc::name with a plain type fallback, so they
+ * need no validation.
  */
 bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compiled,
                                std::vector<ProductError>& errors);
@@ -150,7 +152,7 @@ bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compi
 std::vector<ExposedFile> DeriveExposedFiles(const GraphDesc& graph);
 
 /** Checks exposed_file configuration: unique non-empty ids (no collision with
- *  numeric exposed ids), non-empty names and a wired target file slot. */
+ *  numeric exposed ids) and a wired target file slot. */
 bool ValidateExposedFiles(const GraphDesc& graph, std::vector<ProductError>& errors);
 
 /** Checks product metadata (name, four-character unique id). */

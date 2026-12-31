@@ -5,16 +5,16 @@
 GalahLab is the pure graph editor (`.galahlab.json`). Every node body starts
 with an inline name row above its parameters: click the value box to set a
 display name and clear it to fall back to the type title. A custom name wins in
-the header (over an exposure name too) and the node type is shown as a small
-dim caption beneath whenever the header differs from the type title. Every
+the header and the node type is shown as a small dim caption beneath whenever
+the header differs from the type title. Every
 node header and probe-dropdown label carries a `#<stable id>` suffix for
 consistent identification. Renaming is editor metadata and does not rebuild
 the audio graph. The canvas dims a node when its own power toggle is off or a
 structural switch disables it; the structural dim mask is cleared while a
 rebuild is pending or failed so a stale compiled graph never dims nodes from
 the current document. A subgraph node shows its referenced lab's exposed rows
-labelled by the inner exposed node display name (falling back to the exposure
-name/type), and those rows are normal editable parent bindings unless a
+labelled by the inner exposed node display name (falling back to
+`Value`/`Output`/`File`), and those rows are normal editable parent bindings unless a
 control wire drives them. Inner `exposed_file` nodes appear as file slot rows
 with destination file sockets (`n<innerIndex>` slot key); selecting a file
 stores the path in the subgraph node state and compiling the subgraph copies
