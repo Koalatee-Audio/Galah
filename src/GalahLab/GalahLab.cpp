@@ -1759,8 +1759,15 @@ void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& pa
   const std::string path = "n" + std::to_string(index) + "/" + parameterId;
 
 #if IPLUG_DSP
-  if (mActiveGraph == nullptr)
+  // If the last compile failed or a structural rebuild is pending, the live
+  // graph may not contain this node/parameter yet. Keep the document value
+  // and schedule a rebuild so reference/validation fixes take effect.
+  if (mActiveGraph == nullptr || mActiveMaskStale || mGraphDirty.load())
+  {
+    mActiveMaskStale = true;
+    mGraphDirty.store(true, std::memory_order_release);
     return;
+  }
 
   for (const galah::ParameterInfo& info : mParameters)
   {
@@ -1768,13 +1775,15 @@ void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& pa
     {
       // A parameter the processor reads in Prepare() (latency, allocation)
       // cannot take effect through the store: keep it in the document and
-      // rebuild the graph instead.
-      if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare))
+      // rebuild the graph instead. The probe picker is compile-time
+      // referenced, so changing it also recompiles.
+      if (galah::HasFlag(info.desc.flags, galah::ParameterFlags::RequiresPrepare) ||
+          parameterId == "probe")
       {
         mDocument.SetParameter(nodeId, parameterId, value);
         mActiveGraph->SetParameter(info.index, value);
         mActiveMaskStale = true;
-        mGraphDirty.store(true);
+        mGraphDirty.store(true, std::memory_order_release);
         return;
       }
 
@@ -1782,6 +1791,9 @@ void GalahLab::ApplyParameterToGraph(std::uint64_t nodeId, const std::string& pa
       return;
     }
   }
+
+  mActiveMaskStale = true;
+  mGraphDirty.store(true, std::memory_order_release);
 #else
   // Split Wasm build: the parameter store lives in the DSP module.
   ParameterMessage message;

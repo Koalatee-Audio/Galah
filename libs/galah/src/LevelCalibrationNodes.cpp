@@ -150,8 +150,11 @@ void LevelNormalizeProcessor::ValidateNodeReferences(const GraphDesc& graph, Nod
     GraphError error;
     error.code = GraphErrorCode::InvalidParameter;
     error.node = nodeId;
-    error.message =
-      "node " + std::to_string(nodeId) + ": parameter 'probe' " + std::move(reason);
+    const std::string label =
+      node.id != 0 ? "node #" + std::to_string(node.id) + " (index " +
+                       std::to_string(nodeId) + ")"
+                   : "node index " + std::to_string(nodeId);
+    error.message = label + ": parameter 'probe' " + std::move(reason);
     errors.push_back(std::move(error));
   };
 

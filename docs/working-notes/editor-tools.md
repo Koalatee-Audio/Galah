@@ -30,9 +30,15 @@ previous one; stale results are rejected by fingerprint and show a status
 message. `auto_recalibrate` nodes track slice fingerprints and queue a fresh
 calibration whenever a parameter, state or structural change rebuilds or
 updates the live graph (or when auto is switched on), running one node at a
-time through the same runner. Palette categories are contiguous (one header
-per category), and routed wires keep a 24 px clearance around nodes so they
-clear parameter connection sockets.
+time through the same runner. If the last compile failed or a rebuild is
+pending, parameter edits (including fixing the `probe` picker) keep the
+document value and schedule a rebuild; `probe` changes always recompile so
+reference validation runs again. Compile diagnostics name the stable node as
+`node #<stable id> (index <position>)` to match node headers. Palette
+categories are contiguous (one header per category), and routed wires keep a
+24 px clearance around other nodes so they clear parameter connection sockets;
+direct curves still avoid their own endpoint node bodies while ignoring only
+the endpoint clearance padding.
 Startup hook: `GALAH_LAB_DOCUMENT` opens a pure `.galahlab.json` graph (scripts
 and captures cannot click the file dialog).
 

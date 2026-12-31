@@ -1088,42 +1088,52 @@ GraphCanvasControl::WirePath GraphCanvasControl::RouteWire(const WireEnd& from,
   }
 
   std::vector<IRECT> obstacles;
-  const auto addObstacle = [this, &obstacles](std::uint64_t id)
-  { obstacles.push_back(NodeBounds(id).GetPadded(kWireClearance)); };
+  std::vector<IRECT> bodies;
+  const auto addObstacle = [this, &obstacles, &bodies](std::uint64_t id)
+  {
+    const IRECT bounds = NodeBounds(id);
+    bodies.push_back(bounds);
+    obstacles.push_back(bounds.GetPadded(kWireClearance));
+  };
   addObstacle(GraphDocument::kGraphInputId);
   addObstacle(GraphDocument::kGraphOutputId);
 
   for (const NodeDesc& node : mDocument.Description().nodes)
     addObstacle(node.id);
 
-  const auto insideObstacle = [&obstacles](const Point& point)
+  const auto insideRect = [](const Point& point, const IRECT& rect)
   {
     constexpr float kEps = 0.01f;
+    return point.x > rect.L + kEps && point.x < rect.R - kEps &&
+           point.y > rect.T + kEps && point.y < rect.B - kEps;
+  };
 
+  const auto insideObstacle = [&obstacles, &insideRect](const Point& point)
+  {
     for (const IRECT& rect : obstacles)
     {
-      if (point.x > rect.L + kEps && point.x < rect.R - kEps &&
-          point.y > rect.T + kEps && point.y < rect.B - kEps)
+      if (insideRect(point, rect))
         return true;
     }
 
     return false;
   };
 
-  // A direct curve begins inside its own endpoint node's clearance padding;
-  // ignore those two obstacles for the direct-curve check while still routing
-  // it clear of every other node.
-  const auto insideOtherObstacle = [&obstacles, &from, &to](const Point& point)
+  // A direct curve begins inside its own endpoint node's clearance padding.
+  // For those two nodes keep the unpadded body as the obstacle (so the curve
+  // cannot cross its own node), while every other node keeps the full wire
+  // clearance so parameter sockets stay clear.
+  const auto insideDirectObstacle = [&obstacles, &bodies, &insideRect, &from,
+                                     &to](const Point& point)
   {
-    constexpr float kEps = 0.01f;
-
-    for (const IRECT& rect : obstacles)
+    for (std::size_t index = 0; index < obstacles.size(); ++index)
     {
-      if (rect.Contains(from.x, from.y) || rect.Contains(to.x, to.y))
-        continue;
+      const IRECT& rect = obstacles[index];
+      const bool endpoint =
+        rect.Contains(from.x, from.y) || rect.Contains(to.x, to.y);
+      const IRECT& check = endpoint ? bodies[index] : rect;
 
-      if (point.x > rect.L + kEps && point.x < rect.R - kEps &&
-          point.y > rect.T + kEps && point.y < rect.B - kEps)
+      if (insideRect(point, check))
         return true;
     }
 
@@ -1146,7 +1156,7 @@ GraphCanvasControl::WirePath GraphCanvasControl::RouteWire(const WireEnd& from,
       const Point point = cubicPoint(direct, static_cast<float>(sample) /
                                                static_cast<float>(kWireSamples));
 
-      if (insideOtherObstacle(point))
+      if (insideDirectObstacle(point))
         clear = false;
     }
 
