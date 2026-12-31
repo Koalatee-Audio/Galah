@@ -1,6 +1,6 @@
 # Graph level calibration and normalization
 
-**Status:** in progress (Phases 0-5 implemented/verified; Phase 6 final sync next)
+**Status:** complete (Phases 0-6 implemented and verified)
 **Created:** 2026-12-30.
 **Updated:** 2026-12-31.
 **Dependencies:** none beyond the current build; Phase 0 (node names/format
@@ -300,12 +300,18 @@ read-only layout query API on `RuntimeGraph`).
     tests, VST3 validator and CLAP state check passed; no packaged product UI
     became visible in BinChicken (no normalize nodes), so no product capture
     changed.
-- [ ] **Phase 6 - Final sync and verification.**
+- [x] **Phase 6 - Final sync and verification.**
   - Full release build/tests, ASan tests for DSP/calibration math, VST3
     validator + CLAP state check, docs-sync checklist (`architecture.md`,
     `state-versions.md`, `processor-contract.md`, `ui-elements.md`, plans/
     backlog, README if needed, working notes), no scratch files outside
-    `.agent/temp/<branch>/`.
+    `.agent/temp/<branch>/`. Verified: `cmake --build --preset release`,
+    `ctest --preset release` (2.60 s pass), `ctest --preset asan
+    --output-on-failure` (6.24 s pass), `scripts/vst3-validator.ps1 -Plugin
+    build/out/BinChicken.vst3` (47 tests passed, 0 failed),
+    `build/tests/Release/clap_state_check.exe build/out/BinChicken.clap`
+    (`state round-trip ok`). Docs synced; scratch folder removed; working tree
+    clean after the Phase 6 commit.
 
 ## Risks / things to watch
 
@@ -331,3 +337,4 @@ read-only layout query API on `RuntimeGraph`).
 | 2026-12-31 | Phase 3 | Implemented | Added `galah/GraphCalibration.h/.cpp` (slice extraction, scratch compile/prepare/render, current-value and effective-enabled copy, silent boundary inputs preserving live layouts, nested bottom-up gains with cycle/inner-failure diagnostics, result and fingerprint APIs) and `tests/test_graph_calibration.cpp`. Added `RuntimeGraph` resolved layout/port-count/tail/diagnostic queries, `Processor::TailSeconds()` for IR/reverb tails and `SetDiagnostic()` captured during compilation, and loader diagnostic capture in all registries and `ArchiveResources` (also fixed the map-overload lookup lifetime). Release and ASan test suites passed. |
 | 2026-12-31 | Phase 4 | Implemented | Added `galahiplug/NodePickerField` (probe picker with live labels, fallback `TYPE #id` and missing/none display), `galahiplug/CalibrationRunner` (worker thread, cancellation/supersede, UI-thread validation and fingerprint-checked apply helpers with nested-normalizer consistency), `GraphCalibration` cancellation + `innerNormalizerIds`, GalahLab per-node calibrate action/busy glyph/result readout, GalahStudio CALIBRATE action over the packaged lab, and a Control Gallery picker row. Release build/tests passed; Roam captures verified renamed header/picker label, picker dropdown, calibration readout and Studio action; ASan verification carries to Phase 6. |
 | 2026-12-31 | Phase 5 | Implemented | Added `ProductRuntime` async calibration (`StartCalibration`, `PollCalibration`, `CalibrationOutcome`, fingerprint tracking, `auto_recalibrate` dirty queue on Prepare/Rebuild, document/live/exposed-gain/readout sync) and `ProductPlugin` built-in `normalize:<stableNodeId>` UI action with host parameter/control updates. Tests cover manual calibration, state round-trip, auto dirty/clean rebuild and auto-off; release tests pass. VST3 validator (47 tests) and `clap_state_check` passed for BinChicken. |
+| 2026-12-31 | Phase 6 | Verified | Final release build/tests and ASan tests pass; BinChicken VST3 validator and CLAP state check pass; docs-sync checklist applied across architecture, processor contract, UI element lookup, plans, README and working notes; `.agent/temp/feature-level-calibration` removed. |

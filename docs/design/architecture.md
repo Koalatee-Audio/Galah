@@ -129,26 +129,17 @@ the standard registry entries.
 - Platform plan (`docs/plans/galah-platform.md`): G0-G11 and G13 closed; G12
   effects-chain/pedal-board remains (unstarted, awaiting product adoption).
   The packaged NAM/IR defaults follow-up closed on 2026-12-30.
-- Normalization plan (`docs/plans/level-calibration.md`): graph level
-  calibration/normalization (`level_probe` + `level_normalize`, shared offline
-  calibration pass). Phase 0 (node display names, graph chunk/JSON v10,
-  GalahLab document v12, inline name row) is implemented and built/tested with
-  layout capture; interactive rename click-to-edit and undo were verified in
-  Roam. Phase 1 (calibration math engine `galah/LevelCalibration`: probe,
-  meter, gain rules) is implemented and built/tested (release and ASan). Phase
-  2 (`level_probe`/`level_normalize` nodes, parameter/output descriptors,
-  `probe` reference validation and registrations) is implemented and
-  built/tested (release and ASan). Phase 3 (slice extraction and calibration
-  service `galah/GraphCalibration`, runtime layout/tail/diagnostic queries and
-  tests) is implemented and built/tested (release and ASan). Phase 4 (editor
-  integration in GalahLab/GalahStudio: `NodePickerField`, `CalibrationRunner`,
-  per-node calibrate action, Studio CALIBRATE action, Gallery picker row) is
-  implemented, built/tested and captured, with Roam interaction verified.
-  Phase 5 (host integration: `ProductRuntime` async calibration/auto dirty
-  queue/fingerprints, `ProductPlugin` built-in `normalize:<id>` action and
-  exposed gain/readout sync) is implemented and tested (release tests, VST3
-  validator, CLAP state check); Phase 6 (final sync/verification) is next.
-  G12 waits until the plan is done or paused.
+- Normalization plan (`docs/plans/level-calibration.md`): complete. Graph
+  level calibration/normalization (`level_probe` + `level_normalize`, shared
+  offline calibration pass) is implemented through Phase 6: node names and
+  format v10/v12, calibration math engine `galah/LevelCalibration`, the two
+  nodes with `probe` validation, slice service `galah/GraphCalibration` with
+  runtime layout/tail/diagnostic queries, `galahiplug` picker/async runner,
+  GalahLab/GalahStudio actions and captures (Roam-verified rename/undo/picker/
+  calibration), and `ProductRuntime`/`ProductPlugin` built-in
+  `normalize:<stableNodeId>` action, exposed gain/readout sync and
+  `auto_recalibrate` fingerprint tracking. Release/ASan tests, VST3 validator
+  and CLAP state check passed. G12 remains unstarted.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the
