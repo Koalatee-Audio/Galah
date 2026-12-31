@@ -344,6 +344,10 @@ std::string SaveGraphJson(const GraphDesc& graph)
                {"parameters", std::move(parameters)},
                {"state", std::move(state)}};
 
+    // Optional display label; omitted when empty (v10+).
+    if (!node.name.empty())
+      entry["name"] = node.name;
+
     // Only written when off: enabled is the default.
     if (!node.enabled)
       entry["enabled"] = false;
@@ -429,10 +433,11 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     return false;
   }
 
-  // Versions 7 and 8 upgrade to 9: v7 defaults the file-exposure fields, and
-  // both older versions ignore their persisted external input layouts. Older
-  // split documents are rejected, never reinterpreted.
-  if (version != 7 && version != 8 && version != kGraphStateVersion)
+  // Versions 7-9 upgrade to 10: v10 adds optional node names (empty for older
+  // versions), v7 defaults the file-exposure fields, and v7/v8 ignore their
+  // persisted external input layouts. Older split documents are rejected, never
+  // reinterpreted.
+  if (version < 7 || version > kGraphStateVersion)
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
                       "document version " + std::to_string(version) + " is not supported");
@@ -483,6 +488,25 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     }
 
     node.typeId = typeIt->get<std::string>();
+
+    // Node names are only part of v10+; older documents upgrade with empty
+    // names and any stray "name" field is not reinterpreted as metadata.
+    if (version >= 10)
+    {
+      const auto nameIt = entry.find("name");
+
+      if (nameIt != entry.end())
+      {
+        if (!nameIt->is_string())
+        {
+          error = MakeError(GraphStateErrorCode::InvalidData,
+                            "nodes[" + std::to_string(index) + "].name must be a string");
+          return false;
+        }
+
+        node.name = nameIt->get<std::string>();
+      }
+    }
 
     const auto parametersIt = entry.find("parameters");
 

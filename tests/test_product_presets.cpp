@@ -18,6 +18,7 @@ galah::GraphDesc MakeGraph()
   galah::NodeDesc gain;
   gain.id = 5;
   gain.typeId = "gain";
+  gain.name = "Input trim";
   gain.parameters = {{"gain", 6.0}};
   gain.state["name"] = "Trim";
   graph.nodes.push_back(gain);
@@ -56,6 +57,9 @@ void RunProductPresetsChecks()
     state.parameters = {18.0, -6.5, 1.0};
 
     const std::string json = SavePresetJson("Tight Low End", state);
+    // Outer preset stays v2; the embedded graph JSON is current v10.
+    CHECK(json.find("\"version\": 2") != std::string::npos);
+    CHECK(json.find("\"version\": 10") != std::string::npos);
     std::string name;
     ProductState loaded;
     std::string error;
@@ -71,8 +75,22 @@ void RunProductPresetsChecks()
     CHECK_EQ(static_cast<int>(graph.nodes.size()), 2);
     CHECK_EQ(graph.nodes[0].id, 5u);
     CHECK_EQ(graph.nodes[0].typeId, std::string("gain"));
+    CHECK_EQ(graph.nodes[0].name, std::string("Input trim"));
     CHECK_EQ(graph.nodes[0].state.at("name"), std::string("Trim"));
     CHECK(!graph.nodes[1].enabled);
+
+    // A v2 preset embedding a v9 graph JSON upgrades with empty node names.
+    const std::string legacy =
+      "{\"version\": 2, \"name\": \"Legacy\", \"graph\": {\"version\": 9, \"nodes\": "
+      "[{\"id\": 5, \"type\": \"gain\", \"parameters\": {\"gain\": 6.0}, \"state\": {}}], "
+      "\"wires\": []}, \"parameters\": [1.0]}";
+    CHECK(LoadPresetJson(legacy, name, loaded, error));
+    CHECK(error.empty());
+    CHECK(!loaded.graph.empty());
+    CHECK(galah::LoadGraphState(loaded.graph, graph, graphError));
+    CHECK_EQ(static_cast<int>(graph.nodes.size()), 1);
+    CHECK_EQ(graph.nodes[0].name, std::string(""));
+    CHECK_EQ(graph.nodes[0].parameters[0].value, 6.0);
   }
 
   // The preset version is checked like every other state format: a newer

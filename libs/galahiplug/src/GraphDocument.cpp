@@ -13,7 +13,10 @@ namespace galah::iplug
 {
 namespace
 {
-constexpr int kGraphDocumentVersion = 11;
+constexpr int kGraphDocumentVersion = 12;
+// v9-v11 labs still load: their embedded graph JSON upgrades to v10 with empty
+// node names (and older graph versions through their own migrations).
+constexpr int kOldestGraphDocumentVersion = 9;
 
 /** Drops a node index from a wire list and shifts the ones after it. */
 void RemoveNodeFromWires(std::vector<Wire>& wires, int index)
@@ -399,6 +402,24 @@ bool GraphDocument::SetNodeEnabled(std::uint64_t id, bool enabled)
   return true;
 }
 
+bool GraphDocument::SetNodeName(std::uint64_t id, const std::string& name)
+{
+  const int index = IndexOf(id);
+
+  if (index < 0)
+    return false;
+
+  NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(index)];
+
+  if (node.name == name)
+    return false;
+
+  node.name = name;
+  // Presentation metadata only: no revision bump, so the DSP graph and the
+  // parameter fields are not rebuilt.
+  return true;
+}
+
 void GraphDocument::ReplaceGraph(GraphDesc description)
 {
   mDescription = std::move(description);
@@ -549,7 +570,7 @@ bool GraphDocument::LoadGraphDocumentJson(const std::string& json, std::string& 
 
   const int version = versionIt->get<int>();
 
-  if (version < kGraphDocumentVersion - 2 || version > kGraphDocumentVersion)
+  if (version < kOldestGraphDocumentVersion || version > kGraphDocumentVersion)
   {
     error = "unsupported document version " + std::to_string(version) +
             " (GalahLab graph documents are v" +

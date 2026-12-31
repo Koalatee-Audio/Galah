@@ -271,6 +271,8 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
   {
     writer.U64(node.id);
     writer.String(node.typeId);
+    // Version 10: optional display name (empty when unnamed).
+    writer.String(node.name);
     writer.U32(node.enabled ? 1u : 0u);
     writer.U32(static_cast<std::uint32_t>(node.parameters.size()));
 
@@ -382,10 +384,11 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Versions 7 and 8 upgrade to 9: v7 defaults the file-exposure fields, and
-  // both older versions discard their persisted external input layouts. Older
-  // split versions are rejected, never reinterpreted.
-  if (version != 7 && version != 8 && version != 9)
+  // Versions 7-9 upgrade to 10: v10 adds NodeDesc::name (empty for older
+  // versions), v7 defaults the file-exposure fields, and v7/v8 discard their
+  // persisted external input layouts. Older split versions are rejected, never
+  // reinterpreted.
+  if (version < 7 || version > static_cast<std::uint32_t>(kGraphStateVersion))
   {
     error = MakeError(GraphStateErrorCode::UnknownVersion,
                       "chunk version " + std::to_string(version) + " is not supported");
@@ -409,8 +412,20 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     std::uint32_t enabled = 1;
     std::uint32_t parameterCount = 0;
 
-    if (!reader.U64(node.id) || !reader.String(node.typeId) || !reader.U32(enabled) ||
-        !reader.U32(parameterCount) || parameterCount > reader.Remaining())
+    if (!reader.U64(node.id) || !reader.String(node.typeId))
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
+    }
+
+    if (version >= 10 && !reader.String(node.name))
+    {
+      error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+      return false;
+    }
+
+    if (!reader.U32(enabled) || !reader.U32(parameterCount) ||
+        parameterCount > reader.Remaining())
     {
       error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
       return false;

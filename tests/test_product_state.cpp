@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "galah/GraphState.h"
 #include "test_harness.h"
 
 void RunProductStateChecks()
@@ -33,6 +34,46 @@ void RunProductStateChecks()
     CHECK(LoadProductState(SaveProductState({}), loaded, error));
     CHECK(loaded.graph.empty());
     CHECK(loaded.parameters.empty());
+  }
+
+  // The outer state stays v2 while the embedded graph chunk migrates: a v9
+  // graph chunk (no node names) loads through the graph upgrade, and a v10
+  // graph chunk round-trips node names.
+  {
+    const std::vector<unsigned char> legacyGraph = {
+      'G', 'L', 'S', 'G', 9, 0, 0, 0,
+      0, 0, 0, 0, // nodes
+      0, 0, 0, 0, // wires
+      0, 0, 0, 0, // inputs
+      0, 0, 0, 0, // outputs
+      0, 0, 0, 0, // control wires
+      0, 0, 0, 0, // file wires
+    };
+    ProductState state;
+    state.graph = legacyGraph;
+    state.parameters = {0.25};
+    const std::vector<unsigned char> blob = SaveProductState(state);
+    CHECK_EQ(static_cast<int>(blob[4]), 2);
+
+    ProductState loaded;
+    ProductStateError error;
+    CHECK(LoadProductState(blob, loaded, error));
+    CHECK(loaded.graph == legacyGraph);
+
+    galah::GraphDesc graph;
+    galah::GraphStateError graphError;
+    CHECK(galah::LoadGraphState(loaded.graph, graph, graphError));
+    CHECK(graph.nodes.empty());
+
+    galah::GraphDesc named;
+    named.nodes.resize(1);
+    named.nodes[0].id = 7;
+    named.nodes[0].typeId = "gain";
+    named.nodes[0].name = "Input trim";
+    state.graph = galah::SaveGraphState(named);
+    CHECK(galah::LoadGraphState(state.graph, graph, graphError));
+    CHECK_EQ(static_cast<int>(graph.nodes.size()), 1);
+    CHECK_EQ(graph.nodes[0].name, std::string("Input trim"));
   }
 
   // A different version is rejected as a whole, never reinterpreted; old

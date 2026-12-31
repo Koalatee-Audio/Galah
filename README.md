@@ -91,9 +91,10 @@ Only Windows has been built and run so far. Tests can also be run with the
 
 ## Formats and product builds
 
-- **GalahLab document** (`.galahlab.json`, v11): pure graph, node positions,
-  inline exposed-node/file config, file wires and relative subgraph
-  references. No UI spec, theme, product metadata or resources.
+- **GalahLab document** (`.galahlab.json`, v12): pure graph, node positions
+  and optional node display names, inline exposed-node/file config, file wires
+  and relative subgraph references. No UI spec, theme, product metadata or
+  resources.
 - **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v4):
   `project.galahstudio.json` (metadata including semantic `product.version`,
   UI spec/theme and element bindings including `file_selector`, `icon_toggle`,
@@ -102,8 +103,9 @@ Only Windows has been built and run so far. Tests can also be run with the
   for referenced lab files and `resources/` for fonts/images. Project v4 is
   current; older v1-v3 project drafts are rejected.
 - **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2,
-  embedding graph chunk/JSON v9 (v7/v8 upgrade through the graph codecs);
-  selected file paths travel in the graph node state.
+  embedding graph chunk/JSON v10 (v7/v8/v9 upgrade through the graph codecs,
+  with empty node names for older graphs); selected file paths travel in the
+  graph node state.
 - **`galah_add_product()`** embeds the studio archive in the product binary
   and derives iPlug's `PLUG_VERSION_HEX` / `PLUG_VERSION_STR` from the
   archive's `product.version`. Products link `Galah::galahhost` and derive

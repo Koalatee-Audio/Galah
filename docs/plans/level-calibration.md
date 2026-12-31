@@ -1,8 +1,8 @@
 # Graph level calibration and normalization
 
-**Status:** planned, not started (Phase 0 is the first item)
+**Status:** in progress (Phase 0 implemented; interactive rename click check pending)
 **Created:** 2026-12-30.
-**Updated:** 2026-12-30.
+**Updated:** 2026-12-31.
 **Dependencies:** none beyond the current build; Phase 0 (node names/format
 bump) is a prerequisite for the picker/calibration UI in later phases.
 **Basis:** Dropbear Loader's NAM/IR/reverb-IR level normalization, redesigned as
@@ -34,10 +34,11 @@ Add configurable input/output level calibration to arbitrary graph segments
 (the NAM/IR/reverb-IR case and anything else), replacing the fixed `-12` in /
 `-12` out behavior with explicit targets:
 
-- a **`level_start`** marker node (1-in/1-out zero-latency flexible passthrough)
+- a **`level_probe`** marker node (1-in/1-out zero-latency flexible passthrough)
   marks where a calibration probe enters;
-- a **`normalize`** node (1-in/1-out zero-latency flexible passthrough + smoothed
-  dB gain) sits at the point to calibrate and references its `level_start` node;
+- a **`level_normalize`** node (1-in/1-out zero-latency flexible passthrough +
+  smoothed dB gain) sits at the point to calibrate and references its
+  `level_probe` node;
 - a graph-level offline calibration pass extracts the slice between the two,
   renders a deterministic probe through a scratch copy, measures its level, and
   computes the gain so the slice output lands at `output_target_db` when fed at
@@ -52,21 +53,25 @@ parameters are added to `nam_model`/`nam_loader`/`ir`/`ir_loader`.
 
 - **Two-node slice design**, not per-node NAM/IR parameters and not
   subgraph/component-only.
-- **Slice definition:** all nodes/ports reachable from `level_start`'s output
-  that can also reach `normalize`'s input. Parallel branches that recombine
+- **Node type ids (locked):** `level_probe` and `level_normalize`; the
+  `level_normalize` reference parameter is `probe`. The earlier working names
+  `level_start`, `normalize` and `start` are retired.
+- **Slice definition:** all nodes/ports reachable from `level_probe`'s output
+  that can also reach `level_normalize`'s input. Parallel branches that recombine
   inside the slice are included.
 - **External audio inputs into a node inside the slice** are not taken into
   account (read as silence). **Feedback edges crossing the slice boundary** are
   dropped. Neither is a blocking diagnostic.
 - **Current parameter values** are snapshotted for the probe copy; the control
   layer is not re-evaluated during the probe.
-- **Nested normalize nodes** are allowed: if a normalize node is inside another
-  normalize node's slice, calibration computes inner ones first (bottom-up) and
-  uses their fresh gains for the outer probe. Dependency cycles between
-  normalize nodes are a diagnostic error.
+- **Nested `level_normalize` nodes** are allowed: if a `level_normalize` node
+  is inside another `level_normalize` node's slice, calibration computes inner
+  ones first (bottom-up) and uses their fresh gains for the outer probe.
+  Dependency cycles between `level_normalize` nodes are a diagnostic error.
 - **Recompute policy:** manual trigger by default. An opt-in
-  `auto_recalibrate` boolean per normalize node recomputes when its slice is
-  dirty on rebuild. Manual calibration may take seconds (NAM probe render).
+  `auto_recalibrate` boolean per `level_normalize` node recomputes when its
+  slice is dirty on rebuild. Manual calibration may take seconds (NAM probe
+  render).
 - **Configurable gain limits:** `gain_db` is the computed applied gain (normal
   parameter, saved with the graph); `max_gain_db` caps positive gain; the probe
   output peak must stay under the configurable `ceiling_db` (reduce the gain if
@@ -79,8 +84,12 @@ parameters are added to `nam_model`/`nam_loader`/`ir`/`ir_loader`.
   the placeholder `normalize-output` action string becomes a real action).
 - **Node names:** add `NodeDesc::name` (optional display name), usable in the
   node picker; requires a format bump (approved).
-- **Computed gain storage:** normal `gain_db` parameter on the normalize node
-  (smoothed, editable, saved with graph/presets); `measured_level_db`,
+- **Node rename UI:** inline name row at the top of every node body (no
+  separate inspector); clearing falls back to the type title. A custom name
+  wins in the header and the node type is shown as a small dim caption beneath
+  when the header differs from the type title.
+- **Computed gain storage:** normal `gain_db` parameter on the `level_normalize`
+  node (smoothed, editable, saved with graph/presets); `measured_level_db`,
   `measured_peak_db` and `gain_clamped` are `Output` parameters.
 - **UI update on completion:** calibration writes parameters through the normal
   main-thread parameter-update path so bound controls/readouts update (not a raw
@@ -88,21 +97,21 @@ parameters are added to `nam_model`/`nam_loader`/`ir`/`ir_loader`.
 
 ## Node / parameter contract (planned)
 
-### `level_start` (working name; type id `level_start`)
+### `level_probe` (type id `level_probe`)
 
 - 1 in, 1 out, layout-flexible, zero latency, zero processing (bit-identical
   passthrough). No parameters.
 - Purpose: a referenceable probe injection point; works at graph start (after
   external input) as well as mid-chain.
 
-### `normalize` (working name; type id `normalize`)
+### `level_normalize` (type id `level_normalize`)
 
 - 1 in, 1 out, layout-flexible, zero latency; applies `gain_db` with the existing
   10 ms linear-smoothing pattern.
 - Parameters:
-  - `start` - start marker reference (stable `NodeDesc::id` of a `level_start`
+  - `probe` - probe marker reference (stable `NodeDesc::id` of a `level_probe`
     node; node-picker UI). Validated by `Compile` (must exist and be a
-    `level_start`; reachability validated at calibration).
+    `level_probe`; reachability validated at calibration).
   - `input_target_db` - reference input RMS level, `-60..0`, default `-12`.
   - `output_target_db` - desired slice output level, `-60..0`, default `-12`.
   - `max_gain_db` - `0..+60`, default `+24`.
@@ -145,12 +154,13 @@ the live graph (so loaders, archive resources and subgraphs resolve), the
 `ProcessSetup`, and resolved node layouts from the live prepared graph (add a
 read-only layout query API on `RuntimeGraph`).
 
-- Find `normalize` nodes; resolve `start` to its `level_start` node.
-- Compute port-level reachability: forward from the start node's outputs,
-  backward from the normalize input; the slice is the intersection. Include the
-  start node as the scratch graph's external-input-fed pass-through so its
-  resolved layout and fan-out are preserved. Measure at the source port feeding
-  the normalize input (do not apply the normalize node's own gain).
+- Find `level_normalize` nodes; resolve `probe` to its `level_probe` node.
+- Compute port-level reachability: forward from the probe node's outputs,
+  backward from the `level_normalize` input; the slice is the intersection.
+  Include the probe node as the scratch graph's external-input-fed pass-through
+  so its resolved layout and fan-out are preserved. Measure at the source port
+  feeding the `level_normalize` input (do not apply the `level_normalize`
+  node's own gain).
 - Copy slice `NodeDesc`s with frozen current parameter values; copy effective
   enabled state from the live runtime (`IsNodeEnabled`) so structural switches
   outside the slice are reflected. Drop control wires (values frozen), drop
@@ -158,16 +168,17 @@ read-only layout query API on `RuntimeGraph`).
   silence, boundary feedback dropped), keep internal wires and feedback loops.
 - Compile and prepare the scratch `GraphDesc` with the same registry and setup;
   reset before rendering; clean up on error. Missing files/invalid slice
-  internals return a diagnostic naming the normalize node.
-- Nested normalizers: build containment dependencies between normalize nodes
-  (B in A's slice => B before A); compute bottom-up, write each inner gain into
-  the frozen description used for outer slices. Cycle => diagnostic error.
+  internals return a diagnostic naming the `level_normalize` node.
+- Nested normalizers: build containment dependencies between
+  `level_normalize` nodes (B in A's slice => B before A); compute bottom-up,
+  write each inner gain into the frozen description used for outer slices.
+  Cycle => diagnostic error.
 - Return per-node results (`gainDb`, `measuredDb`, `peakDb`, `clamped`, errors).
 - Fingerprint per slice for dirty detection/caching: node types/ids, parameter
   values affecting sound, node state/file paths, effective enabled flags,
   resolved layouts and `ProcessSetup`; exclude names/positions and the
-  normalize node's own `gain_db`. Used by `auto_recalibrate` and to reject stale
-  async results.
+  `level_normalize` node's own `gain_db`. Used by `auto_recalibrate` and to
+  reject stale async results.
 - Core service is synchronous/headless and unit-testable; UI layers run it as a
   cancellable async job and post completion back to the UI thread.
 
@@ -181,29 +192,32 @@ read-only layout query API on `RuntimeGraph`).
   read graph v10 (older embedded graph versions upgrade).
 - `docs/design/state-versions.md` updated with every version change and
   migration/upgrade behavior; codec round-trip/migration tests added.
-- Editor: show the name in the node header when set (fallback to type title),
-  editable name field (e.g. inspector), saved in lab documents; renaming is
-  editor metadata (no DSP revision bump).
-- Node picker control (new reusable `galahiplug` control/field for `start`):
-  lists `level_start` nodes with name (fallback `Type #id`), updates when nodes
+- Editor: show the name in the node header when set (fallback to type title,
+  with the node type as a small dim caption whenever the header differs from
+  the type title). Edit it through the inline name row at the top of every
+  node body (no separate inspector); clearing the row falls back to the type
+  title. Names are saved in lab documents; renaming is editor metadata and
+  does not bump the DSP revision.
+- Node picker control (new reusable `galahiplug` control/field for `probe`):
+  lists `level_probe` nodes with name (fallback `Type #id`), updates when nodes
   are added/removed/renamed; add a Control Gallery row if it becomes a public
   kit control and document in `docs/design/ui-elements.md`.
 
 ## Registries, actions and host integration
 
-- Register `level_start` and `normalize` in all three registries
+- Register `level_probe` and `level_normalize` in all three registries
   (`src/GalahLab/LabRegistry.cpp`, `src/GalahStudio/LabRegistry.cpp`,
   `libs/galahhost/src/StandardRegistry.cpp`) with clear info-panel descriptions
   and parameter descriptions.
 - Shared async calibration runner (cancellation, supersede on newer request,
   fingerprint check before applying, progress/busy state) used by the tools.
-- **GalahLab:** calibration action (normalize node inspector/header), writes the
+- **GalahLab:** calibration action on `level_normalize` nodes, writes the
   result through `GraphDocument::SetParameter`/existing parameter edit path and
   updates the live graph parameter + canvas field redraw; document becomes dirty
   and serializes the new gain.
-- **GalahStudio:** designer calibration action for normalize nodes in the
-  project's graph/lab, using the same runner/service, updating the packaged lab
-  file and preview.
+- **GalahStudio:** designer calibration action for `level_normalize` nodes in
+  the project's graph/lab, using the same runner/service, updating the packaged
+  lab file and preview.
 - **GalahHost / ProductPlugin:** built-in action `normalize:<stableNodeId>`;
   runs the same service off the UI thread, applies `gain_db` through the
   product runtime parameter path (updates host parameter value/UI if exposed,
@@ -219,18 +233,24 @@ read-only layout query API on `RuntimeGraph`).
 ## Implementation phases
 
 - [ ] **Phase 0 - Node names and format bump.**
-  - `NodeDesc::name`; graph chunk/JSON v10, GalahLab doc v12, migrations from
-    v9/v11/v10 (empty names), codec/round-trip/rejection tests; GalahStudio
-    archive update path and product state/preset embedded-graph coverage.
-  - Canvas header name display + inspector rename; docs-sync for
-    `state-versions.md`, `architecture.md`, working notes.
+  - [x] `NodeDesc::name`; graph chunk/JSON v10, GalahLab doc v12, migrations
+    from graph v7-v9 and lab v9-v11 (empty names), codec round-trip/migration/
+    rejection tests, `GraphDocument::SetNodeName` (no revision bump);
+    GalahStudio archive embedded-lab coverage and product state/preset
+    embedded-graph coverage. Built, `ctest --preset release` passed.
+  - [x] Canvas header name display (type caption when renamed) + inline name
+    row rename with undo/dirty wiring; off-screen capture verified layout for
+    named, unnamed and exposed nodes. Click-to-edit text-entry interaction is
+    covered by the shared text-entry path but still needs a manual/Roam check.
+  - [x] Docs-sync for `state-versions.md`, `architecture.md`, README,
+    working notes and this plan.
 - [ ] **Phase 1 - Calibration math engine.**
   - `galah/LevelCalibration.h/.cpp`: probe generator, RMS/power, K-weighted
     gated loudness, peak, tail/latency handling, gain/ceiling/max-gain result;
     unit tests for determinism, known signal levels, metrics, clamps and stereo.
-- [ ] **Phase 2 - `level_start` and `normalize` nodes.**
+- [ ] **Phase 2 - `level_probe` and `level_normalize` nodes.**
   - Implement processors and parameter descriptors/Output parameters; register
-    in all three registries with descriptions; `Compile` validation for `start`
+    in all three registries with descriptions; `Compile` validation for `probe`
     reference; smoothing/write-through tests; update
     `docs/design/processor-contract.md` and node tables.
 - [ ] **Phase 3 - Slice extraction and calibration service.**
@@ -277,4 +297,5 @@ read-only layout query API on `RuntimeGraph`).
 
 | Date | Task | Result | Notes |
 |---|---|---|---|
-| 2026-12-30 | Plan agreed | Planned | Two-node slice calibration design (level_start + normalize), node names/format bump and manual/auto trigger scope confirmed; no code started |
+| 2026-12-30 | Plan agreed | Planned | Two-node slice calibration design (level_probe + level_normalize), node names/format bump and manual/auto trigger scope confirmed; no code started |
+| 2026-12-31 | Phase 0 | Implemented | Added `NodeDesc::name`; graph chunk/JSON v10, GalahLab doc v12, embedded lab v12; explicit v7-v9 graph/v9-v11 lab upgrades with empty names; inline node-name row + header type caption; tests passed; off-screen layout capture verified. Interactive click-to-edit and rename undo still need a manual/Roam pass, so the Phase 0 checkbox stays open. |

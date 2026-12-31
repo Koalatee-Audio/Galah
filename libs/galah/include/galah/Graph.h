@@ -99,6 +99,13 @@ struct NodeDesc
   std::uint64_t id = 0;
   /** Registered processor type ("gain", "nam", ...). */
   std::string typeId;
+  /**
+   * Optional display label for editors and node pickers; may be empty and is
+   * not required to be unique. Purely presentation metadata: it never affects
+   * compilation, ports, parameters or DSP behaviour. Persisted since graph
+   * state/JSON v10; older documents upgrade with empty names.
+   */
+  std::string name;
   /** Values by parameter id; a missing id takes the declared default. */
   std::vector<ParameterValue> parameters;
   /**

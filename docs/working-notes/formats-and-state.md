@@ -3,9 +3,10 @@
 Current split formats (the full registry and migration rules live in
 `docs/design/state-versions.md`):
 
-- `.galahlab.json` v11: pure graph, node positions, inline exposed-node/file
-  config, `exposed_file` file wires and `subgraph` relative paths; graph
-  chunk/JSON v9.
+- `.galahlab.json` v12: pure graph, node positions and optional node display
+  names, inline exposed-node/file config, `exposed_file` file wires and
+  `subgraph` relative paths; graph chunk/JSON v10. v9-v11 lab documents load
+  through the embedded graph upgrade with empty node names.
 - `.galahstudio.zip` archive v1, project JSON v4: `project.galahstudio.json`
   with metadata including `product.version`, UI spec/theme,
   `main.galahlab.json`, `labs/` dependency lab files and `resources/`.
@@ -15,7 +16,8 @@ Current split formats (the full registry and migration rules live in
   fields; v3 added `file_selector`); older project v1/v2/v3 drafts are
   rejected without migration.
 - Product state and `.galahpreset` v2: the outer layout embeds graph chunk/JSON
-  v9 and loads v7/v8 through the graph upgrade.
+  v10 and loads v7/v8/v9 through the graph upgrade (older graphs get empty node
+  names).
 
 Other ownership rules:
 
@@ -35,8 +37,13 @@ Other ownership rules:
   not from a per-node parameter. The host supplies the input layout at runtime
   (`ProductRuntime::Prepare/Rebuild`; the GalahLab/GalahStudio footer toggles
   are a test-only stand-in) and it is never persisted in graph state, presets
-  or lab documents (`GraphEndpoint::layout` is transient). Graph JSON/chunk v9
-  discard the layout field from older payloads.
+  or lab documents (`GraphEndpoint::layout` is transient). Graph JSON/chunk
+  v9+ discard the layout field from older payloads.
+- Node display names are the top-level `name` field on graph nodes (graph
+  chunk/JSON v10+), separate from opaque node state such as loader
+  `state["name"]` and exposure `name`. They are optional, non-unique editor
+  metadata: renaming never bumps `GraphDocument::Revision` or rebuilds DSP, and
+  older graph versions upgrade with empty names.
 - Runtime-selectable NAM/IR files use explicit `exposed_file` nodes connected
   by `GraphDesc::fileWires` to a loader's `"file"` slot (`nam_loader` /
   `ir_loader`); the selected absolute path travels in the loader node's opaque
@@ -73,7 +80,7 @@ Other ownership rules:
   `SaveUiJson` shape: `width`, `height`, `theme`, optional `meter` defaults,
   `elements` with `id`/`type`/`bounds`/`parameter`/`parameterRight`/`asset`/
   `action`/`text`/`style` and optional `design`/`centerFill`/`led`/`onIcon`/
-  `offIcon`/`meter`). `main.galahlab.json` is the GalahLab document v11
+  `offIcon`/`meter`). `main.galahlab.json` is the GalahLab document v12
   (`GraphDocument::SaveGraphDocumentJson`). For a throwaway verification
   archive, either use `StudioProject` from a test/helper or copy an existing
   archive and edit those JSON entries, then validate with

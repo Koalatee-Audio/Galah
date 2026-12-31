@@ -24,6 +24,8 @@ namespace galah::iplug
  * - drag from the "in" node to a node input to feed it from the graph input,
  *   and from a node output to the "out" node to expose it
  * - click an input port to disconnect what feeds it
+ * - click a node's name row to set its display name (empty falls back to the
+ *   type title in the header)
  * - click a parameter value to edit it (text entry, or a menu for enums)
  * - click the trash can in a node's footer to remove it
  *
@@ -63,6 +65,8 @@ public:
   std::function<void(std::uint64_t, const std::string&)> OnDefaultFileChosen;
   /** An exposed node's inline exposure configuration changed. */
   std::function<void(std::uint64_t)> OnExposureChanged;
+  /** A node's display name changed (editor metadata only; no DSP change). */
+  std::function<void(std::uint64_t)> OnNameChanged;
   /** The explode action on a subgraph node was clicked. */
   std::function<void(std::uint64_t)> OnExplodeSubgraph;
   /** The node trash was clicked. When set, the owner confirms or otherwise
@@ -106,6 +110,7 @@ private:
     bool info = false;
     bool explode = false;
     bool defaultFile = false;
+    bool name = false;
     int exposure = -1;
     int wire = -1;           // index into GraphDesc::wires
     int boundary = 0;        // 1 = graph input wire, 2 = graph output wire
@@ -135,6 +140,9 @@ private:
   void UpdateLiveValues();
   ::iplug::igraphics::IRECT NodeBounds(std::uint64_t id) const;
   float NodeHeight(const NodeTypeInfo& info, const NodePorts& ports, int parameterCount) const;
+  ::iplug::igraphics::IRECT NameRowBounds(std::uint64_t id) const;
+  ::iplug::igraphics::IRECT NameValueBounds(std::uint64_t id) const;
+  void ApplyNodeName(const std::string& text);
   ::iplug::igraphics::IRECT ParameterRowBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT ParameterValueBounds(std::uint64_t id, int row) const;
   ::iplug::igraphics::IRECT ExposureRowBounds(std::uint64_t id, int row) const;
@@ -264,6 +272,7 @@ private:
     mFields;
   int mFieldsRevision = -1;
   ::galah::iplug::ParameterField* mActiveField = nullptr;
+  std::uint64_t mActiveNameNode = 0;
   std::uint64_t mActiveExposureNode = 0;
   int mActiveExposureField = -1;
   std::unique_ptr<::iplug::igraphics::IPopupMenu> mExposureMenu;

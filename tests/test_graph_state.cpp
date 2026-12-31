@@ -31,6 +31,7 @@ void RunGraphStateChecks()
     graph.nodes = {Node("gain", {{"gain", 0.5}}),
                    Node("svf", {{"mode", 2.0}, {"frequency", 500.0}, {"q", 0.707}})};
     graph.nodes[0].id = 7;
+    graph.nodes[0].name = "Input trim";
     graph.nodes[1].id = 3;
     graph.nodes[1].state["ir"] = "cab.wav";
     graph.nodes[1].state["name"] = "Shared IR";
@@ -50,6 +51,8 @@ void RunGraphStateChecks()
     CHECK_EQ(loaded.nodes[0].id, 7u);
     CHECK_EQ(loaded.nodes[1].id, 3u);
     CHECK_EQ(loaded.nodes[0].typeId, std::string("gain"));
+    CHECK_EQ(loaded.nodes[0].name, std::string("Input trim"));
+    CHECK_EQ(loaded.nodes[1].name, std::string(""));
     CHECK_EQ(loaded.nodes[0].parameters.size(), 1u);
     CHECK_EQ(loaded.nodes[0].parameters[0].value, 0.5);
     CHECK_EQ(loaded.nodes[1].typeId, std::string("svf"));
@@ -205,6 +208,43 @@ void RunGraphStateChecks()
     CHECK(galah::LoadGraphState(chunk, loaded, error));
     CHECK(loaded.nodes.empty());
     CHECK(loaded.fileWires.empty());
+  }
+
+  // A version 9 chunk (before node names) upgrades with an empty name and
+  // keeps its node data intact.
+  {
+    const std::vector<unsigned char> chunk = {
+      'G', 'L', 'S', 'G', 9, 0, 0, 0, // magic, version 9
+      1, 0, 0, 0,                     // one node
+      42, 0, 0, 0, 0, 0, 0, 0,        // id 42
+      4, 0, 0, 0, 'g', 'a', 'i', 'n', // typeId
+      1, 0, 0, 0,                     // enabled
+      1, 0, 0, 0,                     // one parameter
+      4, 0, 0, 0, 'g', 'a', 'i', 'n', // parameter "gain"
+      0, 0, 0, 0, 0, 0, 0xE0, 0x3F,   // 0.5
+      0, 0, 0, 0,                     // state map
+      0, 0, 0, 0,                     // subgraph path
+      0, 0, 0, 0,                     // no exposure
+      0, 0, 0, 0,                     // no file exposure
+      0, 0, 0, 0,                     // wires
+      0, 0, 0, 0,                     // inputs
+      0, 0, 0, 0,                     // outputs
+      0, 0, 0, 0,                     // control wires
+      0, 0, 0, 0,                     // file wires
+    };
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(chunk, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 1u);
+
+    if (loaded.nodes.size() == 1)
+    {
+      CHECK_EQ(loaded.nodes[0].id, 42u);
+      CHECK_EQ(loaded.nodes[0].typeId, std::string("gain"));
+      CHECK_EQ(loaded.nodes[0].name, std::string(""));
+      CHECK_EQ(loaded.nodes[0].parameters.size(), 1u);
+      CHECK_EQ(loaded.nodes[0].parameters[0].value, 0.5);
+    }
   }
 
   // A version 8 chunk stored an external input layout; v9 discards it and

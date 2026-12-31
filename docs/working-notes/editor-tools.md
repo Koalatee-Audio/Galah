@@ -2,7 +2,12 @@
 
 ## GalahLab
 
-GalahLab is the pure graph editor (`.galahlab.json`). Exposed parameters are
+GalahLab is the pure graph editor (`.galahlab.json`). Every node body starts
+with an inline name row above its parameters: click the value box to set a
+display name and clear it to fall back to the type title. A custom name wins in
+the header (over an exposure name too) and the node type is shown as a small
+dim caption beneath whenever the header differs from the type title. Renaming
+is editor metadata and does not rebuild the audio graph. Exposed parameters are
 explicit `exposed_value`/`exposed_output` nodes configured inline on the
 canvas; exposed files use explicit `exposed_file` nodes. Loader nodes
 (`nam_loader` / `ir_loader`) show both a user file row (`state["file"]`,

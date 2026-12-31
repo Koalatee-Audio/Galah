@@ -82,6 +82,12 @@ public:
    *  A disabled node stays in the document but compiles to silence. */
   bool SetNodeEnabled(std::uint64_t id, bool enabled);
 
+  /** Sets a node's display name ("" clears it); returns false when the node
+   *  is missing or the name is unchanged. Renaming is editor metadata: it
+   *  does not bump Revision() because neither the DSP graph nor the parameter
+   *  fields change. */
+  bool SetNodeName(std::uint64_t id, const std::string& name);
+
   /** Position of the node in GraphDesc::nodes, or -1. */
   int IndexOf(std::uint64_t id) const;
 
@@ -124,13 +130,13 @@ public:
   /** Node id of a wire's source or target, 0 when the index is invalid. */
   std::uint64_t NodeIdAt(int index) const;
 
-  /** Serializes the pure reusable GalahLab graph document (v11): graph,
+  /** Serializes the pure reusable GalahLab graph document (v12): graph,
    *  positions and next id only, with no UI/product metadata. */
   std::string SaveGraphDocumentJson() const;
 
-  /** Replaces the document from a pure `.galahlab.json` (v11, or v10/v9 which
-   *  upgrade); older product documents are rejected. Keeps the current
-   *  document on failure. */
+  /** Replaces the document from a pure `.galahlab.json` (v12, or v11/v10/v9
+   *  which upgrade through the embedded graph migration); older product
+   *  documents are rejected. Keeps the current document on failure. */
   bool LoadGraphDocumentJson(const std::string& json, std::string& error);
 
   /** Replaces the graph description (used when the DSP module receives one

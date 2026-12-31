@@ -602,6 +602,11 @@ GalahLab::GalahLab(const InstanceInfo& info)
       mDirty = true;
       RefreshStatus();
     };
+    canvasControl->OnNameChanged = [this](std::uint64_t)
+    {
+      mDirty = true;
+      RefreshStatus();
+    };
     canvasControl->OnExplodeSubgraph = [this](std::uint64_t nodeId)
     { ExplodeSubgraphNode(nodeId); };
     canvasControl->OnParameterChanged =

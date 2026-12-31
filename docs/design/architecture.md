@@ -1,6 +1,6 @@
 # Architecture and current state
 
-**Last reviewed:** 2026-12-30.
+**Last reviewed:** 2026-12-31.
 **Maintenance:** keep this document current whenever the library/tool layout,
 dependency direction, host flow, registries or active work pointers change. It
 describes the current shape; exact serialized versions and policies live only
@@ -35,9 +35,12 @@ galah (headless DSP, graph, runtime)
 ## Core graph flow
 
 1. **Edit/document layer:** `GraphDocument` (GalahLab/Studio) stores node
-   positions, exposure nodes, file wires and control wires and serializes the
-   pure lab document. `GraphDesc` is the compiled description (nodes,
-   parameters, wires, endpoints, control/file wires).
+   positions and display names, exposure nodes, file wires and control wires
+   and serializes the pure lab document. `GraphDesc` is the compiled
+   description (nodes with optional editor-only display names, parameters,
+   wires, endpoints, control/file wires). `NodeDesc::name` is presentation
+   metadata: renaming it does not bump `GraphDocument::Revision` or rebuild
+   the DSP graph.
 2. **Compile:** `Compile(desc, registry)` validates types, parameters, ports,
    layouts, control/file wires and feedback cycles and produces an immutable
    `RuntimeGraph` with processors, buffers, schedule and PDC delay lines.
@@ -104,9 +107,12 @@ the standard registry entries.
   effects-chain/pedal-board remains (unstarted, awaiting product adoption).
   The packaged NAM/IR defaults follow-up closed on 2026-12-30.
 - Normalization plan (`docs/plans/level-calibration.md`): graph level
-  calibration/normalization (`level_start` + `normalize`, shared offline
-  calibration pass, node names/format bump) planned, not started; Phase 0 is
-  first and G12 waits until it is done or paused.
+  calibration/normalization (`level_probe` + `level_normalize`, shared offline
+  calibration pass). Phase 0 (node display names, graph chunk/JSON v10,
+  GalahLab document v12, inline name row) is implemented and built/tested with
+  layout capture; interactive rename click check remains before closing the
+  phase. Phase 1 (calibration math) is next; G12 waits until the plan is done
+  or paused.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the

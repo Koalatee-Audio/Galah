@@ -249,8 +249,10 @@ float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& 
       : (galah::IsFileExposedNodeType(info.typeId)
            ? kRowHeight * static_cast<float>(kFileExposureRowCount)
            : 0.f);
-  return kHeaderHeight + kRowHeight * static_cast<float>(BodyRows(parameterCount)) +
-         exposureRows + fileRows + kFooterHeight + 6.f;
+  // The first body row is the editable node-name row; parameters follow.
+  return kHeaderHeight + kRowHeight +
+         kRowHeight * static_cast<float>(BodyRows(parameterCount)) + exposureRows + fileRows +
+         kFooterHeight + 6.f;
 }
 
 IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
@@ -276,12 +278,62 @@ IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
   return IRECT(position.x, position.y, position.x + kNodeWidth, position.y + height);
 }
 
+IRECT GraphCanvasControl::NameRowBounds(std::uint64_t id) const
+{
+  const IRECT bounds = NodeBounds(id);
+  const float top = bounds.T + kHeaderHeight;
+  return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
+}
+
+IRECT GraphCanvasControl::NameValueBounds(std::uint64_t id) const
+{
+  const IRECT bounds = NameRowBounds(id);
+  return bounds.GetFromRight(std::min(150.f, bounds.W() * 0.7f)).GetPadded(0.f, -3.f, 0.f, -3.f);
+}
+
+void GraphCanvasControl::ApplyNodeName(const std::string& text)
+{
+  const std::uint64_t nodeId = mActiveNameNode;
+  mActiveNameNode = 0;
+
+  const NodeDesc* node = FindNode(nodeId);
+
+  if (node == nullptr)
+    return;
+
+  // Trim surrounding whitespace so a blank entry clears the name and a typed
+  // label has no accidental padding.
+  std::string name = text;
+  const std::size_t first = name.find_first_not_of(" \t\r\n");
+
+  if (first == std::string::npos)
+  {
+    name.clear();
+  }
+  else
+  {
+    const std::size_t last = name.find_last_not_of(" \t\r\n");
+    name = name.substr(first, last - first + 1);
+  }
+
+  if (node->name == name)
+    return;
+
+  if (OnBeforeEdit)
+    OnBeforeEdit("name:" + std::to_string(nodeId));
+
+  if (mDocument.SetNodeName(nodeId, name) && OnNameChanged)
+    OnNameChanged(nodeId);
+}
+
 IRECT GraphCanvasControl::ParameterRowBounds(std::uint64_t id, int row) const
 {
   const IRECT bounds = NodeBounds(id);
   // Control sockets sit just outside the row's left and right ends; audio
-  // ports are on the top/bottom edges of the node.
-  const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(row);
+  // ports are on the top/bottom edges of the node. Row 0 of the body is the
+  // node-name row, so parameters start one row lower.
+  const float top =
+    bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(row + 1);
   return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
 
@@ -309,7 +361,7 @@ IRECT GraphCanvasControl::ExposureRowBounds(std::uint64_t id, int row) const
   const int parameterRows = static_cast<int>(mCatalog.Parameters(*node).size());
   const IRECT bounds = NodeBounds(id);
   const float top =
-    bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(parameterRows + row);
+    bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(parameterRows + row + 1);
   return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
 
@@ -794,7 +846,7 @@ IRECT GraphCanvasControl::FileIconBounds(std::uint64_t id) const
     node != nullptr && mCatalog.Find(node->typeId) != nullptr
       ? BodyRows(static_cast<int>(mCatalog.Parameters(*node).size()))
       : 1;
-  const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(rows);
+  const float top = bounds.T + kHeaderHeight + kRowHeight * static_cast<float>(rows + 1);
   return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
 }
 
@@ -811,8 +863,10 @@ std::pair<float, float> GraphCanvasControl::FileSocketCenter(std::uint64_t id,
 
   if (output)
   {
-    // Exposed-file source socket on the right edge of the first body row.
-    return {bounds.R + kSocketOffset, bounds.T + kHeaderHeight + 0.5f * kRowHeight};
+    // Exposed-file source socket on the right edge of the first parameter row
+    // (below the name row).
+    return {bounds.R + kSocketOffset,
+            bounds.T + kHeaderHeight + 1.5f * kRowHeight};
   }
 
   // Loader destination socket on the left edge of its file row.
@@ -1915,6 +1969,14 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
         return {node.id, -1, row, false, false};
     }
 
+    if (NameValueBounds(node.id).Contains(x, y))
+    {
+      Hit hit;
+      hit.node = node.id;
+      hit.name = true;
+      return hit;
+    }
+
     if (galah::IsExposedNodeType(node.typeId) || galah::IsFileExposedNodeType(node.typeId))
     {
       const int exposureRows = galah::IsFileExposedNodeType(node.typeId)
@@ -2095,8 +2157,12 @@ void GraphCanvasControl::Draw(IGraphics& g)
                     selected ? 2.f : 1.f);
 
     // An exposed node shows its configured name on an accented header with a
-    // pin; ordinary nodes stay plain.
-    std::string title = UpperCase(node.typeId);
+    // pin; ordinary nodes stay plain. A custom node name wins over both the
+    // type title and the exposure name. Whenever the header title differs from
+    // the type title, the type stays visible as a small dim caption beneath it
+    // so a renamed node is never ambiguous.
+    const std::string typeTitle = UpperCase(node.typeId);
+    std::string title = typeTitle;
 
     if (exposedValue)
     {
@@ -2111,8 +2177,29 @@ void GraphCanvasControl::Draw(IGraphics& g)
                  kIconRiPushpinFill, headerBounds.GetFromLeft(24.f));
     }
 
-    g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
-               title.c_str(), headerBounds.GetPadded(-22.f, 0.f, -22.f, 0.f));
+    if (!node.name.empty())
+      title = node.name;
+
+    if (title != typeTitle)
+    {
+      const IRECT textBounds = headerBounds.GetPadded(-22.f, 2.f, -22.f, 2.f);
+      const IRECT primaryBounds = textBounds.GetFromTop(textBounds.H() * 0.58f);
+      const IRECT typeBounds = textBounds.GetReducedFromTop(textBounds.H() * 0.58f);
+      const IText primaryText =
+        IText(mTheme.textNormal, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
+      const IText typeText =
+        IText(mTheme.textSmall * 0.85f, EAlign::Center, mTheme.dimText).WithFont(mTheme.fontBody);
+      g.DrawText(primaryText,
+                 FitText(g, title.c_str(), primaryText, primaryBounds.W()).Get(),
+                 primaryBounds);
+      g.DrawText(typeText, FitText(g, typeTitle.c_str(), typeText, typeBounds.W()).Get(),
+                 typeBounds);
+    }
+    else
+    {
+      g.DrawText(IText(mTheme.textNormal, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody),
+                 title.c_str(), headerBounds.GetPadded(-22.f, 0.f, -22.f, 0.f));
+    }
 
     if (info != nullptr)
     {
@@ -2132,6 +2219,26 @@ void GraphCanvasControl::Draw(IGraphics& g)
 
     if (info == nullptr)
       continue;
+
+    const IText labelText =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+    const IText valueText =
+      IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
+
+    // Editable display-name row at the top of the body; empty means the header
+    // falls back to the type title.
+    {
+      const IRECT rowBounds = NameRowBounds(node.id).GetTranslated(offsetX, offsetY);
+      const IRECT valueBounds = NameValueBounds(node.id).GetTranslated(offsetX, offsetY);
+      g.DrawText(labelText, "name",
+                 rowBounds.GetReducedFromRight(valueBounds.W() + 6.f));
+      g.FillRoundRect(mTheme.background, valueBounds, 3.f);
+
+      if (!node.name.empty())
+        g.DrawText(valueText,
+                   FitText(g, node.name.c_str(), valueText, valueBounds.W() - 6.f).Get(),
+                   valueBounds);
+    }
 
     const NodePorts ports = mCatalog.Ports(node);
     const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(node);
@@ -2179,10 +2286,6 @@ void GraphCanvasControl::Draw(IGraphics& g)
       const int exposureRows = fileExposure ? kFileExposureRowCount : kExposureRowCount;
       const char* const* labels =
         fileExposure ? kFileExposureRowLabels : kExposureRowLabels;
-      const IText labelText =
-        IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
-      const IText valueText =
-        IText(mTheme.textSmall, EAlign::Center, mTheme.text).WithFont(mTheme.fontBody);
 
       for (int row = 0; row < exposureRows; ++row)
       {
@@ -2650,6 +2753,26 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     return;
   }
 
+  if (hit.name)
+  {
+    const NodeDesc* node = FindNode(hit.node);
+    IGraphics* ui = GetUI();
+
+    if (node != nullptr && ui != nullptr)
+    {
+      const IRECT valueBounds =
+        NameValueBounds(hit.node).GetTranslated(mRECT.L - mPanX, mRECT.T - mPanY);
+      const IText entryText = IText(mTheme.textSmall, EAlign::Center, mTheme.text)
+                                .WithTEColors(mTheme.background, mTheme.text)
+                                .WithFont(mTheme.fontBody);
+      mActiveNameNode = hit.node;
+      ui->CreateTextEntry(*this, entryText, valueBounds, node->name.c_str(), 0);
+    }
+
+    SetDirty(false);
+    return;
+  }
+
   if (hit.exposure >= 0)
   {
     const NodeDesc* node = FindNode(hit.node);
@@ -3040,7 +3163,11 @@ void GraphCanvasControl::OnMouseOut()
 
 void GraphCanvasControl::OnTextEntryCompletion(const char* str, int /*valIdx*/)
 {
-  if (mActiveExposureNode != 0 && mActiveExposureField >= 0)
+  if (mActiveNameNode != 0)
+  {
+    ApplyNodeName(str != nullptr ? str : "");
+  }
+  else if (mActiveExposureNode != 0 && mActiveExposureField >= 0)
   {
     ApplyExposureText(str != nullptr ? str : "");
     mActiveExposureNode = 0;

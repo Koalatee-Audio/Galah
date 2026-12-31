@@ -13,6 +13,7 @@ void RunGraphJsonChecks()
     graph.nodes.resize(2);
     graph.nodes[0].id = 5;
     graph.nodes[0].typeId = "gain";
+    graph.nodes[0].name = "Input trim";
     graph.nodes[0].parameters = {{"gain", 0.25}};
     graph.nodes[1].id = 9;
     graph.nodes[1].typeId = "svf";
@@ -32,8 +33,10 @@ void RunGraphJsonChecks()
     CHECK(error.message.empty());
     CHECK_EQ(loaded.nodes.size(), 2u);
     CHECK_EQ(loaded.nodes[0].id, 5u);
+    CHECK_EQ(loaded.nodes[0].name, std::string("Input trim"));
     CHECK_EQ(loaded.nodes[1].id, 9u);
     CHECK_EQ(loaded.nodes[1].typeId, std::string("svf"));
+    CHECK_EQ(loaded.nodes[1].name, std::string(""));
     CHECK_EQ(loaded.nodes[1].parameters.size(), 2u);
     CHECK_EQ(loaded.nodes[1].parameters[0].id, std::string("frequency"));
     CHECK_EQ(loaded.nodes[1].parameters[0].value, 500.0);
@@ -53,6 +56,34 @@ void RunGraphJsonChecks()
     CHECK(loaded.wires.empty());
     CHECK(loaded.inputs.empty());
     CHECK(loaded.outputs.empty());
+  }
+
+  // An unnamed node omits the optional "name" key; a v9 document upgrades
+  // with empty names and never reinterprets a stray name field.
+  {
+    galah::GraphDesc graph;
+    graph.nodes.resize(1);
+    graph.nodes[0].id = 1;
+    graph.nodes[0].typeId = "gain";
+    const std::string json = galah::SaveGraphJson(graph);
+    CHECK(json.find("\"name\"") == std::string::npos);
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson(
+      "{\"version\": 9, \"nodes\": [{\"id\": 1, \"type\": \"gain\", "
+      "\"name\": \"Stray\"}]}",
+      loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 1u);
+
+    if (loaded.nodes.size() == 1)
+      CHECK_EQ(loaded.nodes[0].name, std::string(""));
+
+    CHECK(!galah::LoadGraphJson(
+      "{\"version\": 10, \"nodes\": [{\"id\": 1, \"type\": \"gain\", "
+      "\"name\": 5}]}",
+      loaded, error));
+    CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
   }
 
   // Malformed JSON is rejected and the target kept.
