@@ -62,6 +62,17 @@ struct NodePorts
   std::vector<std::string> outputNames;
 };
 
+/** One file connection slot exposed by a subgraph node. */
+struct NodeFileSlot
+{
+  /** Slot key stored in file wires and the node's state map. */
+  std::string slot;
+  /** Human-readable label from the inner exposed_file node. */
+  std::string label;
+  /** File dialog extension without the dot. */
+  std::string extension;
+};
+
 /**
  * Ports and parameter declarations per type, resolved once by instantiating
  * the registered processors (they are cheap to create: no audio setup yet).
@@ -117,11 +128,21 @@ public:
     mParameterCache.clear();
   }
 
+  /** Resolver for a subgraph node's exposed file slots (inner exposed_file
+   *  nodes), so the parent canvas can draw and connect their file points. */
+  void SetSubgraphFileSlotsResolver(
+    std::function<std::vector<NodeFileSlot>(const NodeDesc&)> resolver)
+  {
+    mSubgraphFileSlots = std::move(resolver);
+    mFileSlotCache.clear();
+  }
+
   /** Drops cached shape data (for example after a subgraph file was reloaded). */
   void ClearPortCache()
   {
     mPortCache.clear();
     mParameterCache.clear();
+    mFileSlotCache.clear();
   }
 
   const NodeTypeInfo* Find(const std::string& typeId) const
@@ -154,6 +175,23 @@ public:
 
     const NodeTypeInfo* info = Find(node.typeId);
     return info != nullptr ? info->parameters : mEmptyParameters;
+  }
+
+  /** Exposed file slots of a subgraph node, cached by referenced lab path. */
+  const std::vector<NodeFileSlot>& FileSlots(const NodeDesc& node) const
+  {
+    if (galah::IsSubgraphNodeType(node.typeId) && mSubgraphFileSlots)
+    {
+      const std::string key = "subgraph|" + node.subgraphPath;
+      const auto cached = mFileSlotCache.find(key);
+
+      if (cached != mFileSlotCache.end())
+        return cached->second;
+
+      return mFileSlotCache.emplace(key, mSubgraphFileSlots(node)).first->second;
+    }
+
+    return mEmptyFileSlots;
   }
 
   /**
@@ -221,9 +259,12 @@ private:
   std::map<std::string, NodeTypeInfo> mTypes;
   mutable std::map<std::string, NodePorts> mPortCache;
   mutable std::map<std::string, std::vector<ParameterDesc>> mParameterCache;
+  mutable std::map<std::string, std::vector<NodeFileSlot>> mFileSlotCache;
   std::vector<ParameterDesc> mEmptyParameters;
+  std::vector<NodeFileSlot> mEmptyFileSlots;
   std::function<NodePorts(const NodeDesc&)> mSubgraphPorts;
   std::function<std::vector<ParameterDesc>(const NodeDesc&)> mSubgraphParameters;
+  std::function<std::vector<NodeFileSlot>(const NodeDesc&)> mSubgraphFileSlots;
 };
 
 /**

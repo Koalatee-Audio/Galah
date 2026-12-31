@@ -195,11 +195,6 @@ bool GraphCanvasControl::IsParameterDriven(std::uint64_t nodeId,
   if (node == nullptr)
     return false;
 
-  // Parameters shown on a subgraph node are bindings into the referenced lab,
-  // not values the main file edits.
-  if (galah::IsSubgraphNodeType(node->typeId))
-    return true;
-
   for (const galah::ParameterDesc& desc : mCatalog.Parameters(*node))
   {
     if (desc.id == parameterId &&
@@ -281,12 +276,13 @@ void GraphCanvasControl::SetCalibratingNode(std::uint64_t nodeId)
 }
 
 float GraphCanvasControl::NodeHeight(const NodeTypeInfo& info, const NodePorts& ports,
-                                     int parameterCount) const
+                                     int parameterCount, int subgraphFileSlots) const
 {
   (void)ports;
   const float fileRows =
     (info.fileStateKey.empty() ? 0.f : kRowHeight) +
-    (info.defaultStateKey.empty() ? 0.f : kRowHeight);
+    (info.defaultStateKey.empty() ? 0.f : kRowHeight) +
+    kRowHeight * static_cast<float>(std::max(0, subgraphFileSlots));
   const float exposureRows =
     galah::IsExposedNodeType(info.typeId)
       ? kRowHeight * static_cast<float>(kExposureRowCount)
@@ -317,7 +313,8 @@ IRECT GraphCanvasControl::NodeBounds(std::uint64_t id) const
 
     if (info != nullptr)
       height = NodeHeight(*info, mCatalog.Ports(*node),
-                          static_cast<int>(mCatalog.Parameters(*node).size()));
+                          static_cast<int>(mCatalog.Parameters(*node).size()),
+                          static_cast<int>(mCatalog.FileSlots(*node).size()));
   }
 
   return IRECT(position.x, position.y, position.x + kNodeWidth, position.y + height);
@@ -968,8 +965,31 @@ IRECT GraphCanvasControl::DefaultFileIconBounds(std::uint64_t id) const
   return fileRow.GetTranslated(0.f, kRowHeight);
 }
 
+IRECT GraphCanvasControl::SubgraphFileRowBounds(std::uint64_t id, int slotIndex) const
+{
+  const NodeDesc* node = FindNode(id);
+
+  if (node == nullptr || mCatalog.Find(node->typeId) == nullptr || slotIndex < 0)
+    return IRECT();
+
+  const NodeTypeInfo* info = mCatalog.Find(node->typeId);
+
+  if (info == nullptr)
+    return IRECT();
+
+  const int parameterRows = static_cast<int>(mCatalog.Parameters(*node).size());
+  const int bodyRows = BodyRows(parameterRows);
+  const int genericFileRows = (info->fileStateKey.empty() ? 0 : 1) +
+                              (info->defaultStateKey.empty() ? 0 : 1);
+  const IRECT bounds = NodeBounds(id);
+  const float top = bounds.T + kHeaderHeight +
+                    kRowHeight * static_cast<float>(bodyRows + 1 + genericFileRows + slotIndex);
+  return IRECT(bounds.L + kParameterInset, top, bounds.R - kParameterInset, top + kRowHeight);
+}
+
 std::pair<float, float> GraphCanvasControl::FileSocketCenter(std::uint64_t id,
-                                                             bool output) const
+                                                             bool output,
+                                                             const std::string& slot) const
 {
   const IRECT bounds = NodeBounds(id);
 
@@ -979,6 +999,19 @@ std::pair<float, float> GraphCanvasControl::FileSocketCenter(std::uint64_t id,
     // (below the name row).
     return {bounds.R + kSocketOffset,
             bounds.T + kHeaderHeight + 1.5f * kRowHeight};
+  }
+
+  const NodeDesc* node = FindNode(id);
+
+  if (node != nullptr && galah::IsSubgraphNodeType(node->typeId) && !slot.empty())
+  {
+    const std::vector<NodeFileSlot>& slots = mCatalog.FileSlots(*node);
+
+    for (int index = 0; index < static_cast<int>(slots.size()); ++index)
+    {
+      if (slots[static_cast<std::size_t>(index)].slot == slot)
+        return {bounds.L - kSocketOffset, SubgraphFileRowBounds(id, index).MH()};
+    }
   }
 
   // Loader destination socket on the left edge of its file row.
@@ -1042,9 +1075,10 @@ GraphCanvasControl::WireEnd GraphCanvasControl::ControlEnd(
 }
 
 GraphCanvasControl::WireEnd GraphCanvasControl::FileEnd(std::uint64_t nodeId,
-                                                         bool output) const
+                                                         bool output,
+                                                         const std::string& slot) const
 {
-  const auto point = FileSocketCenter(nodeId, output);
+  const auto point = FileSocketCenter(nodeId, output, slot);
   WireEnd end;
   end.x = point.first;
   end.y = point.second;
@@ -1685,7 +1719,7 @@ IRECT GraphCanvasControl::FileWireDeleteBounds(const FileWire& wire) const
   if (from == 0 || to == 0)
     return IRECT();
 
-  const WirePath path = RouteWire(FileEnd(from, true), FileEnd(to, false));
+  const WirePath path = RouteWire(FileEnd(from, true), FileEnd(to, false, wire.toSlot));
   return DeleteBoundsAt(WireMidpoint(path));
 }
 
@@ -1752,7 +1786,7 @@ GraphDocument::Position GraphCanvasControl::SpawnPosition(const NodeTypeInfo& in
 {
   const float width = kNodeWidth;
   const float height = NodeHeight(info, NodePorts{},
-                                   static_cast<int>(info.parameters.size()));
+                                   static_cast<int>(info.parameters.size()), 0);
   const IRECT view(mPanX, mPanY, mPanX + mRECT.W(), mPanY + mRECT.H());
   const IRECT usable = view.GetPadded(-kNodeOuterMargin);
   const GraphDocument::Position center = CenterPosition(width, height);
@@ -2071,6 +2105,27 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
       }
     }
 
+    if (galah::IsSubgraphNodeType(node.typeId))
+    {
+      const std::vector<NodeFileSlot>& slots = mCatalog.FileSlots(node);
+
+      for (const NodeFileSlot& slot : slots)
+      {
+        const auto socket = FileSocketCenter(node.id, false, slot.slot);
+
+        if (Distance(x, y, socket.first, socket.second) <= kControlSocketHit)
+        {
+          Hit hit;
+          hit.node = node.id;
+          hit.fileNode = node.id;
+          hit.fileOutput = false;
+          hit.fileSlot = slot.slot;
+          hit.fileExtension = slot.extension;
+          return hit;
+        }
+      }
+    }
+
     const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(node);
 
     // Control sockets sit just inside each parameter row's left and right
@@ -2160,6 +2215,24 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
       hit.node = node.id;
       hit.calibrate = true;
       return hit;
+    }
+
+    if (galah::IsSubgraphNodeType(node.typeId))
+    {
+      const std::vector<NodeFileSlot>& slots = mCatalog.FileSlots(node);
+
+      for (int slotIndex = 0; slotIndex < static_cast<int>(slots.size()); ++slotIndex)
+      {
+        if (SubgraphFileRowBounds(node.id, slotIndex).Contains(x, y))
+        {
+          Hit hit;
+          hit.node = node.id;
+          hit.file = true;
+          hit.fileSlot = slots[static_cast<std::size_t>(slotIndex)].slot;
+          hit.fileExtension = slots[static_cast<std::size_t>(slotIndex)].extension;
+          return hit;
+        }
+      }
     }
 
     if (!info->fileStateKey.empty() && FileIconBounds(node.id).Contains(x, y))
@@ -2259,7 +2332,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
       continue;
 
     const bool hovered = mHoverFileWire == index;
-    DrawWire(g, FileEnd(fromId, true), FileEnd(toId, false), mTheme.accent,
+    DrawWire(g, FileEnd(fromId, true), FileEnd(toId, false, wire.toSlot), mTheme.accent,
              hovered ? 2.2f : 1.5f);
   }
 
@@ -2502,6 +2575,32 @@ void GraphCanvasControl::Draw(IGraphics& g)
       g.DrawCircle(mTheme.dimText, sx, sy, kControlSocketRadius, nullptr, 1.f);
     }
 
+    if (galah::IsSubgraphNodeType(node.typeId))
+    {
+      const std::vector<NodeFileSlot>& slots = mCatalog.FileSlots(node);
+
+      for (const NodeFileSlot& slot : slots)
+      {
+        const auto socket = FileSocketCenter(node.id, false, slot.slot);
+        bool connected = false;
+
+        for (const FileWire& wire : graph.fileWires)
+        {
+          if (wire.toNode == mDocument.IndexOf(node.id) && wire.toSlot == slot.slot)
+          {
+            connected = true;
+            break;
+          }
+        }
+
+        const float sx = socket.first + offsetX;
+        const float sy = socket.second + offsetY;
+        g.DrawLine(mTheme.dimText, bounds.L, sy, sx, sy, nullptr, 2.f);
+        g.FillCircle(connected ? mTheme.accent : mTheme.panel, sx, sy, kControlSocketRadius);
+        g.DrawCircle(mTheme.dimText, sx, sy, kControlSocketRadius, nullptr, 1.f);
+      }
+    }
+
     // A disabled node (manually, or behind an unselected structural switch)
     // runs as silence: dim the body, but keep its controls editable so it can
     // be set up before it is switched back on.
@@ -2555,6 +2654,30 @@ void GraphCanvasControl::Draw(IGraphics& g)
       g.DrawText(defaultText,
                  FitText(g, name.c_str(), defaultText, defaultRow.W() - 24.f).Get(),
                  defaultRow.GetReducedFromLeft(24.f));
+    }
+
+    if (galah::IsSubgraphNodeType(node.typeId))
+    {
+      const std::vector<NodeFileSlot>& slots = mCatalog.FileSlots(node);
+
+      for (int slotIndex = 0; slotIndex < static_cast<int>(slots.size()); ++slotIndex)
+      {
+        const NodeFileSlot& slot = slots[static_cast<std::size_t>(slotIndex)];
+        const IRECT row =
+          SubgraphFileRowBounds(node.id, slotIndex).GetTranslated(offsetX, offsetY);
+        g.DrawText(
+          IText(mTheme.textNormal, EAlign::Center, mTheme.accent).WithFont(kRemixIconFont),
+          kIconRiFolderLine, row.GetFromLeft(20.f));
+        const auto selected = node.state.find(slot.slot);
+        const std::string name =
+          selected != node.state.end() && !selected->second.empty()
+            ? slot.label + ": " + FileName(selected->second)
+            : slot.label + ": (no file)";
+        const IText slotText =
+          IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+        g.DrawText(slotText, FitText(g, name.c_str(), slotText, row.W() - 24.f).Get(),
+                   row.GetReducedFromLeft(24.f));
+      }
     }
 
     IconButtonControl::DrawGlyph(
@@ -2891,8 +3014,13 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     const NodeDesc* node = FindNode(hit.node);
     const NodeTypeInfo* info = node != nullptr ? mCatalog.Find(node->typeId) : nullptr;
 
-    if (info != nullptr && OnRequestFile)
-      OnRequestFile(hit.node, info->fileStateKey, info->fileExtension);
+    if (OnRequestFile)
+    {
+      if (!hit.fileSlot.empty())
+        OnRequestFile(hit.node, hit.fileSlot, hit.fileExtension);
+      else if (info != nullptr)
+        OnRequestFile(hit.node, info->fileStateKey, info->fileExtension);
+    }
 
     SetDirty(false);
     return;
@@ -3169,13 +3297,17 @@ void GraphCanvasControl::OnMouseUp(float x, float y, const IMouseMod& /*mod*/)
     {
       const NodeDesc* target = FindNode(hit.fileNode);
       const NodeTypeInfo* info = target != nullptr ? mCatalog.Find(target->typeId) : nullptr;
+      const std::string slot =
+        !hit.fileSlot.empty() ? hit.fileSlot
+                              : ((info != nullptr && info->fileSlot) ? std::string("file")
+                                                                     : std::string());
 
-      if (info != nullptr && info->fileSlot)
+      if (!slot.empty())
       {
         if (OnBeforeEdit)
           OnBeforeEdit("graph");
 
-        changed = mDocument.ConnectFile(mFileFromNode, hit.fileNode, "file");
+        changed = mDocument.ConnectFile(mFileFromNode, hit.fileNode, slot);
       }
     }
 
@@ -3271,7 +3403,7 @@ void GraphCanvasControl::OnMouseOver(float x, float y, const IMouseMod& mod)
       if (from == 0 || to == 0)
         continue;
 
-      const WirePath path = RouteWire(FileEnd(from, true), FileEnd(to, false));
+      const WirePath path = RouteWire(FileEnd(from, true), FileEnd(to, false, wire.toSlot));
       const float distance = WireDistance(path, worldX, worldY);
 
       if (distance < nearest)

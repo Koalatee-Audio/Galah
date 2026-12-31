@@ -42,6 +42,8 @@ public:
   std::vector<ParameterDesc> GetParameterDescs() const override;
   /** Binds the parent's range; it is synced into the inner store. */
   void SetParameterValues(const std::atomic<double>* values) override;
+  /** Composite file slots: "n<index>" for an inner exposed_file node. */
+  bool HasFileSlot(std::string_view slot) const override;
 
   void Prepare(const ProcessSetup& setup) override;
   void Reset() override;

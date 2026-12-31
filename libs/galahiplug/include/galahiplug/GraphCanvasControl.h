@@ -131,6 +131,8 @@ private:
     int fileWire = -1;      // index into GraphDesc::fileWires
     std::uint64_t fileNode = 0;
     bool fileOutput = false;
+    std::string fileSlot;
+    std::string fileExtension;
   };
 
   Hit HitTest(float x, float y) const;
@@ -149,7 +151,8 @@ private:
    *  state. */
   void UpdateLiveValues();
   ::iplug::igraphics::IRECT NodeBounds(std::uint64_t id) const;
-  float NodeHeight(const NodeTypeInfo& info, const NodePorts& ports, int parameterCount) const;
+  float NodeHeight(const NodeTypeInfo& info, const NodePorts& ports, int parameterCount,
+                   int subgraphFileSlots) const;
   ::iplug::igraphics::IRECT NameRowBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT NameValueBounds(std::uint64_t id) const;
   void ApplyNodeName(const std::string& text);
@@ -167,7 +170,9 @@ private:
   ::iplug::igraphics::IRECT CalibrateButtonBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT FileIconBounds(std::uint64_t id) const;
   ::iplug::igraphics::IRECT DefaultFileIconBounds(std::uint64_t id) const;
-  std::pair<float, float> FileSocketCenter(std::uint64_t id, bool output) const;
+  ::iplug::igraphics::IRECT SubgraphFileRowBounds(std::uint64_t id, int slotIndex) const;
+  std::pair<float, float> FileSocketCenter(std::uint64_t id, bool output,
+                                           const std::string& slot = {}) const;
   std::pair<float, float> PortCenter(std::uint64_t id, int port, bool output) const;
 
   /** One wire endpoint plus its outward normal (zero for a free cursor). */
@@ -197,7 +202,7 @@ private:
   WireEnd AudioEnd(std::uint64_t nodeId, int port, bool output) const;
   WireEnd ControlEnd(std::uint64_t nodeId, const std::string& parameterId,
                      bool output) const;
-  WireEnd FileEnd(std::uint64_t nodeId, bool output) const;
+  WireEnd FileEnd(std::uint64_t nodeId, bool output, const std::string& slot = {}) const;
   /** Smooth direct curve when it clears the nodes, otherwise a rounded
    *  orthogonal route around them. */
   WirePath RouteWire(const WireEnd& from, const WireEnd& to) const;

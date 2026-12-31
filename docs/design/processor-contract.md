@@ -145,7 +145,7 @@ reports `mixer2`/`mixer4` for its configured input count.
 | `RandomNode` | `random` | no audio ports | `trigger`, `out` (`Output`) | holds a deterministic random value in -1..1 refreshed on rising Trigger edges; Reset restarts the same sequence |
 | `IsMonoNode` | `is_mono` | no audio ports | `out` (Boolean `Output`) | 1 when the containing graph's external input layout is mono, else 0; layout delivered by `Compile` via `SetGraphInputLayout` |
 | `IsStereoNode` | `is_stereo` | no audio ports | `out` (Boolean `Output`) | 1 when the containing graph's external input layout is stereo, else 0; mutually exclusive with `is_mono` |
-| `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor |
+| `RuntimeGraph` | `graph` | the document's external inputs and outputs | the nested flattened namespace | a compiled graph is itself a processor; as a composite node it exposes inner `exposed_file` nodes as file slots `n<innerIndex>` |
 
 **2026-12-27 split (implemented; legacy formats removed).** `value` remains an internal
 value source. `exposed_value` and `exposed_output` become explicit
@@ -412,10 +412,13 @@ Implemented in `galah/GraphState.h`:
   no v1 documents.
 - File selection: `exposed_file` nodes carry `FileExposureConfig` inline;
   `GraphDesc::fileWires` targets a loader node's `"file"` slot (validated
-  against `Processor::HasFileSlot`). The selected absolute path stays in the
-  target node's opaque state (`state["file"]`) and is the only loader state
-  carried by host state and presets; host restore keeps it and overlays
-  design-owned state from the current archive. An optional `state["default"]`
+  against `Processor::HasFileSlot`). A composite/subgraph node accepts slot
+  `n<innerIndex>` for each inner `exposed_file`; the selected path is stored in
+  the parent subgraph node's state under that slot key and copied into the
+  inner loader's file slot when the subgraph compiles. The selected absolute
+  path stays in the target node's opaque state (`state["file"]`) and is the
+  only loader state carried by host state and presets; host restore keeps it
+  and overlays design-owned state from the current archive. An optional `state["default"]`
   is the design-time fallback when `state["file"]` is unset: a plain filesystem
   path, or a `resources/<path>` entry from the product archive. Archive
   resources load from the archive bytes by the main-thread rebuild through

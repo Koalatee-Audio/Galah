@@ -1087,6 +1087,111 @@ void RunProductRuntimeChecks()
     runtime.Collect();
   }
 
+  // A subgraph exposes inner exposed_file nodes as file slots ("n<index>");
+  // a parent exposed_file wired to that slot writes the parent subgraph state
+  // and propagates the path into the inner loader on rebuild.
+  {
+    class StateGainProcessor final : public galah::Processor
+    {
+    public:
+      explicit StateGainProcessor(double gain) : mGain(gain) {}
+
+      std::string_view TypeId() const override { return "state_gain"; }
+      int NumInputPorts() const override { return 1; }
+      int NumOutputPorts() const override { return 1; }
+      galah::ChannelLayout InputLayout(int) const override { return galah::ChannelLayout::Mono; }
+      galah::ChannelLayout OutputLayout(int) const override { return galah::ChannelLayout::Mono; }
+      bool HasFileSlot(std::string_view slot) const override { return slot == "file"; }
+      void Prepare(const galah::ProcessSetup&) override {}
+      void Reset() override {}
+      void Process(const galah::ProcessContext& context, galah::AudioBlock* const* inputs,
+                   galah::AudioBlock* const* outputs) override
+      {
+        for (int frame = 0; frame < context.numFrames; ++frame)
+          outputs[0]->Channel(0)[frame] = inputs[0]->Channel(0)[frame] * mGain;
+      }
+
+    private:
+      double mGain = 1.0;
+    };
+
+    galah::ProcessorRegistry probeRegistry;
+    probeRegistry.Register("exposed_file", [](const galah::NodeDesc&)
+                           { return std::make_unique<galah::ExposedFileNode>(); });
+    probeRegistry.Register("state_gain", [](const galah::NodeDesc& node)
+    {
+      const auto it = node.state.find("file");
+      const double gain = it != node.state.end() && it->second == "selected.nam" ? 0.5 : 1.0;
+      return std::make_unique<StateGainProcessor>(gain);
+    });
+
+    galah::iplug::GraphDocument innerGraph;
+    const std::uint64_t innerExposed = innerGraph.AddNode("exposed_file", {0.f, 0.f});
+    const std::uint64_t innerLoader = innerGraph.AddNode("state_gain", {100.f, 0.f});
+    galah::FileExposureConfig innerExposure;
+    innerExposure.id = "innerFile";
+    innerExposure.name = "Inner File";
+    innerExposure.extension = ".nam";
+    CHECK(innerGraph.SetNodeFileExposure(innerExposed, innerExposure));
+    CHECK(innerGraph.SetState(innerLoader, "file", "default.nam"));
+    CHECK(innerGraph.ConnectFile(innerExposed, innerLoader, "file"));
+    innerGraph.SetGraphInput(innerLoader, 0);
+    innerGraph.SetGraphOutput(innerLoader, 0);
+    const std::string innerJson = innerGraph.SaveGraphDocumentJson();
+
+    StudioProject project;
+    project.Product().name = "Subgraph File Product";
+    project.Product().uniqueId = "SbFl";
+    const std::uint64_t outerExposed = project.Graph().AddNode("exposed_file", {0.f, 0.f});
+    galah::FileExposureConfig outerExposure;
+    outerExposure.id = "innerFile";
+    outerExposure.name = "Inner File";
+    outerExposure.extension = ".nam";
+    CHECK(project.Graph().SetNodeFileExposure(outerExposed, outerExposure));
+    const std::uint64_t sub = project.Graph().AddNode("subgraph", {100.f, 0.f});
+    CHECK(project.Graph().SetNodeSubgraph(sub, "inner.galahlab.json"));
+    CHECK(project.Graph().ConnectFile(outerExposed, sub, "n0"));
+    project.Graph().SetGraphInput(sub, 0);
+    project.Graph().SetGraphOutput(sub, 0);
+    project.Labs()["inner.galahlab.json"] =
+      std::vector<unsigned char>(innerJson.begin(), innerJson.end());
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.Prepare(probeRegistry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+    CHECK_EQ(runtime.ExposedFiles().size(), std::size_t{1});
+    CHECK(runtime.ExposedFilePath("innerFile").empty());
+
+    if (runtime.Graph() != nullptr)
+    {
+      auto render = [&runtime]()
+      {
+        double input = 1.0;
+        double output = 0.0;
+        double* inChannels[1] = {&input};
+        double* outChannels[1] = {&output};
+        galah::AudioBlock inBlock{inChannels, 1, 1};
+        galah::AudioBlock outBlock{outChannels, 1, 1};
+        galah::AudioBlock* inPointers[1] = {&inBlock};
+        galah::AudioBlock* outPointers[1] = {&outBlock};
+        runtime.Graph()->Process(galah::ProcessContext{1}, inPointers, outPointers);
+        return output;
+      };
+
+      CHECK_NEAR(render(), 1.0, 1e-12);
+      CHECK(runtime.SetExposedFile("innerFile", "selected.nam"));
+      CHECK(runtime.RebuildRequested());
+      CHECK(runtime.Rebuild(probeRegistry, setup, error));
+      CHECK_NEAR(render(), 0.5, 1e-12);
+      CHECK_EQ(runtime.Document().Description().nodes[1].state.at("n0"),
+               std::string("selected.nam"));
+    }
+
+    runtime.Collect();
+  }
+
   // A missing packaged subgraph is reported clearly before compile fails.
   {
     StudioProject project;

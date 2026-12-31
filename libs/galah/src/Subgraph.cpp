@@ -211,6 +211,32 @@ void RegisterSubgraph(ProcessorRegistry& registry, SubgraphLoader loader)
     if (!shared->load(resolved, json, error) || !shared->parse(json, child, error))
       return nullptr;
 
+    // Parent-selected paths for inner exposed_file slots ("n<index>" keys in
+    // the subgraph node state) override the inner loader's file state.
+    for (std::size_t index = 0; index < child.nodes.size(); ++index)
+    {
+      if (!IsFileExposedNodeType(child.nodes[index].typeId))
+        continue;
+
+      const std::string slot = "n" + std::to_string(index);
+      const auto selected = node.state.find(slot);
+
+      if (selected == node.state.end() || selected->second.empty())
+        continue;
+
+      for (const FileWire& wire : child.fileWires)
+      {
+        if (wire.fromNode != static_cast<int>(index))
+          continue;
+
+        if (wire.toNode >= 0 && wire.toNode < static_cast<int>(child.nodes.size()) &&
+            !wire.toSlot.empty())
+          child.nodes[static_cast<std::size_t>(wire.toNode)].state[wire.toSlot] = selected->second;
+
+        break;
+      }
+    }
+
     SubgraphLoader childLoader = *shared;
     childLoader.currentPath = resolved;
     childLoader.stack = std::make_shared<std::vector<std::string>>(*shared->stack);

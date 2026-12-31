@@ -307,6 +307,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
     [this](const galah::NodeDesc& node) { return SubgraphPorts(node); });
   mCatalog->SetSubgraphParametersResolver(
     [this](const galah::NodeDesc& node) { return SubgraphParameters(node); });
+  mCatalog->SetSubgraphFileSlotsResolver(
+    [this](const galah::NodeDesc& node) { return SubgraphFileSlots(node); });
 
   // Start with a playable in -> gain -> out chain.
   const std::uint64_t initial = mDocument.AddNode("gain", {180.f, 120.f});
@@ -2146,9 +2148,11 @@ std::vector<galah::ParameterDesc> GalahLab::SubgraphParameters(const galah::Node
     // The composite exposes the inner node's flattened path as its parameter
     // id, so a control wire on the parent targets the compiled inner value.
     desc.id = "n" + std::to_string(index) + "/value";
-    desc.name = !config.name.empty()
-                  ? config.name
-                  : (inner.typeId == "exposed_output" ? "Output" : "Value");
+    desc.name = !inner.name.empty()
+                  ? inner.name
+                  : (!config.name.empty()
+                       ? config.name
+                       : (inner.typeId == "exposed_output" ? "Output" : "Value"));
     desc.minValue = config.minValue;
     desc.maxValue = config.maxValue;
     desc.unit = config.unit;
@@ -2179,6 +2183,34 @@ std::vector<galah::ParameterDesc> GalahLab::SubgraphParameters(const galah::Node
   }
 
   return parameters;
+}
+
+std::vector<galah::iplug::NodeFileSlot> GalahLab::SubgraphFileSlots(
+  const galah::NodeDesc& node)
+{
+  std::vector<galah::iplug::NodeFileSlot> slots;
+  const galah::GraphDesc* graph = ResolveSubgraph(node.subgraphPath);
+
+  if (graph == nullptr)
+    return slots;
+
+  for (std::size_t index = 0; index < graph->nodes.size(); ++index)
+  {
+    const galah::NodeDesc& inner = graph->nodes[index];
+
+    if (!galah::IsFileExposedNodeType(inner.typeId))
+      continue;
+
+    galah::iplug::NodeFileSlot slot;
+    slot.slot = "n" + std::to_string(index);
+    slot.label = !inner.name.empty()
+                   ? inner.name
+                   : (!inner.fileExposure.name.empty() ? inner.fileExposure.name : "File");
+    slot.extension = inner.fileExposure.extension;
+    slots.push_back(std::move(slot));
+  }
+
+  return slots;
 }
 
 void GalahLab::ExplodeSubgraphNode(std::uint64_t nodeId)

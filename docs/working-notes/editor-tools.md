@@ -12,7 +12,14 @@ consistent identification. Renaming is editor metadata and does not rebuild
 the audio graph. The canvas dims a node when its own power toggle is off or a
 structural switch disables it; the structural dim mask is cleared while a
 rebuild is pending or failed so a stale compiled graph never dims nodes from
-the current document. Exposed parameters are
+the current document. A subgraph node shows its referenced lab's exposed rows
+labelled by the inner exposed node display name (falling back to the exposure
+name/type), and those rows are normal editable parent bindings unless a
+control wire drives them. Inner `exposed_file` nodes appear as file slot rows
+with destination file sockets (`n<innerIndex>` slot key); selecting a file
+stores the path in the subgraph node state and compiling the subgraph copies
+it into the inner loader's file state, so parent `exposed_file` wires and
+product file selection work through the composite. Exposed parameters are
 explicit `exposed_value`/`exposed_output` nodes configured inline on the
 canvas; exposed files use explicit `exposed_file` nodes. Loader nodes
 (`nam_loader` / `ir_loader`) show both a user file row (`state["file"]`,

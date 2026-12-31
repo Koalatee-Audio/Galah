@@ -109,6 +109,8 @@ private:
   /** Bindable rows of a subgraph node: only the exposed nodes of the
    *  referenced lab, keyed by their inner parameter path. */
   std::vector<galah::ParameterDesc> SubgraphParameters(const galah::NodeDesc& node);
+  /** Exposed file connection slots of a subgraph node. */
+  std::vector<galah::iplug::NodeFileSlot> SubgraphFileSlots(const galah::NodeDesc& node);
   /** Flattens a subgraph node into the current graph. */
   void ExplodeSubgraphNode(std::uint64_t nodeId);
   /** Starts async level calibration for one `level_normalize` node. */

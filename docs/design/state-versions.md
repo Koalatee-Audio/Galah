@@ -84,7 +84,8 @@ needs to expose one adds its own top-level exposed node in the main graph.
 
 File selection is separate from host parameters: `exposed_file` nodes carry
 `FileExposureConfig` inline and connect through `fileWires` to a loader node's
-file slot. The selected absolute path is stored in the loader node's opaque
+file slot or a subgraph node's `n<innerIndex>` slot (an inner exposed_file).
+The selected absolute path is stored in the loader node's opaque
 state (for example `state["file"]` on `nam_loader`/`ir_loader`), so it travels
 with the graph chunk/JSON in host state and presets. An optional
 `state["default"]` is the fallback when `state["file"]` is unset: a plain

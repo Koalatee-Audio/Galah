@@ -2244,6 +2244,30 @@ void RuntimeGraph::SetParameterValues(const std::atomic<double>* values)
   mImpl->parentValues = values;
 }
 
+bool RuntimeGraph::HasFileSlot(std::string_view slot) const
+{
+  if (slot.size() < 2 || slot.front() != 'n')
+    return false;
+
+  int index = 0;
+
+  for (std::size_t position = 1; position < slot.size(); ++position)
+  {
+    const char character = slot[position];
+
+    if (character < '0' || character > '9')
+      return false;
+
+    index = index * 10 + (character - '0');
+
+    if (index > 1000000)
+      return false;
+  }
+
+  return index >= 0 && index < static_cast<int>(mImpl->description.nodes.size()) &&
+         IsFileExposedNodeType(mImpl->description.nodes[static_cast<std::size_t>(index)].typeId);
+}
+
 void RuntimeGraph::Prepare(const ProcessSetup& setup)
 {
   mImpl->Prepare(setup);
