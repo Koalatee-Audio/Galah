@@ -130,6 +130,13 @@ in `galahhost`/`galahiplug`.
 - **Document-driven skin.** A product's `ui.theme` (mode dark/light/custom,
   fonts, palette, type scale) is its only skin source; both the lab preview and
   `galahhost::ProductPlugin` apply it through `galah::iplug::ApplyUiTheme`.
+- **Exposed-node order is shared metadata.** `NodeDesc::displayOrder` is the
+  single display/order source for exposed parameters, files and actions (ties
+  fall back to node index) and determines host parameter order; do not add
+  separate order fields to exposure configs. Paths and slot keys stay tied to
+  the real node index (`n<nodeIndex>`), newly exposed/pasted/exploded nodes
+  append, and reordering is presentation metadata that never bumps
+  `GraphDocument::Revision` or rebuilds DSP.
 - **Keep the node info current.** Every processor type's description and every
   parameter's description feeds the editor's info panel and is aimed at
   people who may not know audio terms. When you add, rename or change a

@@ -23,7 +23,9 @@ Exposed parameters live in the graph as explicit `exposed_value` and
 explicit `exposed_file` node wired to a loader's file socket (`nam_loader` /
 `ir_loader`); exposed actions use an explicit `exposed_action` node wired to a
 `level_normalize` node's `calibrate` action socket, including through subgraph
-action slots. Graph sections can be level-calibrated with `level_probe` and
+action slots. GalahLab's sidebar lists parameters, files and actions in one
+editable display order, which is also the product/host parameter order. Graph
+sections can be level-calibrated with `level_probe` and
 `level_normalize` nodes (GalahLab per-node calibrate button; product UI
 `button`, `icon_button` or Action footswitch bound to `exposed:<id>`), and
 `level_normalize` nodes support opt-in `auto_recalibrate`. A product UI
@@ -58,8 +60,8 @@ pre-split product documents and descriptors are not supported.
 | `examples/ControlGallery` | Visual reference gallery for the `galahiplug` control kit |
 | `examples/std-effects/BinChicken` | First Standard Line product: a pure lab graph plus a studio archive built as APP, VST3 and CLAP |
 | `tests` | Headless unit tests for the libraries, graph formats, studio projects and host runtime |
-| `docs/plans` | Platform plan, pedal vocabulary plan, UI kit follow-up plan and backlog |
-| `docs/design` | State formats (`state-versions.md`) and processor contract (`processor-contract.md`) |
+| `docs/plans` | Platform plan, level-calibration plan and backlog |
+| `docs/design` | Architecture (`architecture.md`), state formats (`state-versions.md`), processor contract (`processor-contract.md`) and UI element lookup (`ui-elements.md`) |
 | `docs/working-notes` | Subject guides for working on Galah: build/tests, tools, capture, formats, host, iPlug2 and assets |
 | `installer` + `scripts` | Inno Setup script, capture/validation helpers and installer build script |
 

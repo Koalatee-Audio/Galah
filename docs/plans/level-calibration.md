@@ -12,19 +12,23 @@ for workspace modes and scratch-file rules.
 
 ## How to pick this up
 
-1. Read `AGENTS.md`, `.agent/AGENT_INSTRUCTIONS.md`,
-   `docs/design/processor-contract.md` and `docs/design/state-versions.md`.
-2. The checkout is currently on `Develop`; create a feature branch from
-   `Develop` before making edits/commits (never commit on `Develop`/`main`).
+1. All phases below are implemented and checked. Read `AGENTS.md`,
+   `.agent/AGENT_INSTRUCTIONS.md`, `docs/design/processor-contract.md`,
+   `docs/design/state-versions.md` and `docs/design/architecture.md` for the
+   current state and follow-up work.
+2. This plan's work lives on `feature/level-calibration` (branched from
+   `Develop`); never commit on `Develop`/`main`. Create a separate change set
+   for any new follow-up.
 3. Build the baseline:
    ```powershell
    cmake --preset windows-x64
    cmake --build --preset release
    ctest --preset release
    ```
-4. Start with the first unchecked phase below (Phase 0). Keep one change set
-   per phase, tick boxes only after build + tests (+ UI capture/VST3/CLAP where
-   required) pass, and record deviations in the progress log at the bottom.
+4. Keep one change set per follow-up, update any affected checkboxes and
+   append deviations/verification to the progress log at the bottom. The
+   progress log records the completed phases, editor follow-ups and exposed
+   node ordering work.
 5. Before every commit run the docs-sync checklist
    (`.opencode/skills/docs-sync/SKILL.md`).
 

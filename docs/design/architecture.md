@@ -1,6 +1,6 @@
 # Architecture and current state
 
-**Last reviewed:** 2026-12-31.
+**Last reviewed:** 2027-01-01.
 **Maintenance:** keep this document current whenever the library/tool layout,
 dependency direction, host flow, registries or active work pointers change. It
 describes the current shape; exact serialized versions and policies live only
@@ -41,12 +41,17 @@ galah (headless DSP, graph, runtime)
    control/file/action wires). `NodeDesc::name` is presentation metadata and
    also supplies exposed parameter/file/action display names (with
    `Value`/`Output`/`File`/`Action` fallbacks): renaming it does not bump
-   `GraphDocument::Revision` or rebuild the DSP graph. In-memory node
+   `GraphDocument::Revision` or rebuild the DSP graph. `NodeDesc::displayOrder`
+   similarly orders exposed parameters, files and actions (sorted with node
+   index ties) and is the host parameter order; value paths and slot keys stay
+   keyed by the real node index (`n<nodeIndex>`), and GalahLab's sidebar
+   `EXPOSED` list edits this order. In-memory node
    clipboard payloads (`GraphDocument::CopyNodes`/`PasteNodes`) clone selected
-   nodes and remap their internal wires without changing persisted formats.
-   Exposed actions wire to node action slots (`level_normalize` "calibrate" or
-   subgraph action slots `n<innerIndex>`) and product UI actions bind them as
-   `exposed:<id>`.
+   nodes and remap their internal wires without changing persisted formats;
+   pasted and exploded exposed nodes append while preserving relative display
+   order. Exposed actions wire to node action slots (`level_normalize`
+   "calibrate" or subgraph action slots `n<innerIndex>`) and product UI actions
+   bind them as `exposed:<id>`.
 2. **Compile:** `Compile(desc, registry)` validates types, parameters, node
    references, ports, layouts, control/file wires and feedback cycles and
    produces an immutable `RuntimeGraph` with processors, buffers, schedule and
