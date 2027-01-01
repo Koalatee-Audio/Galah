@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "galah/Graph.h"
 #include "galah/Product.h"
@@ -25,6 +26,20 @@ public:
   {
     float x = 0.f;
     float y = 0.f;
+  };
+
+  /** Editor clipboard payload for copy/paste: selected nodes plus every wire
+   *  whose two endpoints are both selected. Wire endpoints are indices into
+   *  this clipboard's node list; positions run parallel to the node list. */
+  struct NodeClipboard
+  {
+    std::vector<galah::NodeDesc> nodes;
+    std::vector<galah::Wire> wires;
+    std::vector<galah::ControlWire> controlWires;
+    std::vector<galah::FileWire> fileWires;
+    std::vector<galah::ActionWire> actionWires;
+    std::vector<Position> positions;
+    bool Empty() const { return nodes.empty(); }
   };
 
   /** Editor-only boundary nodes, not part of GraphDesc::nodes. */
@@ -93,6 +108,18 @@ public:
    *  does not bump Revision() because neither the DSP graph nor the parameter
    *  fields change. */
   bool SetNodeName(std::uint64_t id, const std::string& name);
+
+  /** Copies the requested nodes and any wires between them into a reusable
+   *  clipboard payload. Unknown ids are ignored; boundary nodes are not
+   *  copyable. */
+  NodeClipboard CopyNodes(const std::vector<std::uint64_t>& ids) const;
+
+  /** Pastes a clipboard payload with fresh stable node ids and positions
+   *  shifted by offset. Internal wires are remapped to the new node indices;
+   *  exposed nodes receive fresh unique exposure ids. Returns the new ids in
+   *  clipboard order. */
+  std::vector<std::uint64_t> PasteNodes(const NodeClipboard& clipboard,
+                                        Position offset = {});
 
   /** Position of the node in GraphDesc::nodes, or -1. */
   int IndexOf(std::uint64_t id) const;

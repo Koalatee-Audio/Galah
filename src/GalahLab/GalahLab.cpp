@@ -393,11 +393,13 @@ GalahLab::GalahLab(const InstanceInfo& info)
     // platform's white edit box.
     pGraphics->AttachTextEntryControl();
 
-    // Global undo/redo shortcuts; an open text entry keeps its own undo.
+    // Global editor shortcuts; an open text entry keeps its own undo and an
+    // open modal modal owns the keyboard.
     pGraphics->SetKeyHandlerFunc(
       [this, pGraphics](const IKeyPress& key, bool isUp)
       {
-        if (isUp || !key.C || pGraphics->GetControlInTextEntry() != nullptr)
+        if (isUp || !key.C || pGraphics->GetControlInTextEntry() != nullptr ||
+            mModalStack.Top() != nullptr)
           return false;
 
         if (key.VK == ::iplug::kVK_Z)
@@ -409,6 +411,18 @@ GalahLab::GalahLab(const InstanceInfo& info)
         if (key.VK == ::iplug::kVK_Y)
         {
           Redo();
+          return true;
+        }
+
+        if (key.VK == ::iplug::kVK_C)
+        {
+          CopySelectedNode();
+          return true;
+        }
+
+        if (key.VK == ::iplug::kVK_V)
+        {
+          PasteNodes();
           return true;
         }
 
@@ -1110,6 +1124,7 @@ void GalahLab::NewDocument()
   mCalibrationFingerprints.clear();
   ClearHistories();
   mRequiresPrepareSync.store(false, std::memory_order_release);
+  mPasteSerial = 0;
   mDocumentPath.clear();
   mSubgraphCache.clear();
   if (mCatalog != nullptr)
@@ -1142,6 +1157,53 @@ void GalahLab::RemoveNode(std::uint64_t nodeId)
 
   mDirty = true;
   mGraphDirty = true;
+  RefreshCanvas();
+  RefreshStatus();
+}
+
+void GalahLab::CopySelectedNode()
+{
+  const std::uint64_t id = mDocument.Selected();
+
+  if (id == 0 || mDocument.IndexOf(id) < 0)
+  {
+    mStatus = "select a node to copy";
+    RefreshStatus();
+    return;
+  }
+
+  mNodeClipboard = mDocument.CopyNodes({id});
+
+  if (mNodeClipboard.Empty())
+    return;
+
+  mPasteSerial = 0;
+  mStatus = "copied node #" + std::to_string(id);
+  RefreshStatus();
+}
+
+void GalahLab::PasteNodes()
+{
+  if (mNodeClipboard.Empty())
+  {
+    mStatus = "clipboard is empty";
+    RefreshStatus();
+    return;
+  }
+
+  PushUndo();
+  ++mPasteSerial;
+  const float offset = 24.f * static_cast<float>(mPasteSerial);
+  const std::vector<std::uint64_t> pasted =
+    mDocument.PasteNodes(mNodeClipboard, {offset, offset});
+
+  if (pasted.empty())
+    return;
+
+  mDocument.Select(pasted.back());
+  mGraphDirty = true;
+  mDirty = true;
+  mStatus = "pasted node #" + std::to_string(pasted.back());
   RefreshCanvas();
   RefreshStatus();
 }
@@ -1233,6 +1295,7 @@ void GalahLab::LoadDocument()
         mCalibrationFingerprints.clear();
         ClearHistories();
         mRequiresPrepareSync.store(false, std::memory_order_release);
+        mPasteSerial = 0;
         mDocumentPath = file;
         mSubgraphCache.clear();
         if (mCatalog != nullptr)

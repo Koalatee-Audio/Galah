@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -498,6 +499,204 @@ void GraphDocument::ReplaceGraph(GraphDesc description)
 
   mSelected = 0;
   ++mRevision;
+}
+
+GraphDocument::NodeClipboard GraphDocument::CopyNodes(
+  const std::vector<std::uint64_t>& ids) const
+{
+  NodeClipboard clipboard;
+  const std::set<std::uint64_t> wanted(ids.begin(), ids.end());
+  std::map<int, int> clipboardIndex;
+
+  // Walk the graph in node order so pasted nodes keep their relative order.
+  for (int index = 0; index < static_cast<int>(mDescription.nodes.size()); ++index)
+  {
+    const NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(index)];
+
+    if (wanted.find(node.id) == wanted.end())
+      continue;
+
+    clipboardIndex[index] = static_cast<int>(clipboard.nodes.size());
+    clipboard.nodes.push_back(node);
+    clipboard.positions.push_back(NodePosition(node.id));
+  }
+
+  if (clipboard.nodes.empty())
+    return clipboard;
+
+  const auto mapped = [&clipboardIndex](int index) -> int
+  {
+    const auto it = clipboardIndex.find(index);
+    return it != clipboardIndex.end() ? it->second : -1;
+  };
+
+  for (const Wire& wire : mDescription.wires)
+  {
+    const int from = mapped(wire.fromNode);
+    const int to = mapped(wire.toNode);
+
+    if (from >= 0 && to >= 0)
+      clipboard.wires.push_back(Wire{from, wire.fromPort, to, wire.toPort});
+  }
+
+  for (const ControlWire& wire : mDescription.controlWires)
+  {
+    const int from = mapped(wire.fromNode);
+    const int to = mapped(wire.toNode);
+
+    if (from >= 0 && to >= 0)
+    {
+      ControlWire copy = wire;
+      copy.fromNode = from;
+      copy.toNode = to;
+      clipboard.controlWires.push_back(std::move(copy));
+    }
+  }
+
+  for (const FileWire& wire : mDescription.fileWires)
+  {
+    const int from = mapped(wire.fromNode);
+    const int to = mapped(wire.toNode);
+
+    if (from >= 0 && to >= 0)
+      clipboard.fileWires.push_back(FileWire{from, to, wire.toSlot});
+  }
+
+  for (const ActionWire& wire : mDescription.actionWires)
+  {
+    const int from = mapped(wire.fromNode);
+    const int to = mapped(wire.toNode);
+
+    if (from >= 0 && to >= 0)
+      clipboard.actionWires.push_back(ActionWire{from, to, wire.toSlot});
+  }
+
+  return clipboard;
+}
+
+std::vector<std::uint64_t> GraphDocument::PasteNodes(const NodeClipboard& clipboard,
+                                                     Position offset)
+{
+  if (clipboard.nodes.empty())
+    return {};
+
+  std::set<std::string> usedParameterIds;
+  std::set<std::string> usedFileIds;
+  std::set<std::string> usedActionIds;
+
+  for (const NodeDesc& node : mDescription.nodes)
+  {
+    if (galah::IsExposedNodeType(node.typeId))
+      usedParameterIds.insert(node.exposure.id);
+    else if (galah::IsFileExposedNodeType(node.typeId))
+      usedFileIds.insert(node.fileExposure.id);
+    else if (galah::IsActionExposedNodeType(node.typeId))
+      usedActionIds.insert(node.actionExposure.id);
+  }
+
+  const auto uniqueId = [](std::string base, std::set<std::string>& used,
+                           const std::string& fallback)
+  {
+    if (base.empty())
+      base = fallback;
+
+    if (used.insert(base).second)
+      return base;
+
+    const std::string root = base;
+
+    for (int suffix = 2;; ++suffix)
+    {
+      std::string candidate = root + "_" + std::to_string(suffix);
+
+      if (used.insert(candidate).second)
+        return candidate;
+    }
+  };
+
+  const int start = static_cast<int>(mDescription.nodes.size());
+  std::vector<std::uint64_t> pastedIds;
+  pastedIds.reserve(clipboard.nodes.size());
+
+  for (int index = 0; index < static_cast<int>(clipboard.nodes.size()); ++index)
+  {
+    NodeDesc node = clipboard.nodes[static_cast<std::size_t>(index)];
+    node.id = mNextId++;
+
+    if (galah::IsExposedNodeType(node.typeId))
+    {
+      const std::string fallback =
+        (node.typeId == "exposed_value" ? "value_" : "output_") + std::to_string(node.id);
+      node.exposure.id =
+        uniqueId(node.exposure.id, usedParameterIds, fallback);
+    }
+    else if (galah::IsFileExposedNodeType(node.typeId))
+    {
+      node.fileExposure.id = uniqueId(node.fileExposure.id, usedFileIds,
+                                      "file_" + std::to_string(node.id));
+    }
+    else if (galah::IsActionExposedNodeType(node.typeId))
+    {
+      node.actionExposure.id = uniqueId(node.actionExposure.id, usedActionIds,
+                                        "action_" + std::to_string(node.id));
+    }
+
+    Position position;
+
+    if (index < static_cast<int>(clipboard.positions.size()))
+      position = clipboard.positions[static_cast<std::size_t>(index)];
+
+    const std::uint64_t id = node.id;
+    mDescription.nodes.push_back(std::move(node));
+    mPositions[id] = {position.x + offset.x, position.y + offset.y};
+    pastedIds.push_back(id);
+  }
+
+  const auto validIndex = [&clipboard](int index)
+  {
+    return index >= 0 && index < static_cast<int>(clipboard.nodes.size());
+  };
+
+  for (const Wire& wire : clipboard.wires)
+  {
+    if (validIndex(wire.fromNode) && validIndex(wire.toNode))
+    {
+      mDescription.wires.push_back(
+        Wire{start + wire.fromNode, wire.fromPort, start + wire.toNode, wire.toPort});
+    }
+  }
+
+  for (const ControlWire& wire : clipboard.controlWires)
+  {
+    if (validIndex(wire.fromNode) && validIndex(wire.toNode))
+    {
+      ControlWire mapped = wire;
+      mapped.fromNode = start + wire.fromNode;
+      mapped.toNode = start + wire.toNode;
+      mDescription.controlWires.push_back(std::move(mapped));
+    }
+  }
+
+  for (const FileWire& wire : clipboard.fileWires)
+  {
+    if (validIndex(wire.fromNode) && validIndex(wire.toNode))
+    {
+      mDescription.fileWires.push_back(
+        FileWire{start + wire.fromNode, start + wire.toNode, wire.toSlot});
+    }
+  }
+
+  for (const ActionWire& wire : clipboard.actionWires)
+  {
+    if (validIndex(wire.fromNode) && validIndex(wire.toNode))
+    {
+      mDescription.actionWires.push_back(
+        ActionWire{start + wire.fromNode, start + wire.toNode, wire.toSlot});
+    }
+  }
+
+  ++mRevision;
+  return pastedIds;
 }
 
 int GraphDocument::IndexOf(std::uint64_t id) const

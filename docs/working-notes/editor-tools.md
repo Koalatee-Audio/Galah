@@ -53,6 +53,10 @@ categories are contiguous (one header per category), and routed wires keep a
 24 px clearance around other nodes so they clear parameter connection sockets;
 direct curves still avoid their own endpoint node bodies while ignoring only
 the endpoint clearance padding.
+`Ctrl+C` copies the selected node into an in-memory clipboard and `Ctrl+V`
+pastes a clone with fresh stable ids and a 24 px offset per repeat; wires whose
+endpoints are both copied are remapped, copied exposed nodes get fresh unique
+product ids, and paste is undoable.
 Startup hook: `GALAH_LAB_DOCUMENT` opens a pure `.galahlab.json` graph (scripts
 and captures cannot click the file dialog).
 

@@ -4,6 +4,7 @@
 #include "galah/GraphJson.h"
 #include "galah/Subgraph.h"
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -211,6 +212,130 @@ void RunStudioProjectChecks()
     CHECK_EQ(loaded.ExposedActions().size(), std::size_t{1});
     CHECK(loaded.RemoveNode(normalize));
     CHECK(loaded.Description().actionWires.empty());
+  }
+
+  // Copy/paste clones nodes with fresh ids/positions and remaps every wire
+  // kind between copied nodes; pasted exposed nodes get unique ids.
+  {
+    galah::iplug::GraphDocument document;
+    const std::uint64_t gainA = document.AddNode("gain", {10.f, 20.f});
+    const std::uint64_t gainB = document.AddNode("gain", {110.f, 20.f});
+    const std::uint64_t macro = document.AddNode("value", {10.f, 120.f});
+    const std::uint64_t target = document.AddNode("gain", {110.f, 120.f});
+    const std::uint64_t exposedFile = document.AddNode("exposed_file", {10.f, 220.f});
+    const std::uint64_t loader = document.AddNode("nam_loader", {110.f, 220.f});
+    const std::uint64_t exposedAction = document.AddNode("exposed_action", {10.f, 320.f});
+    const std::uint64_t normalizer = document.AddNode("level_normalize", {110.f, 320.f});
+    CHECK(document.SetNodeName(gainA, "Gain A"));
+    CHECK(document.SetParameter(gainA, "gain", 0.75));
+    CHECK(document.SetNodeEnabled(gainB, false));
+    galah::FileExposureConfig fileConfig;
+    fileConfig.id = "model";
+    CHECK(document.SetNodeFileExposure(exposedFile, fileConfig));
+    CHECK(document.ConnectFile(exposedFile, loader, "file"));
+    CHECK(document.SetState(loader, "file", "C:/models/amp.nam"));
+    galah::ActionExposureConfig actionConfig;
+    actionConfig.id = "normalize_nam";
+    CHECK(document.SetNodeActionExposure(exposedAction, actionConfig));
+    CHECK(document.ConnectAction(exposedAction, normalizer, "calibrate"));
+    CHECK(document.Connect(gainA, 0, gainB, 0));
+    CHECK(document.ConnectControl(macro, "value", target, "gain"));
+    const int revision = document.Revision();
+
+    galah::iplug::GraphDocument::NodeClipboard clipboard = document.CopyNodes(
+      {gainA, gainB, macro, target, exposedFile, loader, exposedAction, normalizer, 999});
+    CHECK_EQ(clipboard.nodes.size(), std::size_t{8});
+    CHECK_EQ(clipboard.positions.size(), std::size_t{8});
+    CHECK_EQ(clipboard.wires.size(), std::size_t{1});
+    CHECK_EQ(clipboard.controlWires.size(), std::size_t{1});
+    CHECK_EQ(clipboard.fileWires.size(), std::size_t{1});
+    CHECK_EQ(clipboard.actionWires.size(), std::size_t{1});
+
+    const std::vector<std::uint64_t> pasted = document.PasteNodes(clipboard, {24.f, 48.f});
+    CHECK_EQ(pasted.size(), std::size_t{8});
+    CHECK(document.Revision() > revision);
+    CHECK_EQ(document.Description().nodes.size(), std::size_t{16});
+    CHECK_EQ(document.Description().wires.size(), std::size_t{2});
+    CHECK_EQ(document.Description().controlWires.size(), std::size_t{2});
+    CHECK_EQ(document.Description().fileWires.size(), std::size_t{2});
+    CHECK_EQ(document.Description().actionWires.size(), std::size_t{2});
+
+    std::set<std::uint64_t> ids;
+
+    for (const galah::NodeDesc& node : document.Description().nodes)
+      CHECK(ids.insert(node.id).second);
+
+    CHECK_EQ(ids.size(), std::size_t{16});
+    CHECK_NEAR(document.NodePosition(pasted[0]).x, 34.f, 1e-6f);
+    CHECK_NEAR(document.NodePosition(pasted[0]).y, 68.f, 1e-6f);
+    const galah::NodeDesc* pastedGain = document.Node(pasted[0]);
+    CHECK(pastedGain != nullptr);
+
+    if (pastedGain != nullptr)
+    {
+      CHECK_EQ(pastedGain->name, std::string("Gain A"));
+      CHECK_EQ(pastedGain->parameters.size(), std::size_t{1});
+
+      if (!pastedGain->parameters.empty())
+        CHECK_NEAR(pastedGain->parameters[0].value, 0.75, 1e-9);
+    }
+
+    const galah::NodeDesc* pastedDisabled = document.Node(pasted[1]);
+
+    if (pastedDisabled != nullptr)
+      CHECK(!pastedDisabled->enabled);
+
+    CHECK_EQ(document.Description().wires[1].fromNode, 8);
+    CHECK_EQ(document.Description().wires[1].toNode, 9);
+    CHECK_EQ(document.Description().controlWires[1].fromNode, 10);
+    CHECK_EQ(document.Description().controlWires[1].toNode, 11);
+    CHECK_EQ(document.Description().fileWires[1].fromNode, 12);
+    CHECK_EQ(document.Description().fileWires[1].toNode, 13);
+    CHECK_EQ(document.Description().actionWires[1].fromNode, 14);
+    CHECK_EQ(document.Description().actionWires[1].toNode, 15);
+
+    const galah::NodeDesc* pastedLoader = document.Node(pasted[5]);
+
+    if (pastedLoader != nullptr)
+    {
+      const auto state = pastedLoader->state.find("file");
+      CHECK(state != pastedLoader->state.end());
+
+      if (state != pastedLoader->state.end())
+        CHECK_EQ(state->second, std::string("C:/models/amp.nam"));
+    }
+
+    const std::vector<galah::ExposedFile> files = document.ExposedFiles();
+    CHECK_EQ(files.size(), std::size_t{2});
+
+    if (files.size() == 2)
+      CHECK(files[0].id != files[1].id);
+
+    const std::vector<galah::ExposedAction> actions = document.ExposedActions();
+    CHECK_EQ(actions.size(), std::size_t{2});
+
+    if (actions.size() == 2)
+      CHECK(actions[0].id != actions[1].id);
+
+    // Unknown ids copy nothing and an empty clipboard pastes nothing.
+    CHECK(document.CopyNodes({0, 1, 999}).Empty());
+    CHECK(document.PasteNodes({}, {10.f, 10.f}).empty());
+
+    // Duplicated exposed parameters also get unique product ids.
+    galah::iplug::GraphDocument exposedDocument;
+    const std::uint64_t exposed =
+      exposedDocument.AddNode("exposed_value", {5.f, 6.f});
+    galah::ExposureConfig exposure;
+    exposure.id = "drive";
+    CHECK(exposedDocument.SetNodeExposure(exposed, exposure));
+    const std::vector<std::uint64_t> pastedExposed =
+      exposedDocument.PasteNodes(exposedDocument.CopyNodes({exposed}), {10.f, 10.f});
+    CHECK_EQ(pastedExposed.size(), std::size_t{1});
+    CHECK_EQ(exposedDocument.ExposedParameters().size(), std::size_t{2});
+
+    if (exposedDocument.ExposedParameters().size() == 2)
+      CHECK(exposedDocument.ExposedParameters()[0].id !=
+            exposedDocument.ExposedParameters()[1].id);
   }
 
   // The studio archive round-trips the project, main lab file, dependency

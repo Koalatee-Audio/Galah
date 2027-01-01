@@ -74,6 +74,8 @@ private:
   void RemoveNode(std::uint64_t nodeId);
   void SaveDocument();
   void LoadDocument();
+  void CopySelectedNode();
+  void PasteNodes();
   /** Sends the current graph to the DSP module (split Wasm builds). */
   void SendGraphToDSP();
   void RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,
@@ -159,6 +161,8 @@ private:
   void ClearHistories();
 
   galah::iplug::GraphDocument mDocument;
+  galah::iplug::GraphDocument::NodeClipboard mNodeClipboard;
+  int mPasteSerial = 0;
   std::unique_ptr<galah::iplug::NodeCatalog> mCatalog;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::GraphCanvasControl* mCanvas = nullptr;
