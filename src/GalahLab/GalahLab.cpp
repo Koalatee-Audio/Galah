@@ -707,6 +707,11 @@ GalahLab::GalahLab(const InstanceInfo& info)
       RefreshExposedPanel();
       RefreshStatus();
     };
+    canvasControl->OnNodeMoved = [this](std::uint64_t)
+    {
+      mDirty = true;
+      RefreshStatus();
+    };
     canvasControl->OnExplodeSubgraph = [this](std::uint64_t nodeId)
     { ExplodeSubgraphNode(nodeId); };
     canvasControl->OnParameterChanged =

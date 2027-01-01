@@ -3489,6 +3489,7 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     mDragOrigin = mDocument.NodePosition(hit.node);
     mGrabX = worldX;
     mGrabY = worldY;
+    mMoveRecorded = false;
   }
   else
   {
@@ -3506,10 +3507,30 @@ void GraphCanvasControl::OnMouseDrag(float x, float y, float /*dX*/, float /*dY*
 
   if (mDrag == Drag::Move)
   {
-    mDocument.SetNodePosition(mDragNode, {mDragOrigin.x + (worldX - mGrabX),
-                                          mDragOrigin.y + (worldY - mGrabY)});
-    ClampPan();
-    SetDirty(false);
+    const GraphDocument::Position next{mDragOrigin.x + (worldX - mGrabX),
+                                       mDragOrigin.y + (worldY - mGrabY)};
+    const GraphDocument::Position current = mDocument.NodePosition(mDragNode);
+
+    if (next.x != current.x || next.y != current.y)
+    {
+      const bool firstMove = !mMoveRecorded;
+
+      if (firstMove)
+      {
+        if (OnBeforeEdit)
+          OnBeforeEdit("move:" + std::to_string(mDragNode));
+
+        mMoveRecorded = true;
+      }
+
+      mDocument.SetNodePosition(mDragNode, next);
+      ClampPan();
+
+      if (firstMove && OnNodeMoved)
+        OnNodeMoved(mDragNode);
+
+      SetDirty(false);
+    }
   }
   else if (mDrag == Drag::Wire)
   {
@@ -3653,6 +3674,7 @@ void GraphCanvasControl::OnMouseUp(float x, float y, const IMouseMod& /*mod*/)
 
   mDrag = Drag::None;
   mDragNode = 0;
+  mMoveRecorded = false;
   mWireFromPort = -1;
   ClampPan();
   SetDirty(false);

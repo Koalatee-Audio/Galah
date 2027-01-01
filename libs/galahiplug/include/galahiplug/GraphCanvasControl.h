@@ -72,6 +72,9 @@ public:
   std::function<void(std::uint64_t)> OnExposureChanged;
   /** A node's display name changed (editor metadata only; no DSP change). */
   std::function<void(std::uint64_t)> OnNameChanged;
+  /** A node was dragged to a new position (editor metadata only; no DSP
+   *  change). Called once per drag gesture. */
+  std::function<void(std::uint64_t)> OnNodeMoved;
   /** The explode action on a subgraph node was clicked. */
   std::function<void(std::uint64_t)> OnExplodeSubgraph;
   /** The node trash was clicked. When set, the owner confirms or otherwise
@@ -276,6 +279,8 @@ private:
   Drag mDrag = Drag::None;
   std::uint64_t mDragNode = 0;
   GraphDocument::Position mDragOrigin;
+  // True once the current move drag has pushed undo and notified the owner.
+  bool mMoveRecorded = false;
   float mGrabX = 0.f;
   float mGrabY = 0.f;
   int mWireFromPort = -1;
