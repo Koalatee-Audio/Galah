@@ -619,7 +619,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
                      [this](IControl*) { RequestNewDocument(); });
     attachHeaderIcon(galah::iplug::kIconRiSave3Line, "Save (Ctrl+S)",
                      [this](IControl*) { SaveDocument(); });
-    attachHeaderIcon(galah::iplug::kIconRiSave2Line, "Save As... (Ctrl+Shift+S)",
+    attachHeaderIcon(galah::iplug::kIconRiFileCopy2Line, "Save As... (Ctrl+Shift+S)",
                      [this](IControl*) { SaveDocumentAs(); });
     attachHeaderIcon(galah::iplug::kIconRiFolderOpenLine, "Open document (Ctrl+O)",
                      [this](IControl*) { RequestLoadDocument(); });
