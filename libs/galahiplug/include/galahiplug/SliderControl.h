@@ -64,7 +64,7 @@ public:
       if (pParam != nullptr)
       {
         WDL_String display;
-        pParam->GetDisplay(display, true);
+        FormatValue(pParam, display);
         g.DrawText(valueText.WithFont(mTheme.fontBody),
                    FitText(g, display.Get(), valueText, bottomInset.W()).Get(), bottomInset,
                    pBlend);
@@ -110,7 +110,7 @@ public:
     if (pParam != nullptr)
     {
       WDL_String display;
-      pParam->GetDisplay(display, true);
+      FormatValue(pParam, display);
       g.DrawText(valueText.WithFont(mTheme.fontBody),
                  FitText(g, display.Get(), valueText, mRECT.W() * 0.5f).Get(), textRow, pBlend);
     }
@@ -180,6 +180,18 @@ public:
   }
 
 private:
+  static void FormatValue(const ::iplug::IParam* pParam, WDL_String& display)
+  {
+    pParam->GetDisplay(display, true);
+    const char* unit = pParam->GetLabel();
+
+    if (unit != nullptr && *unit != '\0')
+    {
+      display.Append(" ");
+      display.Append(unit);
+    }
+  }
+
   bool IsVertical() const
   {
     return mSliderStyle == kVerticalStyle || mSliderStyle == kBipolarVerticalStyle;
