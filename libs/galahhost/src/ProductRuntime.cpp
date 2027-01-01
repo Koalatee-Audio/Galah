@@ -212,8 +212,8 @@ void ProductRuntime::RefreshExposedView()
   mExposedActions = galah::DeriveExposedActions(mProject.Graph().Description());
   mParameterIds.clear();
 
-  // Host order: exposed inputs in graph node order. Exposed outputs are
-  // display-only and have no host index.
+  // Host order: exposed inputs in exposed display order (displayOrder, node
+  // index). Exposed outputs are display-only and have no host index.
   for (const ExposedParameter& parameter : mExposedParameters)
   {
     if (!HasFlag(parameter.flags, ParameterFlags::Output))

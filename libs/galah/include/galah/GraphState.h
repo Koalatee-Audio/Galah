@@ -8,15 +8,20 @@
 namespace galah
 {
 /** Version of the graph state chunk written by SaveGraphState(). */
-// Version 10 adds NodeDesc::name (optional display label); older versions
-// upgrade with empty names. Version 9 stops persisting each external input's
-// channel layout: the host (or the GalahLab test toggle) supplies it at
-// compile time. Version 8 added NodeDesc::fileExposure and
-// GraphDesc::fileWires for explicit exposed_file nodes driving loader file
-// slots; version 7 added NodeDesc::subgraphPath; version 6 added inline
-// exposure. Versions 7-9 are still readable, with their stored input layouts
-// discarded.
-inline constexpr int kGraphStateVersion = 12;
+// Version 13 adds NodeDesc::displayOrder for exposed-node display ordering;
+// older versions upgrade by assigning sequential orders over exposed nodes in
+// node order (preserving their previous order). Version 12 added
+// NodeDesc::actionExposure and GraphDesc::actionWires for explicit
+// exposed_action nodes and action slots. Version 11 removed the duplicate
+// exposure/file name fields (legacy names copy into empty node names).
+// Version 10 adds NodeDesc::name (optional display label). Version 9 stops
+// persisting each external input's channel layout: the host (or the GalahLab
+// test toggle) supplies it at compile time. Version 8 added
+// NodeDesc::fileExposure and GraphDesc::fileWires for explicit exposed_file
+// nodes driving loader file slots; version 7 added NodeDesc::subgraphPath;
+// version 6 added inline exposure. Versions 7-12 are still readable, with
+// their stored input layouts discarded and older fields migrated.
+inline constexpr int kGraphStateVersion = 13;
 
 /**
  * Serializes a graph description into the versioned binary graph chunk. Node

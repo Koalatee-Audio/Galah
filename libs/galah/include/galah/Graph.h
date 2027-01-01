@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -39,6 +41,13 @@ inline bool IsFileExposedNodeType(const std::string& typeId)
 inline bool IsActionExposedNodeType(const std::string& typeId)
 {
   return typeId == "exposed_action";
+}
+
+/** True for any exposed node type (parameter/output, file or action). */
+inline bool IsAnyExposedNodeType(const std::string& typeId)
+{
+  return IsExposedNodeType(typeId) || IsFileExposedNodeType(typeId) ||
+         IsActionExposedNodeType(typeId);
 }
 
 /** True for a reusable subgraph/component reference node. */
@@ -151,6 +160,16 @@ struct NodeDesc
    * and saved state stay valid.
    */
   bool enabled = true;
+  /**
+   * Presentation order among exposed nodes (parameter, file and action
+   * exposure nodes); non-negative. Exposed lists and host parameter order sort
+   * by (displayOrder, node index), so ties and legacy zero values fall back to
+   * node order. Purely presentational metadata: it never affects compilation,
+   * paths, ports or DSP behaviour. Persisted since graph state/JSON v13;
+   * older documents migrate with sequential orders over exposed nodes in node
+   * order.
+   */
+  int displayOrder = 0;
 };
 
 /** Product/UI display name for an exposed value/output node: its node display
@@ -271,6 +290,32 @@ struct GraphDesc
   /** Action connections from exposed_action nodes to action slots. */
   std::vector<ActionWire> actionWires;
 };
+
+/** Indices of exposed nodes (parameter, file, action) in display order,
+ *  sorted by (NodeDesc::displayOrder, node index). */
+inline std::vector<std::size_t> SortedExposedNodeIndices(const GraphDesc& graph)
+{
+  std::vector<std::size_t> indices;
+
+  for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+  {
+    if (IsAnyExposedNodeType(graph.nodes[index].typeId))
+      indices.push_back(index);
+  }
+
+  std::sort(indices.begin(), indices.end(),
+            [&graph](std::size_t left, std::size_t right)
+            {
+              const int leftOrder = graph.nodes[left].displayOrder;
+              const int rightOrder = graph.nodes[right].displayOrder;
+
+              if (leftOrder != rightOrder)
+                return leftOrder < rightOrder;
+
+              return left < right;
+            });
+  return indices;
+}
 
 /** Why a graph description is invalid. */
 enum class GraphErrorCode

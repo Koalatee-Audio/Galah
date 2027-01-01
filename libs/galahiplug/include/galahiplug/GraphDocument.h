@@ -148,14 +148,27 @@ public:
    */
   bool ExplodeSubgraph(std::uint64_t id, const galah::GraphDesc& referenced);
 
-  /** Exposed parameters derived from the graph's exposed nodes, node order. */
+  /** Exposed parameters derived from the graph's exposed nodes, display
+   *  order (displayOrder, node index). */
   std::vector<galah::ExposedParameter> ExposedParameters() const;
 
-  /** Exposed file selectors derived from exposed_file nodes and file wires. */
+  /** Exposed file selectors derived from exposed_file nodes and file wires,
+   *  display order. */
   std::vector<galah::ExposedFile> ExposedFiles() const;
 
-  /** Exposed actions derived from exposed_action nodes and action wires. */
+  /** Exposed actions derived from exposed_action nodes and action wires,
+   *  display order. */
   std::vector<galah::ExposedAction> ExposedActions() const;
+
+  /** Stable ids of all exposed nodes (parameters, files, actions) in display
+   *  order. */
+  std::vector<std::uint64_t> ExposedNodeIds() const;
+
+  /** Moves an exposed node by delta positions in the display order (negative
+   *  toward the top, positive toward the bottom) and normalizes exposed
+   *  orders to 0..N-1. Returns false when the node is not exposed or the move
+   *  is out of range. Presentation metadata only: does not bump Revision(). */
+  bool MoveExposedNode(std::uint64_t id, int delta);
 
   const GraphDesc& Description() const { return mDescription; }
   int Revision() const { return mRevision; }
@@ -169,11 +182,11 @@ public:
   /** Node id of a wire's source or target, 0 when the index is invalid. */
   std::uint64_t NodeIdAt(int index) const;
 
-  /** Serializes the pure reusable GalahLab graph document (v14): graph,
+  /** Serializes the pure reusable GalahLab graph document (v15): graph,
    *  positions and next id only, with no UI/product metadata. */
   std::string SaveGraphDocumentJson() const;
 
-  /** Replaces the document from a pure `.galahlab.json` (v14, or v9-v13
+  /** Replaces the document from a pure `.galahlab.json` (v15, or v9-v14
    *  which upgrade through the embedded graph migration); older product
    *  documents are rejected. Keeps the current document on failure. */
   bool LoadGraphDocumentJson(const std::string& json, std::string& error);

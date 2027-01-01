@@ -79,7 +79,7 @@ std::vector<ExposedParameter> DeriveExposedParameters(const GraphDesc& graph)
 {
   std::vector<ExposedParameter> parameters;
 
-  for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+  for (const std::size_t index : SortedExposedNodeIndices(graph))
   {
     const NodeDesc& node = graph.nodes[index];
 
@@ -212,7 +212,7 @@ std::vector<ExposedFile> DeriveExposedFiles(const GraphDesc& graph)
 {
   std::vector<ExposedFile> files;
 
-  for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+  for (const std::size_t index : SortedExposedNodeIndices(graph))
   {
     const NodeDesc& node = graph.nodes[index];
 
@@ -263,7 +263,7 @@ std::vector<ExposedAction> DeriveExposedActions(const GraphDesc& graph)
 {
   std::vector<ExposedAction> actions;
 
-  for (std::size_t index = 0; index < graph.nodes.size(); ++index)
+  for (const std::size_t index : SortedExposedNodeIndices(graph))
   {
     const NodeDesc& node = graph.nodes[index];
 

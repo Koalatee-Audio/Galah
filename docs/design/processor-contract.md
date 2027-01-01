@@ -166,7 +166,9 @@ exploded/flattened in the current file. GalahStudio builds the product UI and
 packages the studio project, main lab file, dependency lab files and resources
 into `.galahstudio.zip`; GalahHost embeds and hosts that archive. No product
 descriptor or separate exposed-parameter list remains; host parameter order
-follows graph node order.
+follows the exposed-node display order (`NodeDesc::displayOrder`, ties broken
+by node index), while value paths and file/action slot keys stay keyed by the
+real node index (`n<nodeIndex>`).
 
 **Channel layout is derived, not a node parameter.** Each `GraphDesc` external
 input carries a transient `ChannelLayout` in its `GraphEndpoint` that the

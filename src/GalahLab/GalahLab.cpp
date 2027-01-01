@@ -106,6 +106,53 @@ bool AutoRecalibrateEnabled(const galah::NodeDesc& node)
   return false;
 }
 
+/** Display label of one exposed node row in the sidebar order list. */
+std::string ExposedNodeLabel(const galah::NodeDesc& node)
+{
+  if (galah::IsExposedNodeType(node.typeId))
+    return galah::ExposedNodeDisplayName(node);
+
+  if (galah::IsFileExposedNodeType(node.typeId))
+    return galah::ExposedFileDisplayName(node);
+
+  return galah::ExposedActionDisplayName(node);
+}
+
+/** Icon matching the exposed node's role (parameter, output, file, action). */
+const char* ExposedNodeIcon(const galah::NodeDesc& node)
+{
+  if (galah::IsExposedNodeType(node.typeId))
+    return node.typeId == "exposed_output" ? galah::iplug::kIconRiEyeLine
+                                           : galah::iplug::kIconRiEqualizerLine;
+
+  if (galah::IsFileExposedNodeType(node.typeId))
+    return galah::iplug::kIconRiFolderOpenLine;
+
+  return galah::iplug::kIconRiFlashlightLine;
+}
+
+std::vector<galah::iplug::ListItem> BuildExposedItems(
+  const galah::iplug::GraphDocument& document)
+{
+  std::vector<galah::iplug::ListItem> items;
+
+  for (const std::uint64_t id : document.ExposedNodeIds())
+  {
+    const galah::NodeDesc* node = document.Node(id);
+
+    if (node == nullptr)
+      continue;
+
+    galah::iplug::ListItem item;
+    item.id = std::to_string(id);
+    item.label = ExposedNodeLabel(*node);
+    item.icon = ExposedNodeIcon(*node);
+    items.push_back(std::move(item));
+  }
+
+  return items;
+}
+
 // Left sidebar geometry shared by the graph palette and the main canvas. The
 // divider sits in the gap between the two rounded panels.
 constexpr float kHeaderHeight = 44.f;
@@ -372,6 +419,9 @@ GalahLab::GalahLab(const InstanceInfo& info)
     mInfo = nullptr;
     mCanvas = nullptr;
     mInputButton = nullptr;
+    mExposedList = nullptr;
+    mExposedUp = nullptr;
+    mExposedDown = nullptr;
 
     const galah::iplug::Theme& theme = mTheme;
 
@@ -643,14 +693,18 @@ GalahLab::GalahLab(const InstanceInfo& info)
       mDirty = true;
     };
     canvasControl->OnBeforeEdit = [this](const std::string& key) { PushUndo(key); };
+    canvasControl->OnSelectionChanged = [this](std::uint64_t)
+    { RefreshExposedSelection(); };
     canvasControl->OnExposureChanged = [this](std::uint64_t)
     {
       mDirty = true;
+      RefreshExposedPanel();
       RefreshStatus();
     };
     canvasControl->OnNameChanged = [this](std::uint64_t)
     {
       mDirty = true;
+      RefreshExposedPanel();
       RefreshStatus();
     };
     canvasControl->OnExplodeSubgraph = [this](std::uint64_t nodeId)
@@ -723,13 +777,64 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pGraphics->AttachControl(canvasControl, kCanvasTag);
     mCanvas = canvasControl;
 
-    // Sidebar: search field, grouped processor list and the output gain.
+    // Sidebar: exposed-node order list, processor palette and the output gain.
     const std::vector<galah::iplug::NodeTypeSource>& types = galah::lab::LabTypes();
     IRECT column = sidebar.GetPadded(-10.f);
     const IRECT outputArea = column.GetFromBottom(30.f);
     column = column.GetReducedFromBottom(38.f);
+
+    const float exposedSectionHeight = std::clamp(column.H() * 0.32f, 96.f, 200.f);
+    const IRECT exposedHeaderArea = column.GetFromTop(20.f);
+    column = column.GetReducedFromTop(24.f);
+    const IRECT exposedListArea = column.GetFromTop(exposedSectionHeight - 24.f);
+    column = column.GetReducedFromTop(exposedSectionHeight - 24.f + 10.f);
+
     const IRECT searchArea = column.GetFromTop(26.f);
     const IRECT listArea = column.GetReducedFromTop(32.f);
+
+    const IRECT downArea(exposedHeaderArea.R - 20.f, exposedHeaderArea.T, exposedHeaderArea.R,
+                         exposedHeaderArea.B);
+    const IRECT upArea(downArea.L - 22.f, downArea.T, downArea.L - 2.f, downArea.B);
+    const IRECT exposedLabelArea(exposedHeaderArea.L, exposedHeaderArea.T, upArea.L - 4.f,
+                                 exposedHeaderArea.B);
+    pGraphics->AttachControl(new ITextControl(
+      exposedLabelArea, "EXPOSED",
+      IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody)));
+
+    auto* upButton = new galah::iplug::IconButtonControl(
+      upArea, [this](IControl*) { MoveSelectedExposed(-1); },
+      galah::iplug::kIconRiArrowUpLine, iconText, theme.text);
+    upButton->SetTooltip("Move the selected exposed node up in the product and host order.");
+    pGraphics->AttachControl(upButton);
+    mExposedUp = upButton;
+
+    auto* downButton = new galah::iplug::IconButtonControl(
+      downArea, [this](IControl*) { MoveSelectedExposed(1); },
+      galah::iplug::kIconRiArrowDownLine, iconText, theme.text);
+    downButton->SetTooltip("Move the selected exposed node down in the product and host order.");
+    pGraphics->AttachControl(downButton);
+    mExposedDown = downButton;
+
+    auto* exposedList = new galah::iplug::ListControl(
+      exposedListArea, theme, BuildExposedItems(mDocument), galah::iplug::kRemixIconFont);
+    exposedList->SetTooltip(
+      "Exposed parameters, files and actions in product and host parameter order.");
+    exposedList->OnSelect = [this](const std::string& idText)
+    {
+      const std::uint64_t nodeId = std::strtoull(idText.c_str(), nullptr, 10);
+
+      if (mDocument.IndexOf(nodeId) < 0)
+        return;
+
+      mDocument.Select(nodeId);
+
+      if (mCanvas != nullptr)
+        mCanvas->SetDirty(false);
+
+      RefreshExposedSelection();
+    };
+    pGraphics->AttachControl(exposedList);
+    mExposedList = exposedList;
 
     std::vector<galah::iplug::ListItem> items;
 
@@ -2016,7 +2121,76 @@ void GalahLab::RefreshCanvas()
 
   if (IControl* canvas = pGraphics->GetControlWithTag(kCanvasTag))
     canvas->SetDirty(false);
+
+  RefreshExposedPanel();
 #endif
+}
+
+void GalahLab::RefreshExposedPanel()
+{
+#if IPLUG_EDITOR
+  if (mExposedList != nullptr)
+  {
+    const float scroll = mExposedList->ScrollOffset();
+    mExposedList->SetItems(BuildExposedItems(mDocument));
+    mExposedList->SetScrollOffset(scroll);
+  }
+
+  RefreshExposedSelection();
+#endif
+}
+
+void GalahLab::RefreshExposedSelection()
+{
+#if IPLUG_EDITOR
+  const std::vector<std::uint64_t> ids = mDocument.ExposedNodeIds();
+  const std::uint64_t selected = mDocument.Selected();
+  const auto it = std::find(ids.begin(), ids.end(), selected);
+  const bool exposed = selected != 0 && it != ids.end();
+  const int position = exposed ? static_cast<int>(it - ids.begin()) : -1;
+
+  if (mExposedList != nullptr)
+    mExposedList->SetSelected(exposed ? std::to_string(selected) : std::string());
+
+  if (mExposedUp != nullptr)
+    mExposedUp->SetDisabled(position <= 0);
+
+  if (mExposedDown != nullptr)
+    mExposedDown->SetDisabled(position < 0 ||
+                              position + 1 >= static_cast<int>(ids.size()));
+#endif
+}
+
+void GalahLab::MoveSelectedExposed(int delta)
+{
+  const std::uint64_t id = mDocument.Selected();
+
+  if (delta == 0 || id == 0)
+    return;
+
+  const std::vector<std::uint64_t> ids = mDocument.ExposedNodeIds();
+  const auto it = std::find(ids.begin(), ids.end(), id);
+
+  if (it == ids.end())
+    return;
+
+  const int target = static_cast<int>(it - ids.begin()) + delta;
+
+  if (target < 0 || target >= static_cast<int>(ids.size()))
+    return;
+
+  PushUndo();
+
+  if (!mDocument.MoveExposedNode(id, delta))
+    return;
+
+  const galah::NodeDesc* node = mDocument.Node(id);
+  mDirty = true;
+  RefreshExposedPanel();
+  mStatus = node != nullptr
+              ? "moved " + ExposedNodeLabel(*node) + (delta < 0 ? " up" : " down")
+              : std::string("moved exposed node");
+  RefreshStatus();
 }
 
 void GalahLab::RefreshStatus()
@@ -2318,7 +2492,7 @@ std::vector<galah::ParameterDesc> GalahLab::SubgraphParameters(const galah::Node
   if (graph == nullptr)
     return parameters;
 
-  for (std::size_t index = 0; index < graph->nodes.size(); ++index)
+  for (const std::size_t index : galah::SortedExposedNodeIndices(*graph))
   {
     const galah::NodeDesc& inner = graph->nodes[index];
 
@@ -2372,7 +2546,7 @@ std::vector<galah::iplug::NodeFileSlot> GalahLab::SubgraphFileSlots(
   if (graph == nullptr)
     return slots;
 
-  for (std::size_t index = 0; index < graph->nodes.size(); ++index)
+  for (const std::size_t index : galah::SortedExposedNodeIndices(*graph))
   {
     const galah::NodeDesc& inner = graph->nodes[index];
 
@@ -2398,7 +2572,7 @@ std::vector<galah::iplug::NodeActionSlot> GalahLab::SubgraphActionSlots(
   if (graph == nullptr)
     return slots;
 
-  for (std::size_t index = 0; index < graph->nodes.size(); ++index)
+  for (const std::size_t index : galah::SortedExposedNodeIndices(*graph))
   {
     const galah::NodeDesc& inner = graph->nodes[index];
 

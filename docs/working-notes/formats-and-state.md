@@ -3,13 +3,14 @@
 Current split formats (the full registry and migration rules live in
 `docs/design/state-versions.md`):
 
-- `.galahlab.json` v14: pure graph, node positions and optional node display
-  names, inline exposed-node/file/action config (no exposure/file name; display
-  names come from `NodeDesc::name` with `Value`/`Output`/`File`/`Action`
-  fallbacks), `exposed_file` file wires, `exposed_action` action wires and
-  `subgraph` relative paths; graph chunk/JSON v12. v9-v13 lab documents load
-  through the embedded graph upgrade; legacy exposure/file names copy into
-  empty node names during migration.
+- `.galahlab.json` v15: pure graph, node positions, optional node display
+  names and exposed-node `displayOrder`, inline exposed-node/file/action
+  config (no exposure/file name; display names come from `NodeDesc::name` with
+  `Value`/`Output`/`File`/`Action` fallbacks), `exposed_file` file wires,
+  `exposed_action` action wires and `subgraph` relative paths; graph chunk/JSON
+  v13. v9-v14 lab documents load through the embedded graph upgrade; legacy
+  exposure/file names copy into empty node names during migration and older
+  graphs receive sequential exposed-node orders in node order.
 - `.galahstudio.zip` archive v1, project JSON v5: `project.galahstudio.json`
   with metadata including `product.version`, UI spec/theme,
   `main.galahlab.json`, `labs/` dependency lab files and `resources/`.
@@ -19,8 +20,9 @@ Current split formats (the full registry and migration rules live in
   fill, meter default/override fields; v3 added `file_selector`). Older
   project v1/v2/v3 drafts are rejected without migration.
 - Product state and `.galahpreset` v2: the outer layout embeds graph chunk/JSON
-  v12 and loads v7-v11 through the graph upgrade (older graphs get node names
-  from legacy exposure/file names when present, otherwise empty names).
+  v13 and loads v7-v12 through the graph upgrade (older graphs get node names
+  from legacy exposure/file names when present, otherwise empty names, and
+  sequential exposed-node display orders in node order).
 
 Other ownership rules:
 
@@ -51,6 +53,17 @@ Other ownership rules:
   They are optional, non-unique display metadata: renaming never bumps
   `GraphDocument::Revision` or rebuilds DSP, and older graph versions upgrade
   with empty names or a migrated legacy exposure/file name.
+- Exposed-node display order: `NodeDesc::displayOrder` (non-negative int;
+  graph chunk/JSON v13+, lab documents v15+) is shared by parameter, file and
+  action exposure nodes. `SortedExposedNodeIndices` sorts by `(displayOrder,
+  node index)`; `DeriveExposedParameters/Files/Actions`, GalahStudio's exposed
+  lists and `ProductRuntime::ParameterIds` follow it, while value paths and
+  file/action slot keys stay `n<realNodeIndex>`. Older graphs upgrade with
+  sequential orders over exposed nodes in node order. New exposed nodes append
+  after the current maximum; pasted and exploded exposed nodes append while
+  preserving their relative display order. Reordering is presentation
+  metadata (`GraphDocument::MoveExposedNode` normalizes orders to 0..N-1 and
+  does not bump `Revision` or rebuild DSP).
 - Exposed actions: `exposed_action` nodes carry `actionExposure.id` and wire
   via `actionWires` to an action slot (`level_normalize` -> "calibrate", or a
   subgraph node -> `n<innerIndex>` for an inner `exposed_action`). Product UI
@@ -94,7 +107,7 @@ Other ownership rules:
   `SaveUiJson` shape: `width`, `height`, `theme`, optional `meter` defaults,
   `elements` with `id`/`type`/`bounds`/`parameter`/`parameterRight`/`asset`/
   `action`/`text`/`style` and optional `design`/`centerFill`/`led`/`onIcon`/
-  `offIcon`/`icon`/`meter`). `main.galahlab.json` is the GalahLab document v14
+  `offIcon`/`icon`/`meter`). `main.galahlab.json` is the GalahLab document v15
   (`GraphDocument::SaveGraphDocumentJson`). For a throwaway verification
   archive, either use `StudioProject` from a test/helper or copy an existing
   archive and edit those JSON entries, then validate with

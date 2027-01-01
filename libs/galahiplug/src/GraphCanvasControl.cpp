@@ -2428,6 +2428,17 @@ GraphCanvasControl::Hit GraphCanvasControl::HitTest(float x, float y) const
   return {};
 }
 
+void GraphCanvasControl::SetSelection(std::uint64_t id)
+{
+  if (mDocument.Selected() == id)
+    return;
+
+  mDocument.Select(id);
+
+  if (OnSelectionChanged)
+    OnSelectionChanged(id);
+}
+
 void GraphCanvasControl::SetActiveNodes(std::vector<std::uint64_t> activeNodes)
 {
   mActiveNodes = std::move(activeNodes);
@@ -3238,7 +3249,7 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     mDragOrigin = {mPanX, mPanY};
     mGrabX = x;
     mGrabY = y;
-    mDocument.Select(0);
+    SetSelection(0);
     SetDirty(false);
     return;
   }
@@ -3442,7 +3453,7 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     {
       // Driven by a control wire or written by its processor: the value is
       // live, so only selection is allowed (editing would be overwritten).
-      mDocument.Select(hit.node);
+      SetSelection(hit.node);
       SetDirty(false);
       return;
     }
@@ -3465,7 +3476,7 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
     return;
   }
 
-  mDocument.Select(hit.node);
+  SetSelection(hit.node);
 
   // Nodes move only by their header; boundary nodes have no header.
   const bool movable =

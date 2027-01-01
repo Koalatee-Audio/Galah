@@ -96,11 +96,14 @@ Only Windows has been built and run so far. Tests can also be run with the
 
 ## Formats and product builds
 
-- **GalahLab document** (`.galahlab.json`, v14): pure graph, node positions
-  and optional node display names, inline exposed-node/file/action config,
-  file and action wires and relative subgraph references. No UI spec, theme,
+- **GalahLab document** (`.galahlab.json`, v15): pure graph, node positions
+  and optional node display names and exposed-node display order, inline
+  exposed-node/file/action config, file and action wires and relative subgraph
+  references. No UI spec, theme,
   product metadata or resources. Exposed parameter/file/action labels come
-  from node display names, with `Value`/`Output`/`File`/`Action` fallbacks.
+  from node display names, with `Value`/`Output`/`File`/`Action` fallbacks;
+  their order is set in GalahLab's sidebar and is also the host parameter
+  order.
 - **GalahStudio archive** (`.galahstudio.zip`, archive v1 / project v5):
   `project.galahstudio.json` (metadata including semantic `product.version`,
   UI spec/theme and element bindings including `file_selector`, `icon_toggle`,
@@ -110,8 +113,9 @@ Only Windows has been built and run so far. Tests can also be run with the
   fonts/images. Project v5 is current; v4 upgrades to v5, older v1-v3 drafts
   are rejected.
 - **Host state/presets**: `GLSP` product state v2 and `.galahpreset` v2,
-  embedding graph chunk/JSON v12 (v7-v11 upgrade through the graph codecs,
-  migrating legacy exposure/file names into empty node names); selected file
+  embedding graph chunk/JSON v13 (v7-v12 upgrade through the graph codecs,
+  migrating legacy exposure/file names into empty node names and assigning
+  exposed-node display orders); selected file
   paths travel in the graph node state and exposed actions bind product UI
   controls as `exposed:<exposedActionId>`.
 - **`galah_add_product()`** embeds the studio archive in the product binary

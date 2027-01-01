@@ -27,6 +27,7 @@ class GraphCanvasControl;
 class IconButtonControl;
 class IconToggleControl;
 class InfoModal;
+class ListControl;
 } // namespace galah::iplug
 
 const int kNumPresets = 1;
@@ -93,6 +94,12 @@ private:
   void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
   void RefreshCanvas();
   void RefreshStatus();
+  /** Rebuilds the sidebar exposed-node list and its selection/reorder state. */
+  void RefreshExposedPanel();
+  /** Updates the exposed list's selection highlight and reorder buttons. */
+  void RefreshExposedSelection();
+  /** Moves the selected exposed node by delta positions in display order. */
+  void MoveSelectedExposed(int delta);
   /** Runs the control layer with the stand-in tempo so logic updates show
    *  immediately on the UI thread. */
   void ApplyPreviewCalculations();
@@ -174,6 +181,12 @@ private:
   galah::iplug::GraphCanvasControl* mCanvas = nullptr;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::IconToggleControl* mInputButton = nullptr;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::ListControl* mExposedList = nullptr;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::IconButtonControl* mExposedUp = nullptr;
+  // Owned by IGraphics; recreated on every layout.
+  galah::iplug::IconButtonControl* mExposedDown = nullptr;
   galah::iplug::ModalStack mModalStack;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::ConfirmModal* mConfirm = nullptr;

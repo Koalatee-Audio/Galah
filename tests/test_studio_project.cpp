@@ -51,7 +51,7 @@ galah::iplug::StudioProject MakeProject()
 
 void RunStudioProjectChecks()
 {
-  // The pure lab document v14 has no product/UI sections and round-trips its
+  // The pure lab document v15 has no product/UI sections and round-trips its
   // exposed nodes, names and positions.
   {
     galah::iplug::GraphDocument document;
@@ -71,8 +71,8 @@ void RunStudioProjectChecks()
     CHECK(document.SetNodeExposure(exposed, exposure));
 
     const std::string json = document.SaveGraphDocumentJson();
-    CHECK(json.find("\"version\": 14") != std::string::npos);
-    CHECK(json.find("\"version\": 12") != std::string::npos);
+    CHECK(json.find("\"version\": 15") != std::string::npos);
+    CHECK(json.find("\"version\": 13") != std::string::npos);
     CHECK(json.find("\"ui\"") == std::string::npos);
     CHECK(json.find("\"product\"") == std::string::npos);
     CHECK(json.find("\"exposure\"") != std::string::npos);
@@ -100,12 +100,12 @@ void RunStudioProjectChecks()
                             galah::SaveGraphJson(document.Description()) +
                             ", \"positions\": {}}";
     CHECK(!loaded.LoadGraphDocumentJson(old, error));
-    CHECK(error.find("v14") != std::string::npos);
+    CHECK(error.find("v15") != std::string::npos);
     CHECK_EQ(loaded.Description().nodes.size(), std::size_t{1});
 
-    // Older lab documents (v9-v13) upgrade through their embedded graph
+    // Older lab documents (v9-v14) upgrade through their embedded graph
     // format: the node survives with an empty name.
-    for (const int version : {9, 10, 11, 12, 13})
+    for (const int version : {9, 10, 11, 12, 13, 14})
     {
       const std::string embeddedGraphVersion = std::to_string(version - 2);
       const std::string legacy =
@@ -147,6 +147,162 @@ void RunStudioProjectChecks()
     {
       CHECK_EQ(named.Description().nodes[0].name, std::string("Legacy A"));
       CHECK_EQ(named.Description().nodes[1].name, std::string("Node B"));
+      // v12 lab embeds graph v10; exposed nodes migrate to sequential orders.
+      CHECK_EQ(named.Description().nodes[0].displayOrder, 0);
+      CHECK_EQ(named.Description().nodes[1].displayOrder, 1);
+    }
+  }
+
+  // Exposed-node display order: new exposed nodes append, reordering updates
+  // both the document views and the serialized lab, and reordering is
+  // presentation metadata that does not bump Revision().
+  {
+    galah::iplug::GraphDocument document;
+    const std::uint64_t first = document.AddNode("exposed_value", {0.f, 0.f});
+    const std::uint64_t gain = document.AddNode("gain", {10.f, 0.f});
+    const std::uint64_t file = document.AddNode("exposed_file", {20.f, 0.f});
+    const std::uint64_t action = document.AddNode("exposed_action", {30.f, 0.f});
+    const std::uint64_t second = document.AddNode("exposed_value", {40.f, 0.f});
+    CHECK_EQ(document.Node(first)->displayOrder, 0);
+    CHECK_EQ(document.Node(gain)->displayOrder, 0);
+    CHECK_EQ(document.Node(file)->displayOrder, 1);
+    CHECK_EQ(document.Node(action)->displayOrder, 2);
+    CHECK_EQ(document.Node(second)->displayOrder, 3);
+
+    const std::vector<std::uint64_t> exposedIds = {first, file, action, second};
+    CHECK(document.ExposedNodeIds() == exposedIds);
+
+    const int revision = document.Revision();
+    CHECK(!document.MoveExposedNode(first, -1));
+    CHECK(!document.MoveExposedNode(first, 4));
+    CHECK(!document.MoveExposedNode(gain, 1));
+    CHECK(!document.MoveExposedNode(first, 0));
+    CHECK_EQ(document.Revision(), revision);
+
+    CHECK(document.MoveExposedNode(second, -1));
+    CHECK_EQ(document.Revision(), revision);
+    CHECK(document.ExposedNodeIds() == std::vector<std::uint64_t>({first, file, second, action}));
+    CHECK_EQ(document.Node(first)->displayOrder, 0);
+    CHECK_EQ(document.Node(file)->displayOrder, 1);
+    CHECK_EQ(document.Node(second)->displayOrder, 2);
+    CHECK_EQ(document.Node(action)->displayOrder, 3);
+
+    // The exposed views follow the order.
+    const std::vector<galah::ExposedParameter> parameters = document.ExposedParameters();
+    CHECK_EQ(parameters.size(), std::size_t{2});
+
+    if (parameters.size() == 2)
+    {
+      CHECK_EQ(parameters[0].id, document.Node(first)->exposure.id);
+      CHECK_EQ(parameters[0].path,
+               "n" + std::to_string(document.IndexOf(first)) + "/value");
+      CHECK_EQ(parameters[1].id, document.Node(second)->exposure.id);
+    }
+
+    // A new exposed node appends after the current maximum order.
+    const std::uint64_t third = document.AddNode("exposed_file", {50.f, 0.f});
+    CHECK_EQ(document.Node(third)->displayOrder, 4);
+    CHECK(document.ExposedNodeIds().back() == third);
+
+    // Pasting exposed nodes appends their orders in clipboard order.
+    galah::iplug::GraphDocument::NodeClipboard clipboard =
+      document.CopyNodes({first, second});
+    CHECK_EQ(clipboard.nodes.size(), std::size_t{2});
+    const std::vector<std::uint64_t> pasted = document.PasteNodes(clipboard, {5.f, 5.f});
+    CHECK_EQ(pasted.size(), std::size_t{2});
+
+    if (pasted.size() == 2)
+    {
+      CHECK_EQ(document.Node(pasted[0])->displayOrder, 5);
+      CHECK_EQ(document.Node(pasted[1])->displayOrder, 6);
+    }
+
+    // Round-trip preserves the edited order.
+    galah::iplug::GraphDocument loaded;
+    std::string error;
+    CHECK(loaded.LoadGraphDocumentJson(document.SaveGraphDocumentJson(), error));
+    CHECK(loaded.ExposedNodeIds() == document.ExposedNodeIds());
+
+    // Pasting exposed nodes appends them while preserving their original
+    // relative display order even when node index order differs.
+    galah::iplug::GraphDocument source;
+    const std::uint64_t displaySecond = source.AddNode("exposed_value", {0.f, 0.f});
+    galah::ExposureConfig secondConfig;
+    secondConfig.id = "second";
+    CHECK(source.SetNodeExposure(displaySecond, secondConfig));
+    const std::uint64_t displayFirst = source.AddNode("exposed_value", {0.f, 20.f});
+    galah::ExposureConfig firstConfig;
+    firstConfig.id = "first";
+    CHECK(source.SetNodeExposure(displayFirst, firstConfig));
+    CHECK(source.MoveExposedNode(displayFirst, -1));
+    const std::vector<std::uint64_t> sourceOrder = source.ExposedNodeIds();
+    CHECK_EQ(sourceOrder.size(), std::size_t{2});
+    CHECK(sourceOrder[0] == displayFirst);
+
+    const std::vector<std::uint64_t> sourcePasted =
+      source.PasteNodes(source.CopyNodes({displaySecond, displayFirst}));
+    CHECK_EQ(sourcePasted.size(), std::size_t{2});
+    const std::vector<std::uint64_t> pastedOrder = source.ExposedNodeIds();
+    CHECK_EQ(pastedOrder.size(), std::size_t{4});
+
+    if (pastedOrder.size() == 4 && sourcePasted.size() == 2)
+    {
+      // The pasted copy of the display-first node comes first among the
+      // appended pair, regardless of the clipboard's node-index order.
+      CHECK_EQ(source.Node(sourcePasted[0])->exposure.id, std::string("second_2"));
+      CHECK_EQ(source.Node(pastedOrder[2])->displayOrder, 2);
+      CHECK_EQ(source.Node(pastedOrder[3])->displayOrder, 3);
+      CHECK_EQ(source.Node(pastedOrder[2])->exposure.id, std::string("first_2"));
+      CHECK_EQ(source.Node(pastedOrder[3])->exposure.id, std::string("second_2"));
+    }
+  }
+
+  // Exploding a subgraph appends its inner exposed nodes after existing
+  // exposed nodes, preserving the inner relative display order.
+  {
+    galah::iplug::GraphDocument inner;
+    const std::uint64_t innerSecond = inner.AddNode("exposed_value", {0.f, 0.f});
+    galah::ExposureConfig secondExposure;
+    secondExposure.id = "second";
+    CHECK(inner.SetNodeExposure(innerSecond, secondExposure));
+    const std::uint64_t innerFirst = inner.AddNode("exposed_value", {0.f, 50.f});
+    galah::ExposureConfig firstExposure;
+    firstExposure.id = "first";
+    CHECK(inner.SetNodeExposure(innerFirst, firstExposure));
+    CHECK(inner.MoveExposedNode(innerFirst, -1));
+
+    galah::iplug::GraphDocument document;
+    const std::uint64_t topFirst = document.AddNode("exposed_value", {0.f, 0.f});
+    galah::ExposureConfig topExposure;
+    topExposure.id = "top";
+    CHECK(document.SetNodeExposure(topFirst, topExposure));
+    const std::uint64_t subgraph = document.AddNode("subgraph", {100.f, 0.f});
+    CHECK(document.SetNodeSubgraph(subgraph, "inner.galahlab.json"));
+    const std::uint64_t topSecond = document.AddNode("exposed_value", {0.f, 50.f});
+    galah::ExposureConfig topSecondExposure;
+    topSecondExposure.id = "top_second";
+    CHECK(document.SetNodeExposure(topSecond, topSecondExposure));
+
+    CHECK(document.ExplodeSubgraph(subgraph, inner.Description()));
+    const std::vector<std::uint64_t> exposedIds = document.ExposedNodeIds();
+    CHECK_EQ(exposedIds.size(), std::size_t{4});
+
+    if (exposedIds.size() == 4)
+    {
+      CHECK(exposedIds[0] == topFirst);
+      CHECK(exposedIds[1] == topSecond);
+      const galah::NodeDesc* firstNode = document.Node(exposedIds[2]);
+      const galah::NodeDesc* secondNode = document.Node(exposedIds[3]);
+      CHECK(firstNode != nullptr);
+      CHECK(secondNode != nullptr);
+
+      if (firstNode != nullptr && secondNode != nullptr)
+      {
+        CHECK_EQ(firstNode->exposure.id, std::string("first"));
+        CHECK_EQ(secondNode->exposure.id, std::string("second"));
+        CHECK_EQ(firstNode->displayOrder, 2);
+        CHECK_EQ(secondNode->displayOrder, 3);
+      }
     }
   }
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <set>
 #include <string>
 #include <utility>
@@ -14,11 +15,26 @@ namespace galah::iplug
 {
 namespace
 {
-constexpr int kGraphDocumentVersion = 14;
-// v9-v13 labs still load: their embedded graph JSON upgrades to current,
-// deriving node names from legacy exposure names where applicable (and older
-// graph versions through their own migrations).
+constexpr int kGraphDocumentVersion = 15;
+// v9-v14 labs still load: their embedded graph JSON upgrades to current,
+// deriving node names from legacy exposure names where applicable, assigning
+// sequential exposed-node display orders, and running older graph versions
+// through their own migrations.
 constexpr int kOldestGraphDocumentVersion = 9;
+
+/** Display order that appends a new exposed node after every existing one. */
+int NextDisplayOrder(const GraphDesc& graph)
+{
+  int next = 0;
+
+  for (const NodeDesc& node : graph.nodes)
+  {
+    if (galah::IsAnyExposedNodeType(node.typeId))
+      next = std::max(next, node.displayOrder + 1);
+  }
+
+  return next;
+}
 
 /** Drops a node index from a wire list and shifts the ones after it. */
 void RemoveNodeFromWires(std::vector<Wire>& wires, int index)
@@ -153,6 +169,9 @@ std::uint64_t GraphDocument::AddNode(std::string typeId, Position position)
     node.actionExposure.id = "action_" + std::to_string(id);
     node.name = "Action";
   }
+
+  if (galah::IsAnyExposedNodeType(node.typeId))
+    node.displayOrder = NextDisplayOrder(mDescription);
 
   mDescription.nodes.push_back(std::move(node));
   mPositions[id] = position;
@@ -615,6 +634,35 @@ std::vector<std::uint64_t> GraphDocument::PasteNodes(const NodeClipboard& clipbo
   };
 
   const int start = static_cast<int>(mDescription.nodes.size());
+  const int appendedDisplayOrder = NextDisplayOrder(mDescription);
+  std::vector<int> pastedExposedRank(clipboard.nodes.size(), -1);
+  std::vector<int> exposedClipboardIndices;
+
+  for (int index = 0; index < static_cast<int>(clipboard.nodes.size()); ++index)
+  {
+    if (galah::IsAnyExposedNodeType(clipboard.nodes[static_cast<std::size_t>(index)].typeId))
+      exposedClipboardIndices.push_back(index);
+  }
+
+  // Pasted exposed nodes append in their original relative display order.
+  std::sort(exposedClipboardIndices.begin(), exposedClipboardIndices.end(),
+            [&clipboard](int left, int right)
+            {
+              const int leftOrder = clipboard.nodes[static_cast<std::size_t>(left)].displayOrder;
+              const int rightOrder = clipboard.nodes[static_cast<std::size_t>(right)].displayOrder;
+
+              if (leftOrder != rightOrder)
+                return leftOrder < rightOrder;
+
+              return left < right;
+            });
+
+  for (int rank = 0; rank < static_cast<int>(exposedClipboardIndices.size()); ++rank)
+  {
+    pastedExposedRank[static_cast<std::size_t>(
+      exposedClipboardIndices[static_cast<std::size_t>(rank)])] = rank;
+  }
+
   std::vector<std::uint64_t> pastedIds;
   pastedIds.reserve(clipboard.nodes.size());
 
@@ -639,6 +687,13 @@ std::vector<std::uint64_t> GraphDocument::PasteNodes(const NodeClipboard& clipbo
     {
       node.actionExposure.id = uniqueId(node.actionExposure.id, usedActionIds,
                                         "action_" + std::to_string(node.id));
+    }
+
+    if (galah::IsAnyExposedNodeType(node.typeId))
+    {
+      node.displayOrder =
+        appendedDisplayOrder +
+        std::max(pastedExposedRank[static_cast<std::size_t>(index)], 0);
     }
 
     Position position;
@@ -803,6 +858,44 @@ std::vector<galah::ExposedFile> GraphDocument::ExposedFiles() const
 std::vector<galah::ExposedAction> GraphDocument::ExposedActions() const
 {
   return galah::DeriveExposedActions(mDescription);
+}
+
+std::vector<std::uint64_t> GraphDocument::ExposedNodeIds() const
+{
+  std::vector<std::uint64_t> ids;
+
+  for (const std::size_t index : galah::SortedExposedNodeIndices(mDescription))
+    ids.push_back(mDescription.nodes[index].id);
+
+  return ids;
+}
+
+bool GraphDocument::MoveExposedNode(std::uint64_t id, int delta)
+{
+  if (delta == 0)
+    return false;
+
+  std::vector<std::size_t> order = galah::SortedExposedNodeIndices(mDescription);
+  auto it = std::find_if(order.begin(), order.end(),
+                         [this, id](std::size_t index)
+                         { return mDescription.nodes[index].id == id; });
+
+  if (it == order.end())
+    return false;
+
+  const int position = static_cast<int>(std::distance(order.begin(), it));
+  const int target = position + delta;
+
+  if (target < 0 || target >= static_cast<int>(order.size()))
+    return false;
+
+  std::swap(order[static_cast<std::size_t>(position)],
+            order[static_cast<std::size_t>(target)]);
+
+  for (int index = 0; index < static_cast<int>(order.size()); ++index)
+    mDescription.nodes[order[static_cast<std::size_t>(index)]].displayOrder = index;
+
+  return true;
 }
 
 GraphDocument::Position GraphDocument::NodePosition(std::uint64_t id) const
@@ -973,6 +1066,13 @@ bool GraphDocument::ExplodeSubgraph(std::uint64_t id, const galah::GraphDesc& re
   { return index < targetIndex ? index : index - 1; };
 
   const Position origin = NodePosition(id);
+  const int exposedOrderBase = NextDisplayOrder(mDescription);
+  std::vector<int> referencedExposedRank(referenced.nodes.size(), -1);
+  int referencedExposedCount = 0;
+
+  for (const std::size_t index : galah::SortedExposedNodeIndices(referenced))
+    referencedExposedRank[index] = referencedExposedCount++;
+
   std::vector<NodeDesc> newNodes;
   newNodes.reserve(mDescription.nodes.size() - 1 + referenced.nodes.size());
 
@@ -991,6 +1091,13 @@ bool GraphDocument::ExplodeSubgraph(std::uint64_t id, const galah::GraphDesc& re
   {
     NodeDesc node = referenced.nodes[static_cast<std::size_t>(index)];
     node.id = mNextId++;
+
+    if (galah::IsAnyExposedNodeType(node.typeId))
+    {
+      const int rank = referencedExposedRank[static_cast<std::size_t>(index)];
+      node.displayOrder = exposedOrderBase + std::max(rank, 0);
+    }
+
     const int column = index % 3;
     const int row = index / 3;
     Position position{origin.x + 280.f + 250.f * static_cast<float>(column),

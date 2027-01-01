@@ -29,7 +29,13 @@ distinct from audio paths.
 action socket beside their CALIBRATE button; `exposed_action` nodes have one
 id row and an action source socket. Exposed parameters are explicit
 `exposed_value`/`exposed_output` nodes configured inline on the canvas;
-exposed files/actions use explicit `exposed_file`/`exposed_action` nodes. Loader nodes
+exposed files/actions use explicit `exposed_file`/`exposed_action` nodes.
+The left sidebar has a unified `EXPOSED` list (parameters, files and actions
+together, display order) with up/down controls beside the selected exposed
+node. Clicking a row selects its node on the canvas, canvas selection
+highlights the row, and reordering marks the document dirty and is undoable;
+it is presentation metadata only (no DSP rebuild). Newly exposed, pasted and
+exploded exposed nodes append to the end of the list. Loader nodes
 (`nam_loader` / `ir_loader`) show both a user file row (`state["file"]`,
 native dialog) and a bundled-default row (`state["default"]`, popup listing
 `.nam`/`.wav` files under the document's adjacent `resources/` folder as

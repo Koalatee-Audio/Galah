@@ -340,6 +340,80 @@ void RunGraphJsonChecks()
       CHECK(loaded.inputs[0].layout == galah::ChannelLayout::Mono);
   }
 
+  // Exposed-node display order round-trips; default zero is omitted and older
+  // documents migrate to sequential orders over exposed nodes in node order.
+  {
+    galah::GraphDesc graph;
+    graph.nodes.resize(3);
+    graph.nodes[0].id = 1;
+    graph.nodes[0].typeId = "exposed_value";
+    graph.nodes[0].exposure.id = "a";
+    graph.nodes[0].displayOrder = 5;
+    graph.nodes[1].id = 2;
+    graph.nodes[1].typeId = "gain";
+    graph.nodes[2].id = 3;
+    graph.nodes[2].typeId = "exposed_file";
+    graph.nodes[2].fileExposure.id = "f";
+    graph.nodes[2].displayOrder = 2;
+
+    const std::string json = galah::SaveGraphJson(graph);
+    CHECK(json.find("\"version\": 13") != std::string::npos);
+    CHECK(json.find("\"displayOrder\": 5") != std::string::npos);
+    CHECK(json.find("\"displayOrder\": 2") != std::string::npos);
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphJson(json, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), 3u);
+
+    if (loaded.nodes.size() == 3)
+    {
+      CHECK_EQ(loaded.nodes[0].displayOrder, 5);
+      CHECK_EQ(loaded.nodes[1].displayOrder, 0);
+      CHECK_EQ(loaded.nodes[2].displayOrder, 2);
+    }
+
+    galah::GraphDesc zero;
+    zero.nodes.resize(1);
+    zero.nodes[0].id = 1;
+    zero.nodes[0].typeId = "exposed_value";
+    zero.nodes[0].exposure.id = "a";
+    CHECK(galah::SaveGraphJson(zero).find("\"displayOrder\"") == std::string::npos);
+
+    // v12 ignores any stray displayOrder and assigns sequential exposed orders
+    // in node order, skipping non-exposed nodes.
+    const std::string legacy =
+      "{\"version\": 12, \"nodes\": ["
+      "{\"id\": 1, \"type\": \"exposed_value\", \"displayOrder\": 9, "
+      "\"exposure\": {\"id\": \"a\"}},"
+      "{\"id\": 2, \"type\": \"gain\"},"
+      "{\"id\": 3, \"type\": \"exposed_file\", "
+      "\"fileExposure\": {\"id\": \"f\"}},"
+      "{\"id\": 4, \"type\": \"exposed_action\", "
+      "\"actionExposure\": {\"id\": \"act\"}}]}";
+    CHECK(galah::LoadGraphJson(legacy, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), std::size_t{4});
+
+    if (loaded.nodes.size() == 4)
+    {
+      CHECK_EQ(loaded.nodes[0].displayOrder, 0);
+      CHECK_EQ(loaded.nodes[1].displayOrder, 0);
+      CHECK_EQ(loaded.nodes[2].displayOrder, 1);
+      CHECK_EQ(loaded.nodes[3].displayOrder, 2);
+    }
+
+    // v13 rejects a negative, fractional or non-numeric displayOrder.
+    for (const char* bad : {"-1", "1.5", "\"2\""})
+    {
+      const std::string invalid =
+        std::string("{\"version\": 13, \"nodes\": [{\"id\": 1, "
+                    "\"type\": \"exposed_value\", \"displayOrder\": ") +
+        bad + "}]}";
+      CHECK(!galah::LoadGraphJson(invalid, loaded, error));
+      CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
+    }
+  }
+
   // A subgraph reference round-trips through JSON.
   {
     galah::GraphDesc graph;

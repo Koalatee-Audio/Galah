@@ -251,6 +251,63 @@ void RunProductRuntimeChecks()
              std::string("C:/models/amp.nam"));
   }
 
+  // Host parameter order follows exposed display order, while each parameter
+  // keeps addressing its original graph node path.
+  {
+    StudioProject project = MakeProject();
+    galah::iplug::GraphDocument& document = project.Graph();
+    const std::vector<std::uint64_t> exposedIds = document.ExposedNodeIds();
+    CHECK_EQ(exposedIds.size(), std::size_t{2});
+
+    if (exposedIds.size() == 2)
+    {
+      CHECK_EQ(document.Node(exposedIds[0])->exposure.id, std::string("oversample"));
+      CHECK_EQ(document.Node(exposedIds[1])->exposure.id, std::string("mode"));
+      CHECK(document.MoveExposedNode(exposedIds[1], -1));
+      const std::vector<galah::ExposedParameter> parameters = document.ExposedParameters();
+      CHECK_EQ(parameters.size(), std::size_t{2});
+
+      if (parameters.size() == 2)
+      {
+        CHECK_EQ(parameters[0].id, std::string("mode"));
+        CHECK_EQ(parameters[1].id, std::string("oversample"));
+      }
+    }
+
+    ProductRuntime runtime;
+    std::string error;
+    CHECK(runtime.LoadArchive(ArchiveOf(project), error));
+    CHECK(runtime.ParameterIds() == std::vector<std::string>({"mode", "oversample"}));
+    CHECK_EQ(runtime.ExposedParameters().size(), std::size_t{2});
+
+    if (runtime.ExposedParameters().size() == 2 && exposedIds.size() == 2)
+    {
+      CHECK_EQ(runtime.ExposedParameters()[0].id, std::string("mode"));
+      // Paths stay tied to the real graph node indices, not the display order.
+      CHECK_EQ(runtime.ExposedParameters()[0].path,
+               "n" + std::to_string(document.IndexOf(exposedIds[1])) + "/value");
+      CHECK_EQ(runtime.ExposedParameters()[1].path,
+               "n" + std::to_string(document.IndexOf(exposedIds[0])) + "/value");
+    }
+
+    CHECK(runtime.Prepare(registry, setup, error));
+    CHECK(runtime.Graph() != nullptr);
+
+    if (runtime.Graph() != nullptr)
+    {
+      const int modeStore = runtime.StoreIndex("mode");
+      const int oversampleStore = runtime.StoreIndex("oversample");
+      CHECK(modeStore >= 0);
+      CHECK(oversampleStore >= 0);
+      runtime.SetParameter(0, 2.0);
+      runtime.SetParameter(1, 1.0);
+      CHECK_NEAR(runtime.Graph()->GetParameter(modeStore), 2.0, 1e-9);
+      CHECK_NEAR(runtime.Graph()->GetParameter(oversampleStore), 1.0, 1e-9);
+    }
+
+    runtime.Collect();
+  }
+
   // External input layout is supplied per Prepare/Rebuild and is not written
   // into the product document.
   {

@@ -157,9 +157,9 @@ struct ProductError
 };
 
 /**
- * Derives the exposed parameter view from a graph's explicit exposed nodes, in
- * graph node order. `exposed_value` nodes expose their `value` input;
- * `exposed_output` nodes expose a display-only output (always Output-flagged).
+ * Derives the exposed parameter view from a graph's explicit exposed nodes,
+ * sorted by (NodeDesc::displayOrder, node index). `exposed_value` nodes expose
+ * their `value` input; `exposed_output` nodes expose a display-only output (always Output-flagged).
  * The default value comes from the node's `value` parameter.
  */
 std::vector<ExposedParameter> DeriveExposedParameters(const GraphDesc& graph);
@@ -175,7 +175,7 @@ bool ValidateExposedParameters(const GraphDesc& graph, const RuntimeGraph* compi
                                std::vector<ProductError>& errors);
 
 /** Derives the exposed file-selector view from exposed_file nodes and file
- *  wires, in graph node order. */
+ *  wires, sorted by (NodeDesc::displayOrder, node index). */
 std::vector<ExposedFile> DeriveExposedFiles(const GraphDesc& graph);
 
 /** Checks exposed_file configuration: unique non-empty ids (no collision with
@@ -183,7 +183,7 @@ std::vector<ExposedFile> DeriveExposedFiles(const GraphDesc& graph);
 bool ValidateExposedFiles(const GraphDesc& graph, std::vector<ProductError>& errors);
 
 /** Derives the exposed action view from exposed_action nodes and action
- *  wires, in graph node order. */
+ *  wires, sorted by (NodeDesc::displayOrder, node index). */
 std::vector<ExposedAction> DeriveExposedActions(const GraphDesc& graph);
 
 /** Checks exposed_action configuration: unique non-empty ids (no collision

@@ -68,8 +68,9 @@ void RunProductChecks()
           galah::HostParameterDomain::Kind::Continuous);
   }
 
-  // The exposed parameter view is derived from explicit exposed graph nodes in
-  // node order, with the default coming from the node's value parameter.
+  // The exposed parameter view is derived from explicit exposed graph nodes,
+  // sorted by (displayOrder, node index), with the default coming from the
+  // node's value parameter.
   {
     galah::GraphDesc graph;
     galah::NodeDesc mix;
@@ -231,6 +232,76 @@ void RunProductChecks()
     graph.nodes.push_back(galah::NodeDesc{.typeId = "exposed_file"});
     graph.nodes[3].fileExposure.id = "normalize_nam";
     CHECK(!galah::ValidateExposedActions(graph, errors));
+  }
+
+  // Exposed views sort by (displayOrder, node index) while value paths stay
+  // tied to the real node index.
+  {
+    galah::GraphDesc graph;
+    graph.nodes.resize(3);
+    graph.nodes[0].typeId = "exposed_value";
+    graph.nodes[0].exposure.id = "z";
+    graph.nodes[0].displayOrder = 5;
+    graph.nodes[1].typeId = "exposed_value";
+    graph.nodes[1].exposure.id = "y";
+    graph.nodes[1].displayOrder = 1;
+    graph.nodes[2].typeId = "exposed_value";
+    graph.nodes[2].exposure.id = "x";
+    graph.nodes[2].displayOrder = 1;
+
+    const std::vector<galah::ExposedParameter> parameters =
+      galah::DeriveExposedParameters(graph);
+    CHECK_EQ(parameters.size(), std::size_t{3});
+
+    if (parameters.size() == 3)
+    {
+      CHECK_EQ(parameters[0].id, std::string("y"));
+      CHECK_EQ(parameters[0].path, std::string("n1/value"));
+      CHECK_EQ(parameters[1].id, std::string("x"));
+      CHECK_EQ(parameters[1].path, std::string("n2/value"));
+      CHECK_EQ(parameters[2].id, std::string("z"));
+      CHECK_EQ(parameters[2].path, std::string("n0/value"));
+    }
+
+    galah::GraphDesc filesGraph;
+    galah::NodeDesc fileLate;
+    fileLate.typeId = "exposed_file";
+    fileLate.fileExposure.id = "late";
+    fileLate.displayOrder = 4;
+    galah::NodeDesc fileEarly;
+    fileEarly.typeId = "exposed_file";
+    fileEarly.fileExposure.id = "early";
+    fileEarly.displayOrder = 2;
+    filesGraph.nodes = {fileLate, fileEarly};
+    const std::vector<galah::ExposedFile> files = galah::DeriveExposedFiles(filesGraph);
+    CHECK_EQ(files.size(), std::size_t{2});
+
+    if (files.size() == 2)
+    {
+      CHECK_EQ(files[0].id, std::string("early"));
+      CHECK_EQ(files[1].id, std::string("late"));
+    }
+
+    galah::GraphDesc actionsGraph;
+    galah::NodeDesc actionLate;
+    actionLate.typeId = "exposed_action";
+    actionLate.actionExposure.id = "late";
+    actionLate.displayOrder = 3;
+    galah::NodeDesc actionEarly;
+    actionEarly.typeId = "exposed_action";
+    actionEarly.actionExposure.id = "early";
+    actionEarly.displayOrder = 3;
+    actionsGraph.nodes = {actionLate, actionEarly};
+    const std::vector<galah::ExposedAction> actions =
+      galah::DeriveExposedActions(actionsGraph);
+    CHECK_EQ(actions.size(), std::size_t{2});
+
+    if (actions.size() == 2)
+    {
+      // Ties fall back to node index.
+      CHECK_EQ(actions[0].id, std::string("late"));
+      CHECK_EQ(actions[1].id, std::string("early"));
+    }
   }
 
   // Product versions are numeric MAJOR.MINOR.PATCH within iPlug's packed

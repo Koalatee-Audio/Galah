@@ -84,16 +84,19 @@ public:
   const iplug::StudioProject& Project() const { return mProject; }
   const iplug::GraphDocument& Document() const { return mProject.Graph(); }
 
-  /** Exposed parameters derived from the graph's exposed nodes, node order. */
+  /** Exposed parameters derived from the graph's exposed nodes, display
+   *  order (displayOrder, node index). */
   const std::vector<galah::ExposedParameter>& ExposedParameters() const
   {
     return mExposedParameters;
   }
 
-  /** Exposed file selectors derived from exposed_file nodes and file wires. */
+  /** Exposed file selectors derived from exposed_file nodes and file wires,
+   *  display order. */
   const std::vector<galah::ExposedFile>& ExposedFiles() const { return mExposedFiles; }
 
-  /** Exposed actions derived from exposed_action nodes and action wires. */
+  /** Exposed actions derived from exposed_action nodes and action wires,
+   *  display order. */
   const std::vector<galah::ExposedAction>& ExposedActions() const { return mExposedActions; }
 
   /** Current file path for an exposed file id, or empty. */

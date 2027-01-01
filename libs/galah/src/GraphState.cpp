@@ -333,6 +333,9 @@ std::vector<unsigned char> SaveGraphState(const GraphDesc& graph)
 
     if (hasActionExposure)
       WriteActionExposure(writer, node.actionExposure);
+
+    // Version 13: exposed-node display ordering.
+    writer.I32(node.displayOrder);
   }
 
   writer.U32(static_cast<std::uint32_t>(graph.wires.size()));
@@ -421,9 +424,11 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
     return false;
   }
 
-  // Versions 7-11 upgrade to 12: v12 adds exposed_action config/action wires,
-  // v11 removes the duplicate exposure/file name fields (a legacy exposure
-  // name becomes the node name when the node has no name), v10 added
+  // Versions 7-12 upgrade to 13: v13 adds exposed-node displayOrder (v7-v12
+  // assign sequential orders over exposed nodes in node order, preserving
+  // their previous order), v12 adds exposed_action config/action wires, v11
+  // removes the duplicate exposure/file name fields (a legacy exposure name
+  // becomes the node name when the node has no name), v10 added
   // NodeDesc::name, v7 defaults the file-exposure fields, and v7/v8 discard
   // their persisted external input layouts. Older split versions are rejected,
   // never reinterpreted.
@@ -563,8 +568,35 @@ bool LoadGraphState(const std::vector<unsigned char>& chunk, GraphDesc& graph,
       }
     }
 
+    if (version >= 13)
+    {
+      if (!reader.I32(node.displayOrder))
+      {
+        error = MakeError(GraphStateErrorCode::Truncated, "chunk is truncated");
+        return false;
+      }
+
+      if (node.displayOrder < 0)
+      {
+        error = MakeError(GraphStateErrorCode::InvalidData,
+                          "node displayOrder must be non-negative");
+        return false;
+      }
+    }
+
     if (version < 11 && node.name.empty() && !legacyExposureName.empty())
       node.name = std::move(legacyExposureName);
+  }
+
+  if (version < 13)
+  {
+    int displayOrder = 0;
+
+    for (NodeDesc& node : loaded.nodes)
+    {
+      if (IsAnyExposedNodeType(node.typeId))
+        node.displayOrder = displayOrder++;
+    }
   }
 
   std::uint32_t wireCount = 0;

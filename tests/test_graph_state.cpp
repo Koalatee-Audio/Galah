@@ -221,6 +221,164 @@ void RunGraphStateChecks()
     }
   }
 
+  // Exposed-node display order round-trips through the binary chunk.
+  {
+    galah::GraphDesc graph;
+    graph.nodes = {Node("exposed_value"), Node("gain"), Node("exposed_file"),
+                   Node("exposed_action")};
+    graph.nodes[0].exposure.id = "a";
+    graph.nodes[0].displayOrder = 5;
+    graph.nodes[2].fileExposure.id = "f";
+    graph.nodes[2].displayOrder = 2;
+    graph.nodes[3].actionExposure.id = "act";
+    graph.nodes[3].displayOrder = 9;
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(galah::SaveGraphState(graph), loaded, error));
+    CHECK_EQ(loaded.nodes.size(), std::size_t{4});
+
+    if (loaded.nodes.size() == 4)
+    {
+      CHECK_EQ(loaded.nodes[0].displayOrder, 5);
+      CHECK_EQ(loaded.nodes[1].displayOrder, 0);
+      CHECK_EQ(loaded.nodes[2].displayOrder, 2);
+      CHECK_EQ(loaded.nodes[3].displayOrder, 9);
+    }
+  }
+
+  // A version 12 chunk upgrades with sequential display orders over exposed
+  // nodes in node order, skipping non-exposed nodes.
+  {
+    std::vector<unsigned char> chunk = {'G', 'L', 'S', 'G'};
+    const auto u32 = [&chunk](std::uint32_t value)
+    {
+      for (int shift = 0; shift < 32; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+    };
+    const auto u64 = [&chunk](std::uint64_t value)
+    {
+      for (int shift = 0; shift < 64; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+    };
+    const auto f64 = [&chunk](double value)
+    {
+      std::uint64_t bits = 0;
+      std::memcpy(&bits, &value, sizeof(bits));
+      for (int shift = 0; shift < 64; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((bits >> shift) & 0xFFu));
+    };
+    const auto str = [&chunk, &u32](const char* text)
+    {
+      const std::uint32_t size = static_cast<std::uint32_t>(std::strlen(text));
+      u32(size);
+      chunk.insert(chunk.end(), text, text + size);
+    };
+
+    u32(12); // version 12 (no displayOrder field)
+    u32(3);  // nodes
+    u64(10);
+    str("exposed_value");
+    str("");
+    u32(1);
+    u32(0);
+    u32(0);
+    str("");
+    u32(1); // exposure
+    str("a");
+    str("");
+    str("");
+    f64(0.0);
+    f64(1.0);
+    f64(1.0);
+    f64(1.0);
+    u32(0);
+    u32(0);
+    u32(0); // no file exposure
+    u32(0); // no action exposure
+    u64(11);
+    str("gain");
+    str("");
+    u32(1);
+    u32(0);
+    u32(0);
+    str("");
+    u32(0);
+    u32(0);
+    u32(0);
+    u64(12);
+    str("exposed_file");
+    str("");
+    u32(1);
+    u32(0);
+    u32(0);
+    str("");
+    u32(0);
+    u32(1); // file exposure
+    str("f");
+    str("");
+    str("nam");
+    u32(0); // no action exposure
+    u32(0); // wires
+    u32(0); // inputs
+    u32(0); // outputs
+    u32(0); // control wires
+    u32(0); // file wires
+    u32(0); // action wires
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(galah::LoadGraphState(chunk, loaded, error));
+    CHECK_EQ(loaded.nodes.size(), std::size_t{3});
+
+    if (loaded.nodes.size() == 3)
+    {
+      CHECK_EQ(loaded.nodes[0].displayOrder, 0);
+      CHECK_EQ(loaded.nodes[1].displayOrder, 0);
+      CHECK_EQ(loaded.nodes[2].displayOrder, 1);
+    }
+  }
+
+  // A negative displayOrder in a v13 chunk is rejected as invalid data.
+  {
+    std::vector<unsigned char> chunk = {'G', 'L', 'S', 'G'};
+    const auto u32 = [&chunk](std::uint32_t value)
+    {
+      for (int shift = 0; shift < 32; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+    };
+    const auto u64 = [&chunk](std::uint64_t value)
+    {
+      for (int shift = 0; shift < 64; shift += 8)
+        chunk.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
+    };
+    const auto str = [&chunk, &u32](const char* text)
+    {
+      const std::uint32_t size = static_cast<std::uint32_t>(std::strlen(text));
+      u32(size);
+      chunk.insert(chunk.end(), text, text + size);
+    };
+
+    u32(13);
+    u32(1);
+    u64(1);
+    str("exposed_value");
+    str("");
+    u32(1);
+    u32(0);
+    u32(0);
+    str("");
+    u32(0); // no exposure config
+    u32(0); // no file exposure
+    u32(0); // no action exposure
+    u32(0xFFFFFFFFu); // displayOrder -1
+
+    galah::GraphDesc loaded;
+    galah::GraphStateError error;
+    CHECK(!galah::LoadGraphState(chunk, loaded, error));
+    CHECK(error.code == galah::GraphStateErrorCode::InvalidData);
+  }
+
   // A version 7 chunk (before file exposure) upgrades with empty file fields.
   {
     std::vector<unsigned char> chunk = {'G', 'L', 'S', 'G', 7, 0, 0, 0,

@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -403,6 +404,10 @@ std::string SaveGraphJson(const GraphDesc& graph)
     if (HasActionExposureConfig(node))
       entry["actionExposure"] = WriteActionExposureJson(node.actionExposure);
 
+    // Exposed-node display ordering (v13+); omitted at the default zero.
+    if (node.displayOrder != 0)
+      entry["displayOrder"] = node.displayOrder;
+
     nodes.push_back(std::move(entry));
   }
 
@@ -485,8 +490,10 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
     return false;
   }
 
-  // Versions 7-11 upgrade to 12: v12 adds exposed_action config/action wires,
-  // v11 removes the duplicate exposure/file name fields (a legacy name becomes
+  // Versions 7-12 upgrade to 13: v13 adds exposed-node displayOrder (v7-v12
+  // assign sequential orders over exposed nodes in node order, preserving
+  // their previous order), v12 adds exposed_action config/action wires, v11
+  // removes the duplicate exposure/file name fields (a legacy name becomes
   // the node name when the node has no name), v10 added optional node names,
   // v7 defaults the file-exposure fields, and v7/v8 ignore their persisted
   // external input layouts. Older split documents are rejected, never
@@ -672,8 +679,60 @@ bool LoadGraphJson(std::string_view json, GraphDesc& graph, GraphStateError& err
         !ReadActionExposureJson(*actionExposureIt, node.actionExposure, index, error))
       return false;
 
+    // Display order is v13+ metadata; older documents migrate below.
+    if (version >= 13)
+    {
+      const auto orderIt = entry.find("displayOrder");
+
+      if (orderIt != entry.end())
+      {
+        bool valid = orderIt->is_number_integer();
+        std::int64_t value = 0;
+
+        if (valid)
+        {
+          if (orderIt->is_number_unsigned())
+          {
+            const std::uint64_t raw = orderIt->get<std::uint64_t>();
+
+            if (raw > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+              valid = false;
+            else
+              value = static_cast<std::int64_t>(raw);
+          }
+          else
+          {
+            value = orderIt->get<std::int64_t>();
+            valid = value >= 0 &&
+                    value <= static_cast<std::int64_t>(std::numeric_limits<int>::max());
+          }
+        }
+
+        if (!valid)
+        {
+          error = MakeError(GraphStateErrorCode::InvalidData,
+                            "nodes[" + std::to_string(index) +
+                              "].displayOrder must be a non-negative integer");
+          return false;
+        }
+
+        node.displayOrder = static_cast<int>(value);
+      }
+    }
+
     if (version < 11 && node.name.empty() && !legacyExposureName.empty())
       node.name = std::move(legacyExposureName);
+  }
+
+  if (version < 13)
+  {
+    int displayOrder = 0;
+
+    for (NodeDesc& node : loaded.nodes)
+    {
+      if (IsAnyExposedNodeType(node.typeId))
+        node.displayOrder = displayOrder++;
+    }
   }
 
   const auto wiresIt = root.find("wires");

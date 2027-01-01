@@ -54,6 +54,8 @@ public:
 
   /** A structural edit happened: the owner should rebuild the runtime graph. */
   std::function<void()> OnStructureChanged;
+  /** The selected node changed by clicking on the canvas (0 when cleared). */
+  std::function<void(std::uint64_t)> OnSelectionChanged;
   /** Called before the canvas changes the document, with a key that groups
    *  rapid repeats (a parameter drag) into one undo entry. */
   std::function<void(const std::string& key)> OnBeforeEdit;
@@ -140,6 +142,8 @@ private:
   };
 
   Hit HitTest(float x, float y) const;
+  /** Changes the document selection and notifies OnSelectionChanged. */
+  void SetSelection(std::uint64_t id);
   const NodeDesc* FindNode(std::uint64_t id) const;
   bool IsBoundary(std::uint64_t id) const;
   int ParameterRowIndex(std::uint64_t nodeId, const std::string& parameterId) const;

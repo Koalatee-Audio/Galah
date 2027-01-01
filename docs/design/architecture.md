@@ -141,7 +141,8 @@ the standard registry entries.
 - Normalization plan (`docs/plans/level-calibration.md`): complete. Graph
   level calibration/normalization (`level_probe` + `level_normalize`, shared
   offline calibration pass) is implemented through Phase 6: node names and
-  format v12/v14, calibration math engine `galah/LevelCalibration`, the two
+  format v13/v15, exposed-node display ordering with host parameter order and
+  GalahLab's sortable exposed list, calibration math engine `galah/LevelCalibration`, the two
   nodes with `probe` validation, slice service `galah/GraphCalibration` with
   runtime layout/tail/diagnostic queries, `galahiplug` picker/async runner,
   GalahLab/GalahStudio actions and captures (Roam-verified rename/undo/picker/
