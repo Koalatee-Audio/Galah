@@ -22,7 +22,9 @@ subgraph copies it into the inner loader's file state, so parent
 `exposed_file` wires and product file selection work through the composite.
 Inner `exposed_action` nodes appear as action slot rows with destination
 action sockets (`n<innerIndex>`); a parent `exposed_action` wired to that slot
-re-exposes the inner action. `level_normalize` nodes expose a `calibrate`
+re-exposes the inner action. Action wires (and their drag preview) use the
+theme danger colour, never white, so they stay distinct from audio paths.
+`level_normalize` nodes expose a `calibrate`
 action socket beside their CALIBRATE button; `exposed_action` nodes have one
 id row and an action source socket. Exposed parameters are explicit
 `exposed_value`/`exposed_output` nodes configured inline on the canvas;

@@ -2512,7 +2512,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
       continue;
 
     const bool hovered = mHoverActionWire == index;
-    DrawWire(g, ActionEnd(fromId, true), ActionEnd(toId, false, wire.toSlot), mTheme.text,
+    DrawWire(g, ActionEnd(fromId, true), ActionEnd(toId, false, wire.toSlot), mTheme.danger,
              hovered ? 2.2f : 1.5f);
   }
 
@@ -3051,7 +3051,7 @@ void GraphCanvasControl::Draw(IGraphics& g)
   if (mDrag == Drag::ActionWire && mActionFromNode != 0)
   {
     DrawWire(g, ActionEnd(mActionFromNode, true),
-             WireEnd{mActionX, mActionY, 0.f, 0.f}, mTheme.text, 2.f);
+             WireEnd{mActionX, mActionY, 0.f, 0.f}, mTheme.danger, 2.f);
   }
 
   // The delete affordance appears only on the hovered wire at its actual
