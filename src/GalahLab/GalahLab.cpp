@@ -402,7 +402,12 @@ public:
     }
 
     const float iconWidth = mTheme.textSmall + 8.f;
-    const IRECT iconBounds(mRECT.L, mRECT.T, std::min(mRECT.R, mRECT.L + iconWidth), mRECT.B);
+    // Remix line glyphs sit about 1 px above the middle alignment line
+    // compared with Roboto's text body; nudge the icon down to share the
+    // text's optical centre.
+    const IRECT iconBounds =
+      IRECT(mRECT.L, mRECT.T, std::min(mRECT.R, mRECT.L + iconWidth), mRECT.B)
+        .GetTranslated(0.f, 1.f);
     g.DrawText(IText(mTheme.textSmall, EAlign::Center, iconColor)
                  .WithFont(galah::iplug::kRemixIconFont),
                icon, iconBounds);
