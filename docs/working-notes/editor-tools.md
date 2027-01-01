@@ -23,7 +23,8 @@ subgraph copies it into the inner loader's file state, so parent
 Inner `exposed_action` nodes appear as action slot rows with destination
 action sockets (`n<innerIndex>`); a parent `exposed_action` wired to that slot
 re-exposes the inner action. Action wires (and their drag preview) use the
-theme danger colour, never white, so they stay distinct from audio paths.
+theme accent colour, matching exposed-node headers, never white, so they stay
+distinct from audio paths.
 `level_normalize` nodes expose a `calibrate`
 action socket beside their CALIBRATE button; `exposed_action` nodes have one
 id row and an action source socket. Exposed parameters are explicit
