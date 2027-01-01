@@ -70,10 +70,14 @@ document opens Save As), `Ctrl+Shift+S` always opens Save As, and `Ctrl+N`/
 text entry keeps its own undo and an open modal owns the keyboard. The header
 shows the current file name or `Untitled`, appends ` *` while dirty and
 tooltips the full path; Save and Save As are separate header icons.
-Dragging a node (or a boundary node) updates its saved x/y position, marks the
-document dirty and is recorded as one undo gesture without rebuilding the DSP
-graph. `Save` writes directly even when the document is clean; the dirty state
-drives the header ` *` indicator and the New/Open discard confirmation.
+The sidebar's output control is a bipolar `SliderControl` (-24..+24 dB, default
+0 dB) with a next-to-it `IconToggleControl` mute button; the lab opens muted by
+default (unmute explicitly to monitor), and muting zeroes the preview output
+without changing the slider value or the document. Dragging a
+node (or a boundary node) updates its saved x/y position, marks the document
+dirty and is recorded as one undo gesture without rebuilding the DSP graph.
+`Save` writes directly even when the document is clean; the dirty state drives
+the header ` *` indicator and the New/Open discard confirmation.
 Startup hook: `GALAH_LAB_DOCUMENT` opens a pure `.galahlab.json` graph (scripts
 and captures cannot click the file dialog).
 

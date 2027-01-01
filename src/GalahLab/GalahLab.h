@@ -65,6 +65,8 @@ public:
 
 private:
   void ApplyOutputGain();
+  /** Mutes or unmutes the preview output without losing the slider gain. */
+  void SetOutputMuted(bool muted);
   void AddNode(const std::string& typeId);
   /** Flips the preview input between mono and stereo (a lab test setting,
    *  not part of the graph document). */
@@ -182,6 +184,8 @@ private:
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::IconToggleControl* mInputButton = nullptr;
   // Owned by IGraphics; recreated on every layout.
+  galah::iplug::IconToggleControl* mMuteButton = nullptr;
+  // Owned by IGraphics; recreated on every layout.
   galah::iplug::ListControl* mExposedList = nullptr;
   // Owned by IGraphics; recreated on every layout.
   galah::iplug::IconButtonControl* mExposedUp = nullptr;
@@ -237,7 +241,9 @@ private:
   // old running graph over the document would lose those edits.
   std::atomic<bool> mRequiresPrepareSync{false};
   std::atomic<double> mSampleRate{0.0};
-  std::atomic<double> mOutputGain{1.0};
+  std::atomic<double> mOutputGain{0.0};
+  // Start muted so a connected interface never blasts the preview on open.
+  std::atomic<bool> mOutputMuted{true};
   // Crossfade from the previous graph: the pointer stays valid because the
   // handoff only collects retired graphs once the fade is over.
   std::atomic<galah::RuntimeGraph*> mFadingGraph{nullptr};

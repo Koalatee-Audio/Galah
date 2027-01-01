@@ -348,7 +348,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
 : iplug::Plugin(info, MakeConfig(kNumParams, kNumPresets))
 , mTheme(galah::iplug::DefaultDarkTheme())
 {
-  GetParam(kOutputGain)->InitDouble("Output", 0.0, -60.0, 12.0, 0.1, "dB");
+  GetParam(kOutputGain)->InitDouble("Output", 0.0, -24.0, 24.0, 0.1, "dB");
 
   mCatalog = std::make_unique<galah::iplug::NodeCatalog>(galah::lab::MakeLabRegistry(),
                                                         galah::lab::LabTypes());
@@ -419,6 +419,7 @@ GalahLab::GalahLab(const InstanceInfo& info)
     mInfo = nullptr;
     mCanvas = nullptr;
     mInputButton = nullptr;
+    mMuteButton = nullptr;
     mExposedList = nullptr;
     mExposedUp = nullptr;
     mExposedDown = nullptr;
@@ -855,8 +856,22 @@ GalahLab::GalahLab(const InstanceInfo& info)
     pSearch->OnChange = [pList](const char* query) { pList->SetFilter(query); };
     pGraphics->AttachControl(pSearch);
 
-    pGraphics->AttachControl(
-      new galah::iplug::SliderControl(outputArea, kOutputGain, "Output", theme));
+    const IRECT muteArea = outputArea.GetFromRight(24.f);
+    const IRECT outputSliderArea(outputArea.L, outputArea.T, muteArea.L - 4.f,
+                                 outputArea.B);
+    pGraphics->AttachControl(new galah::iplug::SliderControl(
+      outputSliderArea, kOutputGain, "Output", theme,
+      galah::iplug::SliderControl::kBipolarStyle));
+
+    const bool muted = mOutputMuted.load(std::memory_order_relaxed);
+    auto* muteButton = new galah::iplug::IconToggleControl(
+      IRECT(muteArea.L, outputArea.T + 3.f, muteArea.R, outputArea.B - 3.f), muted,
+      [this](bool next) { SetOutputMuted(next); }, theme,
+      galah::iplug::kIconRiVolumeUpLine, galah::iplug::kIconRiVolumeMuteLine, "",
+      galah::iplug::kRemixIconFont);
+    muteButton->SetTooltip(muted ? "Unmute output" : "Mute output");
+    pGraphics->AttachControl(muteButton);
+    mMuteButton = muteButton;
 
     attachSidebarDivider();
     attachConfirm();
@@ -1208,8 +1223,22 @@ void GalahLab::OnParamChange(int paramIdx)
 
 void GalahLab::ApplyOutputGain()
 {
-  mOutputGain.store(std::pow(10.0, GetParam(kOutputGain)->Value() / 20.0),
+  const bool muted = mOutputMuted.load(std::memory_order_relaxed);
+  mOutputGain.store(muted ? 0.0
+                          : std::pow(10.0, GetParam(kOutputGain)->Value() / 20.0),
                     std::memory_order_relaxed);
+}
+
+void GalahLab::SetOutputMuted(bool muted)
+{
+  mOutputMuted.store(muted, std::memory_order_relaxed);
+  ApplyOutputGain();
+
+  if (mMuteButton != nullptr)
+  {
+    mMuteButton->SetOn(muted);
+    mMuteButton->SetTooltip(muted ? "Unmute output" : "Mute output");
+  }
 }
 
 void GalahLab::AddNode(const std::string& typeId)
