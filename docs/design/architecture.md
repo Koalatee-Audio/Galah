@@ -41,9 +41,12 @@ galah (headless DSP, graph, runtime)
    control/file/action wires). `NodeDesc::name` is presentation metadata and
    also supplies exposed parameter/file/action display names (with
    `Value`/`Output`/`File`/`Action` fallbacks): renaming it does not bump
-   `GraphDocument::Revision` or rebuild the DSP graph. Exposed actions wire to
-   node action slots (`level_normalize` "calibrate" or subgraph action slots
-   `n<innerIndex>`) and product UI actions bind them as `exposed:<id>`.
+   `GraphDocument::Revision` or rebuild the DSP graph. In-memory node
+   clipboard payloads (`GraphDocument::CopyNodes`/`PasteNodes`) clone selected
+   nodes and remap their internal wires without changing persisted formats.
+   Exposed actions wire to node action slots (`level_normalize` "calibrate" or
+   subgraph action slots `n<innerIndex>`) and product UI actions bind them as
+   `exposed:<id>`.
 2. **Compile:** `Compile(desc, registry)` validates types, parameters, node
    references, ports, layouts, control/file wires and feedback cycles and
    produces an immutable `RuntimeGraph` with processors, buffers, schedule and

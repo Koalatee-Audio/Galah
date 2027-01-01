@@ -30,6 +30,7 @@
 #include "galahiplug/InfoModal.h"
 #include "galahiplug/MenuFieldControl.h"
 #include "galahiplug/ProductChrome.h"
+#include "galahiplug/TextHelpers.h"
 #include "galahiplug/WindowChrome.h"
 
 #include "LabRegistry.h"
@@ -45,6 +46,7 @@ constexpr int kMaxBlockSize = 1024;
 
 constexpr int kCanvasTag = 9000;
 constexpr int kStatusTag = 9001;
+constexpr int kFileLabelTag = 9002;
 
 // Messages from the Wasm UI module to the DSP module.
 constexpr int kGraphMessage = 1001;
@@ -414,6 +416,12 @@ GalahLab::GalahLab(const InstanceInfo& info)
           return true;
         }
 
+        if (key.VK == ::iplug::kVK_S)
+        {
+          key.S ? SaveDocumentAs() : SaveDocument();
+          return true;
+        }
+
         if (key.VK == ::iplug::kVK_C)
         {
           CopySelectedNode();
@@ -423,6 +431,18 @@ GalahLab::GalahLab(const InstanceInfo& info)
         if (key.VK == ::iplug::kVK_V)
         {
           PasteNodes();
+          return true;
+        }
+
+        if (key.VK == ::iplug::kVK_N)
+        {
+          RequestNewDocument();
+          return true;
+        }
+
+        if (key.VK == ::iplug::kVK_O)
+        {
+          RequestLoadDocument();
           return true;
         }
 
@@ -498,18 +518,32 @@ GalahLab::GalahLab(const InstanceInfo& info)
         new SidebarDividerOverlayControl(body, theme, *sidebarInput));
     };
 
-    const IRECT titleArea = header.GetPadded(-12.f, 0.f, -12.f, 0.f);
-    pGraphics->AttachControl(new IBitmapControl(titleArea.GetFromLeft(24.f), badge));
-    pGraphics->AttachControl(new ITextControl(titleArea.GetReducedFromLeft(32.f), "GalahLab",
-                                             IText(theme.textTitle, EAlign::Near, theme.text)
-                                               .WithFont(theme.fontDisplay)));
-
     // Project actions live in the header; the footer carries the product-style
     // status readout, input test toggle and standalone preferences button.
-    constexpr int kHeaderIcons = 6;
+    constexpr int kHeaderIcons = 7;
     const float headerIconsWidth = kHeaderIcons * 24.f + (kHeaderIcons - 1) * 6.f;
     const IRECT iconArea(header.R - 12.f - headerIconsWidth, header.T + 10.f, header.R - 12.f,
                          header.B - 10.f);
+
+    const IRECT titleArea = header.GetPadded(-12.f, 0.f, -12.f, 0.f);
+    pGraphics->AttachControl(new IBitmapControl(titleArea.GetFromLeft(24.f), badge));
+
+    const IRECT titleBounds = titleArea.GetReducedFromLeft(32.f);
+    const float titleWidth = std::min(120.f, std::max(0.f, titleBounds.W()));
+    pGraphics->AttachControl(new ITextControl(titleBounds.GetFromLeft(titleWidth), "GalahLab",
+                                             IText(theme.textTitle, EAlign::Near, theme.text)
+                                               .WithFont(theme.fontDisplay)));
+
+    const IRECT fileBounds(titleBounds.L + titleWidth + 10.f, header.T + 10.f,
+                           std::max(titleBounds.L + titleWidth + 10.f, iconArea.L - 12.f),
+                           header.B - 10.f);
+    auto* fileLabel = new ITextControl(
+      fileBounds, CurrentFileDisplayText().c_str(),
+      IText(theme.textSmall, EAlign::Near, theme.dimText).WithFont(theme.fontBody));
+    fileLabel->SetTooltip(mDocumentPath.empty() ? "Unsaved document"
+                                                : galah::iplug::Utf8FromPath(mDocumentPath).c_str());
+    pGraphics->AttachControl(fileLabel, kFileLabelTag);
+
     IRECT iconColumn = iconArea;
     const auto nextIcon = [&iconColumn]()
     {
@@ -519,52 +553,31 @@ GalahLab::GalahLab(const InstanceInfo& info)
     };
     const IText iconText = IText(theme.textNormal, EAlign::Center, theme.dimText)
                              .WithFont(galah::iplug::kRemixIconFont);
-    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(), [this](IControl*) { Undo(); }, galah::iplug::kIconRiArrowGoBackLine, iconText,
-      theme.text));
-    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(), [this](IControl*) { Redo(); }, galah::iplug::kIconRiArrowGoForwardLine,
-      iconText, theme.text));
-    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(),
-      [this](IControl*)
-      {
-        if (mDirty)
-        {
-          mConfirm->Show("Start a new project?", "The current graph has unsaved changes.",
-                         "DISCARD", [this]() { NewDocument(); });
-          mModalStack.Open(mConfirm);
-        }
-        else
-        {
-          NewDocument();
-        }
-      },
-      galah::iplug::kIconRiFileAddLine, iconText, theme.text));
-    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(), [this](IControl*) { SaveDocument(); }, galah::iplug::kIconRiSave3Line, iconText,
-      theme.text));
-    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(),
-      [this](IControl*)
-      {
-        if (mDirty)
-        {
-          mConfirm->Show("Open a project?", "The current graph has unsaved changes.",
-                         "DISCARD", [this]() { LoadDocument(); });
-          mModalStack.Open(mConfirm);
-        }
-        else
-        {
-          LoadDocument();
-        }
-      },
-      galah::iplug::kIconRiFolderOpenLine, iconText, theme.text));
-    pGraphics->AttachControl(new galah::iplug::IconButtonControl(
-      nextIcon(), [this](IControl*) { mThemeDirty = true; },
+    const auto attachHeaderIcon = [&](const char* icon, const char* tooltip,
+                                      std::function<void(IControl*)> action)
+    {
+      auto* button = new galah::iplug::IconButtonControl(nextIcon(), std::move(action), icon,
+                                                         iconText, theme.text);
+      button->SetTooltip(tooltip);
+      pGraphics->AttachControl(button);
+    };
+    attachHeaderIcon(galah::iplug::kIconRiArrowGoBackLine, "Undo (Ctrl+Z)",
+                     [this](IControl*) { Undo(); });
+    attachHeaderIcon(galah::iplug::kIconRiArrowGoForwardLine, "Redo (Ctrl+Shift+Z)",
+                     [this](IControl*) { Redo(); });
+    attachHeaderIcon(galah::iplug::kIconRiFileAddLine, "New document (Ctrl+N)",
+                     [this](IControl*) { RequestNewDocument(); });
+    attachHeaderIcon(galah::iplug::kIconRiSave3Line, "Save (Ctrl+S)",
+                     [this](IControl*) { SaveDocument(); });
+    attachHeaderIcon(galah::iplug::kIconRiSave2Line, "Save As... (Ctrl+Shift+S)",
+                     [this](IControl*) { SaveDocumentAs(); });
+    attachHeaderIcon(galah::iplug::kIconRiFolderOpenLine, "Open document (Ctrl+O)",
+                     [this](IControl*) { RequestLoadDocument(); });
+    attachHeaderIcon(
       theme.mode == galah::iplug::Theme::Mode::Dark ? galah::iplug::kIconRiSunLine
                                                    : galah::iplug::kIconRiMoonLine,
-      iconText, theme.text));
+      theme.mode == galah::iplug::Theme::Mode::Dark ? "Light theme" : "Dark theme",
+      [this](IControl*) { mThemeDirty = true; });
 
     pGraphics->AttachControl(
       new ITextControl(galah::iplug::ProductStatusBounds(footerControls, theme),
@@ -1000,6 +1013,7 @@ void GalahLab::OnIdle()
   }
 
   PumpAutoCalibrations();
+  RefreshFileLabel();
 
 #if IPLUG_DSP
   // A retired graph may still be fading out; collect only once it is done.
@@ -1161,6 +1175,53 @@ void GalahLab::RemoveNode(std::uint64_t nodeId)
   RefreshStatus();
 }
 
+std::string GalahLab::CurrentFileDisplayText() const
+{
+  std::string name =
+    mDocumentPath.empty() ? std::string("Untitled")
+                          : galah::iplug::Utf8FromPath(mDocumentPath.filename());
+  if (mDirty)
+    name += " *";
+  return name;
+}
+
+void GalahLab::RefreshFileLabel()
+{
+#if IPLUG_EDITOR
+  IGraphics* pGraphics = GetUI();
+
+  if (pGraphics == nullptr)
+    return;
+
+  IControl* control = pGraphics->GetControlWithTag(kFileLabelTag);
+
+  if (control == nullptr)
+    return;
+
+  const std::string text = CurrentFileDisplayText();
+  const IText style =
+    IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+  const WDL_String fitted =
+    galah::iplug::FitText(*pGraphics, text.c_str(), style, control->GetRECT().W());
+  auto* label = static_cast<ITextControl*>(control);
+
+  if (std::strcmp(label->GetStr(), fitted.Get()) != 0)
+  {
+    label->SetStr(fitted.Get());
+    label->SetDirty(false);
+  }
+
+  const std::string tooltip =
+    mDocumentPath.empty() ? std::string("Unsaved document")
+                          : galah::iplug::Utf8FromPath(mDocumentPath);
+
+  if (std::strcmp(label->GetTooltip(), tooltip.c_str()) != 0)
+    label->SetTooltip(tooltip.c_str());
+#else
+  (void)this;
+#endif
+}
+
 void GalahLab::CopySelectedNode()
 {
   const std::uint64_t id = mDocument.Selected();
@@ -1211,6 +1272,19 @@ void GalahLab::PasteNodes()
 void GalahLab::SaveDocument()
 {
 #if IPLUG_EDITOR
+  if (mDocumentPath.empty())
+  {
+    SaveDocumentAs();
+    return;
+  }
+
+  WriteDocument(mDocumentPath);
+#endif
+}
+
+void GalahLab::SaveDocumentAs()
+{
+#if IPLUG_EDITOR
   IGraphics* pGraphics = GetUI();
 
   if (pGraphics == nullptr)
@@ -1223,8 +1297,8 @@ void GalahLab::SaveDocument()
 
   if (!mDocumentPath.empty())
   {
-    fileName.Set(mDocumentPath.filename().string().c_str());
-    path.Set(mDocumentPath.parent_path().string().c_str());
+    fileName.Set(galah::iplug::Utf8FromPath(mDocumentPath.filename()).c_str());
+    path.Set(galah::iplug::Utf8FromPath(mDocumentPath.parent_path()).c_str());
   }
 
   pGraphics->PromptForFile(
@@ -1234,23 +1308,64 @@ void GalahLab::SaveDocument()
       if (chosenName.GetLength() == 0)
         return;
 
-      const std::filesystem::path file = galah::iplug::ResolveDialogPath(chosenName, chosenPath);
-      std::ofstream output(file, std::ios::binary);
-
-      if (output)
-      {
-        output << mDocument.SaveGraphDocumentJson();
-        mStatus = "saved " + file.filename().string();
-        mDocumentPath = file;
-        mDirty = false;
-      }
-      else
-      {
-        mStatus = "cannot write " + file.string();
-      }
-
-      RefreshStatus();
+      WriteDocument(galah::iplug::ResolveDialogPath(chosenName, chosenPath));
     });
+#endif
+}
+
+bool GalahLab::WriteDocument(const std::filesystem::path& file)
+{
+  std::ofstream output(file, std::ios::binary);
+
+  if (output)
+  {
+    output << mDocument.SaveGraphDocumentJson();
+    output.close();
+  }
+
+  if (!output)
+  {
+    mStatus = "cannot write " + galah::iplug::Utf8FromPath(file);
+    RefreshStatus();
+    return false;
+  }
+
+  mDocumentPath = file;
+  mDirty = false;
+  mStatus = "saved " + galah::iplug::Utf8FromPath(file.filename());
+  RefreshStatus();
+  return true;
+}
+
+void GalahLab::RequestNewDocument()
+{
+#if IPLUG_EDITOR
+  if (mDirty && mConfirm != nullptr)
+  {
+    mConfirm->Show("Start a new project?", "The current graph has unsaved changes.",
+                   "DISCARD", [this]() { NewDocument(); });
+    mModalStack.Open(mConfirm);
+  }
+  else
+  {
+    NewDocument();
+  }
+#endif
+}
+
+void GalahLab::RequestLoadDocument()
+{
+#if IPLUG_EDITOR
+  if (mDirty && mConfirm != nullptr)
+  {
+    mConfirm->Show("Open a project?", "The current graph has unsaved changes.",
+                   "DISCARD", [this]() { LoadDocument(); });
+    mModalStack.Open(mConfirm);
+  }
+  else
+  {
+    LoadDocument();
+  }
 #endif
 }
 
@@ -1917,6 +2032,8 @@ void GalahLab::RefreshStatus()
     static_cast<ITextControl*>(control)->SetStr(mStatus.c_str());
     control->SetDirty(false);
   }
+
+  RefreshFileLabel();
 #endif
 }
 

@@ -73,9 +73,15 @@ private:
   /** Removes a node and schedules the graph rebuild. */
   void RemoveNode(std::uint64_t nodeId);
   void SaveDocument();
+  void SaveDocumentAs();
+  bool WriteDocument(const std::filesystem::path& file);
   void LoadDocument();
+  void RequestNewDocument();
+  void RequestLoadDocument();
   void CopySelectedNode();
   void PasteNodes();
+  std::string CurrentFileDisplayText() const;
+  void RefreshFileLabel();
   /** Sends the current graph to the DSP module (split Wasm builds). */
   void SendGraphToDSP();
   void RequestFileForNode(std::uint64_t nodeId, const std::string& stateKey,

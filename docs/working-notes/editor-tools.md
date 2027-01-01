@@ -56,7 +56,13 @@ the endpoint clearance padding.
 `Ctrl+C` copies the selected node into an in-memory clipboard and `Ctrl+V`
 pastes a clone with fresh stable ids and a 24 px offset per repeat; wires whose
 endpoints are both copied are remapped, copied exposed nodes get fresh unique
-product ids, and paste is undoable.
+product ids, and paste is undoable. `Ctrl+Z`/`Ctrl+Shift+Z` (or `Ctrl+Y`)
+undo/redo, `Ctrl+S` saves directly to the current document path (an untitled
+document opens Save As), `Ctrl+Shift+S` always opens Save As, and `Ctrl+N`/
+`Ctrl+O` create/open a document with discard confirmation while dirty. An open
+text entry keeps its own undo and an open modal owns the keyboard. The header
+shows the current file name or `Untitled`, appends ` *` while dirty and
+tooltips the full path; Save and Save As are separate header icons.
 Startup hook: `GALAH_LAB_DOCUMENT` opens a pure `.galahlab.json` graph (scripts
 and captures cannot click the file dialog).
 
