@@ -51,6 +51,16 @@ using namespace igraphics;
 class GalahLab final : public Plugin
 {
 public:
+  /** Severity/role of the footer status readout, selecting its icon and color. */
+  enum class StatusCategory
+  {
+    Info,
+    Success,
+    Warning,
+    Error,
+    Busy
+  };
+
   GalahLab(const InstanceInfo& info);
 
 #if IPLUG_DSP
@@ -95,6 +105,9 @@ private:
   void RebuildGraph(bool fade);
   void ApplyParameterToGraph(std::uint64_t nodeId, const std::string& parameterId, double value);
   void RefreshCanvas();
+  /** Sets the footer status message and its category; call RefreshStatus() to
+   *  redraw the readout and file label. */
+  void SetStatus(StatusCategory category, std::string text);
   void RefreshStatus();
   /** Rebuilds the sidebar exposed-node list and its selection/reorder state. */
   void RefreshExposedPanel();
@@ -235,6 +248,7 @@ private:
   bool mAutoCalibrationCheck = false;
   DocumentHistory mGraphHistory;
   std::string mStatus;
+  StatusCategory mStatusCategory = StatusCategory::Info;
   std::atomic<bool> mGraphDirty{false};
   // Set only when the control layer changed a RequiresPrepare value; direct
   // edits and structural changes already updated the document, so syncing the

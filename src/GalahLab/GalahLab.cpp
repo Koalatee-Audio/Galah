@@ -342,6 +342,83 @@ private:
   const galah::iplug::Theme& mTheme;
   const SidebarResizeInputControl& mInput;
 };
+
+/**
+ * Footer status readout: a category-colored Remix icon followed by the
+ * message text, fitted to the available footer width.
+ */
+class StatusReadoutControl final : public IControl
+{
+public:
+  StatusReadoutControl(const IRECT& bounds, const galah::iplug::Theme& theme,
+                       GalahLab::StatusCategory category, const std::string& text)
+  : IControl(bounds)
+  , mTheme(theme)
+  , mCategory(category)
+  , mText(text)
+  {
+    mIgnoreMouse = true;
+    SetTooltip(mText.c_str());
+  }
+
+  void SetStatus(GalahLab::StatusCategory category, const std::string& text)
+  {
+    mCategory = category;
+    mText = text;
+    SetTooltip(mText.c_str());
+    SetDirty(false);
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    if (mText.empty())
+      return;
+
+    const char* icon = galah::iplug::kIconRiInformationLine;
+    IColor iconColor = mTheme.accent;
+
+    switch (mCategory)
+    {
+      case GalahLab::StatusCategory::Info:
+        icon = galah::iplug::kIconRiInformationLine;
+        iconColor = mTheme.accent;
+        break;
+      case GalahLab::StatusCategory::Success:
+        icon = galah::iplug::kIconRiCheckboxCircleLine;
+        iconColor = mTheme.success;
+        break;
+      case GalahLab::StatusCategory::Warning:
+        icon = galah::iplug::kIconRiErrorWarningLine;
+        iconColor = mTheme.warning;
+        break;
+      case GalahLab::StatusCategory::Error:
+        icon = galah::iplug::kIconRiCloseCircleLine;
+        iconColor = mTheme.danger;
+        break;
+      case GalahLab::StatusCategory::Busy:
+        icon = galah::iplug::kIconRiLoader4Line;
+        iconColor = mTheme.accent;
+        break;
+    }
+
+    const float iconWidth = mTheme.textSmall + 8.f;
+    const IRECT iconBounds(mRECT.L, mRECT.T, std::min(mRECT.R, mRECT.L + iconWidth), mRECT.B);
+    g.DrawText(IText(mTheme.textSmall, EAlign::Center, iconColor)
+                 .WithFont(galah::iplug::kRemixIconFont),
+               icon, iconBounds);
+    const IRECT textBounds(mRECT.L + iconWidth, mRECT.T, mRECT.R, mRECT.B);
+    const IText textStyle =
+      IText(mTheme.textSmall, EAlign::Near, mTheme.dimText).WithFont(mTheme.fontBody);
+    g.DrawText(textStyle,
+               galah::iplug::FitText(g, mText.c_str(), textStyle, textBounds.W()).Get(),
+               textBounds);
+  }
+
+private:
+  const galah::iplug::Theme& mTheme;
+  GalahLab::StatusCategory mCategory = GalahLab::StatusCategory::Info;
+  std::string mText;
+};
 } // namespace
 
 GalahLab::GalahLab(const InstanceInfo& info)
@@ -631,10 +708,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
       [this](IControl*) { mThemeDirty = true; });
 
     pGraphics->AttachControl(
-      new ITextControl(galah::iplug::ProductStatusBounds(footerControls, theme),
-                       mStatus.c_str(),
-                       IText(theme.textSmall, EAlign::Near, theme.dimText)
-                         .WithFont(theme.fontBody)),
+      new StatusReadoutControl(galah::iplug::ProductStatusBounds(footerControls, theme), theme,
+                               mStatusCategory, mStatus),
       kStatusTag);
 
     const bool inputStereo = mInputStereo.load(std::memory_order_relaxed);
@@ -761,7 +836,8 @@ GalahLab::GalahLab(const InstanceInfo& info)
       {
         mGraphDirty.store(true, std::memory_order_release);
         mDirty = true;
-        mStatus = path.empty() ? "default file cleared" : "default: " + path;
+        SetStatus(StatusCategory::Success,
+                  path.empty() ? std::string("default file cleared") : "default: " + path);
         RefreshCanvas();
         RefreshStatus();
       }
@@ -1294,7 +1370,7 @@ void GalahLab::NewDocument()
   mLayoutDirty = true;
   RebuildGraph(false);
   RefreshCanvas();
-  mStatus = "new project";
+  SetStatus(StatusCategory::Info, "new project");
   RefreshStatus();
 }
 
@@ -1367,7 +1443,7 @@ void GalahLab::CopySelectedNode()
 
   if (id == 0 || mDocument.IndexOf(id) < 0)
   {
-    mStatus = "select a node to copy";
+    SetStatus(StatusCategory::Warning, "select a node to copy");
     RefreshStatus();
     return;
   }
@@ -1378,7 +1454,7 @@ void GalahLab::CopySelectedNode()
     return;
 
   mPasteSerial = 0;
-  mStatus = "copied node #" + std::to_string(id);
+  SetStatus(StatusCategory::Success, "copied node #" + std::to_string(id));
   RefreshStatus();
 }
 
@@ -1386,7 +1462,7 @@ void GalahLab::PasteNodes()
 {
   if (mNodeClipboard.Empty())
   {
-    mStatus = "clipboard is empty";
+    SetStatus(StatusCategory::Warning, "clipboard is empty");
     RefreshStatus();
     return;
   }
@@ -1403,7 +1479,7 @@ void GalahLab::PasteNodes()
   mDocument.Select(pasted.back());
   mGraphDirty = true;
   mDirty = true;
-  mStatus = "pasted node #" + std::to_string(pasted.back());
+  SetStatus(StatusCategory::Success, "pasted node #" + std::to_string(pasted.back()));
   RefreshCanvas();
   RefreshStatus();
 }
@@ -1464,14 +1540,14 @@ bool GalahLab::WriteDocument(const std::filesystem::path& file)
 
   if (!output)
   {
-    mStatus = "cannot write " + galah::iplug::Utf8FromPath(file);
+    SetStatus(StatusCategory::Error, "cannot write " + galah::iplug::Utf8FromPath(file));
     RefreshStatus();
     return false;
   }
 
   mDocumentPath = file;
   mDirty = false;
-  mStatus = "saved " + galah::iplug::Utf8FromPath(file.filename());
+  SetStatus(StatusCategory::Success, "saved " + galah::iplug::Utf8FromPath(file.filename()));
   RefreshStatus();
   return true;
 }
@@ -1534,7 +1610,7 @@ void GalahLab::LoadDocument()
 
       if (!input)
       {
-        mStatus = "cannot read " + file.string();
+        SetStatus(StatusCategory::Error, "cannot read " + file.string());
         RefreshStatus();
         return;
       }
@@ -1557,12 +1633,12 @@ void GalahLab::LoadDocument()
         mGraphDirty = true;
         mLayoutDirty = true;
         mDirty = false;
-        mStatus = "loaded " + file.filename().string();
+        SetStatus(StatusCategory::Success, "loaded " + file.filename().string());
         RefreshCanvas();
       }
       else
       {
-        mStatus = "load failed: " + error;
+        SetStatus(StatusCategory::Error, "load failed: " + error);
       }
 
       RefreshStatus();
@@ -1604,7 +1680,7 @@ void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& state
 
         if (relativeError || relative.empty() || relativeText.rfind("..", 0) == 0)
         {
-          mStatus = "subgraph must be inside the document folder";
+          SetStatus(StatusCategory::Warning, "subgraph must be inside the document folder");
           RefreshStatus();
           return;
         }
@@ -1616,7 +1692,7 @@ void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& state
             mCatalog->ClearPortCache();
           mGraphDirty = true;
           mDirty = true;
-          mStatus = "subgraph: " + relativeText;
+          SetStatus(StatusCategory::Success, "subgraph: " + relativeText);
           RefreshCanvas();
           RefreshStatus();
         }
@@ -1625,7 +1701,7 @@ void GalahLab::RequestFileForNode(std::uint64_t nodeId, const std::string& state
       {
         mGraphDirty = true;
         mDirty = true;
-        mStatus = "file: " + galah::iplug::Utf8FromPath(file.filename());
+        SetStatus(StatusCategory::Success, "file: " + galah::iplug::Utf8FromPath(file.filename()));
         RefreshCanvas();
         RefreshStatus();
       }
@@ -1669,11 +1745,12 @@ void GalahLab::RebuildGraph(bool fade)
   if (!galah::ValidateSubgraphs(mDocument.Description(), subgraphLoader, subgraphErrors))
   {
     mActiveMaskStale = true;
-    mStatus = "subgraph: " + subgraphErrors.front();
+    std::string message = "subgraph: " + subgraphErrors.front();
 
     if (subgraphErrors.size() > 1)
-      mStatus += " (+" + std::to_string(subgraphErrors.size() - 1) + ")";
+      message += " (+" + std::to_string(subgraphErrors.size() - 1) + ")";
 
+    SetStatus(StatusCategory::Error, std::move(message));
     RefreshStatus();
     return;
   }
@@ -1695,11 +1772,12 @@ void GalahLab::RebuildGraph(bool fade)
   if (!compiled.graph)
   {
     mActiveMaskStale = true;
-    mStatus = "compile failed";
+    std::string message = "compile failed";
 
     for (const galah::GraphError& error : compiled.errors)
-      mStatus += " | " + error.message;
+      message += " | " + error.message;
 
+    SetStatus(StatusCategory::Error, std::move(message));
     RefreshStatus();
     return;
   }
@@ -1730,9 +1808,12 @@ void GalahLab::RebuildGraph(bool fade)
 
   SetLatency(mActiveGraph->LatencySamples());
   ApplyPreviewCalculations();
-  mStatus = resourceErrors.empty() ? "ok" : "loader: " + resourceErrors.front();
+  if (resourceErrors.empty())
+    SetStatus(StatusCategory::Success, "ok");
+  else
+    SetStatus(StatusCategory::Error, "loader: " + resourceErrors.front());
 #else
-  mStatus = "graph edits preview here; audio runs in the DSP module";
+  SetStatus(StatusCategory::Info, "graph edits preview here; audio runs in the DSP module");
 #endif
   RefreshStatus();
 }
@@ -1815,7 +1896,7 @@ bool GalahLab::StartCalibrationForNode(std::uint64_t nodeId)
 
   if (mActiveGraph == nullptr)
   {
-    mStatus = "calibrate: graph is not compiled";
+    SetStatus(StatusCategory::Error, "calibrate: graph is not compiled");
     RefreshStatus();
     return false;
   }
@@ -1829,7 +1910,7 @@ bool GalahLab::StartCalibrationForNode(std::uint64_t nodeId)
 
   if (targetStableId == 0)
   {
-    mStatus = "calibrate: node has no stable id";
+    SetStatus(StatusCategory::Error, "calibrate: node has no stable id");
     RefreshStatus();
     return false;
   }
@@ -1842,7 +1923,7 @@ bool GalahLab::StartCalibrationForNode(std::uint64_t nodeId)
 
   if (!CompileCalibrationGraph(snapshot, setup, registry, live, error))
   {
-    mStatus = "calibrate: " + error;
+    SetStatus(StatusCategory::Error, "calibrate: " + error);
     RefreshStatus();
     return false;
   }
@@ -1850,7 +1931,7 @@ bool GalahLab::StartCalibrationForNode(std::uint64_t nodeId)
   if (mCanvas != nullptr)
     mCanvas->SetCalibratingNode(targetStableId);
 
-  mStatus = "calibrating...";
+  SetStatus(StatusCategory::Busy, "calibrating...");
   RefreshStatus();
 
   mCalibrationRunner.Start(
@@ -1994,7 +2075,7 @@ void GalahLab::ApplyCalibrationCompletion(
 
   if (target != nullptr && !target->Succeeded())
   {
-    mStatus = "calibrate failed: " + target->error;
+    SetStatus(StatusCategory::Error, "calibrate failed: " + target->error);
     RefreshCanvas();
     RefreshStatus();
     return;
@@ -2003,7 +2084,7 @@ void GalahLab::ApplyCalibrationCompletion(
   if (completion.stale)
   {
     if (!mActiveMaskStale)
-      mStatus = "calibration stale: the graph changed";
+      SetStatus(StatusCategory::Warning, "calibration stale: the graph changed");
 
     RefreshCanvas();
     RefreshStatus();
@@ -2012,7 +2093,7 @@ void GalahLab::ApplyCalibrationCompletion(
 
   if (mActiveGraph == nullptr)
   {
-    mStatus = "calibration stale: the graph is not compiled";
+    SetStatus(StatusCategory::Warning, "calibration stale: the graph is not compiled");
     RefreshCanvas();
     RefreshStatus();
     return;
@@ -2025,7 +2106,7 @@ void GalahLab::ApplyCalibrationCompletion(
 
   if (accepted.empty())
   {
-    mStatus = "calibration stale: the graph changed";
+    SetStatus(StatusCategory::Warning, "calibration stale: the graph changed");
     RefreshCanvas();
     RefreshStatus();
     return;
@@ -2054,12 +2135,15 @@ void GalahLab::ApplyCalibrationCompletion(
     char text[160] = {};
     std::snprintf(text, sizeof(text), "calibrated: gain %+.1f dB, measured %.1f dB%s",
                   report.gainDb, report.measuredDb, report.clamped ? " (limited)" : "");
-    mStatus = text;
+    SetStatus(StatusCategory::Success, text);
+  }
+  else if (report.error.empty())
+  {
+    SetStatus(StatusCategory::Warning, "calibration stale: the graph changed");
   }
   else
   {
-    mStatus = report.error.empty() ? "calibration stale: the graph changed"
-                                   : "calibrate failed: " + report.error;
+    SetStatus(StatusCategory::Error, "calibrate failed: " + report.error);
   }
 
   RefreshCanvas();
@@ -2221,10 +2305,17 @@ void GalahLab::MoveSelectedExposed(int delta)
   const galah::NodeDesc* node = mDocument.Node(id);
   mDirty = true;
   RefreshExposedPanel();
-  mStatus = node != nullptr
+  SetStatus(StatusCategory::Success,
+            node != nullptr
               ? "moved " + ExposedNodeLabel(*node) + (delta < 0 ? " up" : " down")
-              : std::string("moved exposed node");
+              : std::string("moved exposed node"));
   RefreshStatus();
+}
+
+void GalahLab::SetStatus(StatusCategory category, std::string text)
+{
+  mStatusCategory = category;
+  mStatus = std::move(text);
 }
 
 void GalahLab::RefreshStatus()
@@ -2237,7 +2328,9 @@ void GalahLab::RefreshStatus()
 
   if (IControl* control = pGraphics->GetControlWithTag(kStatusTag))
   {
-    static_cast<ITextControl*>(control)->SetStr(mStatus.c_str());
+    if (auto* readout = dynamic_cast<StatusReadoutControl*>(control))
+      readout->SetStatus(mStatusCategory, mStatus);
+
     control->SetDirty(false);
   }
 
@@ -2634,7 +2727,7 @@ void GalahLab::ExplodeSubgraphNode(std::uint64_t nodeId)
 
   if (referenced == nullptr)
   {
-    mStatus = "subgraph not found: " + path;
+    SetStatus(StatusCategory::Error, "subgraph not found: " + path);
     RefreshStatus();
     return;
   }
@@ -2646,7 +2739,7 @@ void GalahLab::ExplodeSubgraphNode(std::uint64_t nodeId)
   {
     mGraphDirty = true;
     mDirty = true;
-    mStatus = "exploded " + path;
+    SetStatus(StatusCategory::Success, "exploded " + path);
     RefreshCanvas();
     RefreshStatus();
   }

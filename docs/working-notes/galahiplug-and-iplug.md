@@ -54,3 +54,8 @@
 - `Theme::highlight` is the fixed white material highlight (LED hotspots,
   metal arcs, pill knob); it is deliberately outside the palette so light mode
   keeps a white lit-LED hotspot.
+- `Theme` carries semantic status roles beyond the eight persisted `UiPalette`
+  colors: `danger`, `success` and `warning` have dark/light default theme
+  values (used by the GalahLab footer status icons). Custom `UiTheme` palettes
+  override the eight serialized roles only, so these status roles follow the
+  base dark/light mode.

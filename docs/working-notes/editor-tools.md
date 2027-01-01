@@ -74,7 +74,12 @@ The sidebar's output control is a bipolar `SliderControl` (-24..+24 dB, default
 0 dB, readout shows the parameter's unit label as `0.0 dB`) with a next-to-it
 `IconToggleControl` mute button; the lab opens muted by default (unmute
 explicitly to monitor), and muting zeroes the preview output without changing
-the slider value or the document. Dragging a
+the slider value or the document. The footer status readout prefixes every
+message with a category-colored Remix icon: Info (accent `i`), Success (green
+check), Warning (amber `!`), Error (red `X`) and Busy (accent loader, e.g.
+`calibrating...`); compile/subgraph/loader/calibration failures are Error,
+stale or rejected actions are Warning, and long messages fit the footer width
+with the full text in a tooltip. Dragging a
 node (or a boundary node) updates its saved x/y position, marks the document
 dirty and is recorded as one undo gesture without rebuilding the DSP graph.
 `Save` writes directly even when the document is clean; the dirty state drives

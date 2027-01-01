@@ -41,6 +41,10 @@ struct Theme
   ::iplug::igraphics::IColor accent;
   /** Destructive actions and clipping. */
   ::iplug::igraphics::IColor danger;
+  /** Positive completion/healthy status. */
+  ::iplug::igraphics::IColor success;
+  /** Caution, stale results and rejected no-op actions. */
+  ::iplug::igraphics::IColor warning;
   /**
    * Fixed material highlight (never part of the palette): lens hotspots,
    * metal reflections and the pill toggle knob. Defaults to white so a lit

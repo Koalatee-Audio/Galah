@@ -18,6 +18,8 @@ const Theme& DefaultDarkTheme()
     // Dark fill here so light text reads on it; light mode uses the reverse.
     value.accent = ::iplug::igraphics::IColor(255, 52, 96, 160);
     value.danger = ::iplug::igraphics::IColor(255, 186, 66, 66);
+    value.success = ::iplug::igraphics::IColor(255, 106, 191, 125);
+    value.warning = ::iplug::igraphics::IColor(255, 224, 168, 74);
     value.ResetChrome();
     return value;
   }();
@@ -39,6 +41,8 @@ const Theme& DefaultLightTheme()
     // Light fill here so dark text reads on it (the mirror of dark mode).
     value.accent = ::iplug::igraphics::IColor(255, 112, 152, 208);
     value.danger = ::iplug::igraphics::IColor(255, 180, 60, 60);
+    value.success = ::iplug::igraphics::IColor(255, 52, 135, 78);
+    value.warning = ::iplug::igraphics::IColor(255, 176, 110, 20);
     value.ResetChrome();
     return value;
   }();
@@ -58,6 +62,8 @@ void SetThemeMode(Theme& theme, Theme::Mode mode)
   theme.dimText = palette.dimText;
   theme.accent = palette.accent;
   theme.danger = palette.danger;
+  theme.success = palette.success;
+  theme.warning = palette.warning;
 }
 
 void ApplyUiTheme(Theme& theme, const UiTheme& uiTheme)
