@@ -161,6 +161,10 @@ the standard registry entries.
   `normalize:<stableNodeId>` action, exposed gain/readout sync and
   `auto_recalibrate` fingerprint tracking. Release/ASan tests, VST3 validator
   and CLAP state check passed. G12 remains unstarted.
+- Design-default/runtime-state plan (`docs/plans/design-defaults.md`): active,
+  planned (no code started). Separates persisted design defaults from current
+  runtime/preview values and is the handoff plan for the next implementation
+  session; format v16/v3 changes are planned there, not yet current.
 - Deferred work (`docs/plans/backlog.md`): buffer/specialty effects, larger
   DSP effects and deferred architecture items.
 - Completed plans (pedal vocabulary Phases 0-5, the UI kit follow-up and the

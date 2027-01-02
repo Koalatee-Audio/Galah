@@ -62,7 +62,7 @@ pre-split product documents and descriptors are not supported.
 | `examples/ControlGallery` | Visual reference gallery for the `galahiplug` control kit |
 | `examples/std-effects/BinChicken` | First Standard Line product: a pure lab graph plus a studio archive built as APP, VST3 and CLAP |
 | `tests` | Headless unit tests for the libraries, graph formats, studio projects and host runtime |
-| `docs/plans` | Platform plan, level-calibration plan and backlog |
+| `docs/plans` | Platform, level-calibration and design-defaults plans, plus the backlog |
 | `docs/design` | Architecture (`architecture.md`), state formats (`state-versions.md`), processor contract (`processor-contract.md`) and UI element lookup (`ui-elements.md`) |
 | `docs/working-notes` | Subject guides for working on Galah: build/tests, tools, capture, formats, host, iPlug2 and assets |
 | `installer` + `scripts` | Inno Setup script, capture/validation helpers and installer build script |
@@ -139,7 +139,9 @@ current architecture and registry responsibilities are in
 element/style lookup is in
 [`docs/design/ui-elements.md`](docs/design/ui-elements.md). The
 platform plan lives in
-[`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), and deferred
+[`docs/plans/galah-platform.md`](docs/plans/galah-platform.md), the planned
+design-default/runtime-state separation in
+[`docs/plans/design-defaults.md`](docs/plans/design-defaults.md), and deferred
 ideas in [`docs/plans/backlog.md`](docs/plans/backlog.md). Practical build,
 tooling and iPlug2 notes are collected in
 [`docs/working-notes/README.md`](docs/working-notes/README.md).
