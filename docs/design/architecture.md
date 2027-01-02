@@ -49,7 +49,13 @@ galah (headless DSP, graph, runtime)
    clipboard payloads (`GraphDocument::CopyNodes`/`PasteNodes`) clone selected
    nodes and remap their internal wires without changing persisted formats;
    pasted and exploded exposed nodes append while preserving relative display
-   order. Exposed actions wire to node action slots (`level_normalize`
+   order. `GraphDocument::AddExposedNodeForParameter` derives a wired
+   `exposed_value`/`exposed_output` node from a parameter's `ParameterDesc`
+   and current value (domain, unit, display scale, labels, flags; GalahLab
+   exposes this from a parameter right-click menu), and
+   `SyncExposedNodeFromParameter` refreshes those fields later while
+   preserving identity and clamping the value. Exposed actions wire to node
+   action slots (`level_normalize`
    "calibrate" or subgraph action slots `n<innerIndex>`) and product UI actions
    bind them as `exposed:<id>`.
 2. **Compile:** `Compile(desc, registry)` validates types, parameters, node

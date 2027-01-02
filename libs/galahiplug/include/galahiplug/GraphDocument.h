@@ -170,6 +170,21 @@ public:
    *  is out of range. Presentation metadata only: does not bump Revision(). */
   bool MoveExposedNode(std::uint64_t id, int delta);
 
+  /** Creates an `exposed_value`/`exposed_output` node for a target node's
+   *  parameter, deriving its exposure fields from the parameter descriptor and
+   *  its current stored value and wiring it in the appropriate direction.
+   *  Returns the new node id, or 0 when the target is missing or invalid. */
+  std::uint64_t AddExposedNodeForParameter(std::uint64_t targetId,
+                                           const galah::ParameterDesc& parameter,
+                                           Position position);
+
+  /** Updates an exposed node's derived exposure fields from the parameter it
+   *  is wired to. Preserves id/name/group/skew and clamps the exposed value to
+   *  the new range. Returns false when the node/parameter is incompatible or
+   *  is not wired in the matching direction. */
+  bool SyncExposedNodeFromParameter(std::uint64_t exposedId, std::uint64_t targetId,
+                                    const galah::ParameterDesc& parameter);
+
   const GraphDesc& Description() const { return mDescription; }
   int Revision() const { return mRevision; }
 

@@ -1,5 +1,7 @@
 #include "galah/Graph.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -24,6 +26,77 @@ GraphError MakeError(GraphErrorCode code, NodeId node, int port, int wire, std::
   return error;
 }
 } // namespace
+
+DerivedExposure DeriveExposureFromParameter(const ParameterDesc& parameter,
+                                            double currentValue)
+{
+  DerivedExposure result;
+  result.output = HasFlag(parameter.flags, ParameterFlags::Output);
+  const bool boolean = HasFlag(parameter.flags, ParameterFlags::Boolean);
+  double value = std::isfinite(currentValue) ? currentValue
+                                             : (std::isfinite(parameter.defaultValue)
+                                                  ? parameter.defaultValue
+                                                  : 0.0);
+  double minimum = parameter.minValue;
+  double maximum = parameter.maxValue;
+
+  if (boolean)
+  {
+    // Toggle exposure always uses the 0/1 host domain.
+    if (!std::isfinite(minimum))
+      minimum = 0.0;
+
+    if (!std::isfinite(maximum))
+      maximum = 1.0;
+
+    value = value >= 0.5 ? 1.0 : 0.0;
+  }
+  else if (!std::isfinite(minimum) && !std::isfinite(maximum))
+  {
+    minimum = value - 1.0;
+    maximum = value + 1.0;
+  }
+  else if (!std::isfinite(minimum))
+  {
+    minimum = std::min(value, maximum) - 1.0;
+  }
+  else if (!std::isfinite(maximum))
+  {
+    maximum = std::max(value, minimum) + 1.0;
+  }
+
+  if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum > maximum)
+  {
+    minimum = 0.0;
+    maximum = 1.0;
+  }
+
+  result.value = std::clamp(value, minimum, maximum);
+  result.config.id = parameter.id;
+  result.config.minValue = minimum;
+  result.config.maxValue = maximum;
+  result.config.skew = 1.0;
+  result.config.unit = parameter.unit;
+  result.config.displayScale =
+    std::isfinite(parameter.displayScale) && parameter.displayScale > 0.0
+      ? parameter.displayScale
+      : 1.0;
+  result.config.flags =
+    parameter.flags &
+    (ParameterFlags::Stepped | ParameterFlags::Boolean | ParameterFlags::Hidden);
+  result.config.valueLabels = parameter.valueLabels;
+
+  if (boolean)
+  {
+    result.config.flags = result.config.flags | ParameterFlags::Stepped |
+                          ParameterFlags::Boolean;
+
+    if (result.config.valueLabels.size() < 2)
+      result.config.valueLabels = {"Off", "On"};
+  }
+
+  return result;
+}
 
 std::vector<GraphError> ValidateGraph(const GraphDesc& graph, CyclePolicy cycles)
 {

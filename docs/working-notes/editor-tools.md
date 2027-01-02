@@ -35,7 +35,19 @@ together, display order) with up/down controls beside the selected exposed
 node. Clicking a row selects its node on the canvas, canvas selection
 highlights the row, and reordering marks the document dirty and is undoable;
 it is presentation metadata only (no DSP rebuild). Newly exposed, pasted and
-exploded exposed nodes append to the end of the list. Loader nodes
+exploded exposed nodes append to the end of the list.
+Right-clicking a node parameter row/socket offers `Expose parameter` (or
+`Expose as output` for `Output` parameters): it creates a preconfigured
+`exposed_value`/`exposed_output` at a free canvas spot, derives its name,
+unique slug id, finite domain (unbounded sides get a +/-1 fallback around the
+current value), unit, display scale, value labels, stepped/Boolean/hidden
+flags and initial value from `ParameterDesc` and the current stored value, and
+wires it in the correct direction; an existing exposed source is offered as
+`Select exposed ...` instead. Right-clicking a wired
+`exposed_value`/`exposed_output` offers `Sync from target parameter`, which
+refreshes those derived fields while preserving id, name, group, skew and
+clamping the exposed value into the new range. Both commands are one undo step
+and rebuild the DSP graph. Loader nodes
 (`nam_loader` / `ir_loader`) show both a user file row (`state["file"]`,
 native dialog) and a bundled-default row (`state["default"]`, popup listing
 `.nam`/`.wav` files under the document's adjacent `resources/` folder as

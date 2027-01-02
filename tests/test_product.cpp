@@ -1,6 +1,7 @@
 #include "galah/Product.h"
 
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 #include "galah/Graph.h"
@@ -302,6 +303,89 @@ void RunProductChecks()
       CHECK_EQ(actions[0].id, std::string("late"));
       CHECK_EQ(actions[1].id, std::string("early"));
     }
+  }
+
+  // Exposure derivation from a ParameterDesc copies the bounded domain,
+  // unit, scale, labels and relevant flags, and handles Boolean, output and
+  // unbounded parameters.
+  {
+    galah::ParameterDesc drive;
+    drive.id = "drive";
+    drive.name = "Drive";
+    drive.minValue = -24.0;
+    drive.maxValue = 24.0;
+    drive.defaultValue = 0.0;
+    drive.unit = "dB";
+    drive.displayScale = 100.0;
+    drive.flags = galah::ParameterFlags::Stepped | galah::ParameterFlags::Hidden |
+                  galah::ParameterFlags::RequiresPrepare;
+    drive.valueLabels = {"Low", "High"};
+
+    galah::DerivedExposure derived = galah::DeriveExposureFromParameter(drive, 6.0);
+    CHECK(!derived.output);
+    CHECK_EQ(derived.value, 6.0);
+    CHECK_EQ(derived.config.id, std::string("drive"));
+    CHECK_EQ(derived.config.minValue, -24.0);
+    CHECK_EQ(derived.config.maxValue, 24.0);
+    CHECK_EQ(derived.config.unit, std::string("dB"));
+    CHECK_EQ(derived.config.displayScale, 100.0);
+    CHECK_EQ(derived.config.skew, 1.0);
+    CHECK_EQ(derived.config.flags,
+             galah::ParameterFlags::Stepped | galah::ParameterFlags::Hidden);
+    CHECK_EQ(derived.config.valueLabels.size(), std::size_t{2});
+
+    galah::ParameterDesc toggle;
+    toggle.id = "bypass";
+    toggle.name = "Bypass";
+    toggle.minValue = 0.0;
+    toggle.maxValue = 1.0;
+    toggle.flags = galah::ParameterFlags::Boolean;
+    derived = galah::DeriveExposureFromParameter(toggle, 0.75);
+    CHECK_EQ(derived.value, 1.0);
+    CHECK(derived.config.flags == (galah::ParameterFlags::Stepped |
+                                   galah::ParameterFlags::Boolean));
+    CHECK_EQ(derived.config.valueLabels.size(), std::size_t{2});
+
+    if (derived.config.valueLabels.size() == 2)
+    {
+      CHECK_EQ(derived.config.valueLabels[0], std::string("Off"));
+      CHECK_EQ(derived.config.valueLabels[1], std::string("On"));
+    }
+
+    galah::ParameterDesc output;
+    output.id = "levelL";
+    output.name = "Left Level";
+    output.minValue = -60.0;
+    output.maxValue = 0.0;
+    output.unit = "dB";
+    output.flags = galah::ParameterFlags::Output | galah::ParameterFlags::Stepped;
+    derived = galah::DeriveExposureFromParameter(output, -12.0);
+    CHECK(derived.output);
+    CHECK_EQ(derived.value, -12.0);
+    CHECK_EQ(derived.config.flags, galah::ParameterFlags::Stepped);
+
+    galah::ParameterDesc unbounded;
+    unbounded.id = "scale";
+    unbounded.name = "Scale";
+    unbounded.minValue = -std::numeric_limits<double>::infinity();
+    unbounded.maxValue = std::numeric_limits<double>::infinity();
+    unbounded.defaultValue = 1.0;
+    derived = galah::DeriveExposureFromParameter(unbounded, 2.5);
+    CHECK_EQ(derived.value, 2.5);
+    CHECK_EQ(derived.config.minValue, 1.5);
+    CHECK_EQ(derived.config.maxValue, 3.5);
+
+    unbounded.minValue = -10.0;
+    unbounded.maxValue = std::numeric_limits<double>::infinity();
+    derived = galah::DeriveExposureFromParameter(unbounded, 2.0);
+    CHECK_EQ(derived.config.minValue, -10.0);
+    CHECK_EQ(derived.config.maxValue, 3.0);
+
+    derived = galah::DeriveExposureFromParameter(
+      unbounded, std::numeric_limits<double>::quiet_NaN());
+    CHECK_EQ(derived.value, 1.0);
+    CHECK_EQ(derived.config.minValue, -10.0);
+    CHECK_EQ(derived.config.maxValue, 2.0);
   }
 
   // Product versions are numeric MAJOR.MINOR.PATCH within iPlug's packed

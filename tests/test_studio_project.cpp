@@ -4,6 +4,7 @@
 #include "galah/GraphJson.h"
 #include "galah/Subgraph.h"
 #include <cstdint>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -255,6 +256,172 @@ void RunStudioProjectChecks()
       CHECK_EQ(source.Node(pastedOrder[2])->exposure.id, std::string("first_2"));
       CHECK_EQ(source.Node(pastedOrder[3])->exposure.id, std::string("second_2"));
     }
+  }
+
+  // Creating an exposed node from a parameter derives its fields and wires it
+  // in the appropriate direction; sync refreshes fields while preserving
+  // identity and clamping the value.
+  {
+    galah::iplug::GraphDocument document;
+    const std::uint64_t gainA = document.AddNode("gain", {100.f, 100.f});
+    const std::uint64_t gainB = document.AddNode("gain", {100.f, 220.f});
+    CHECK(document.SetParameter(gainA, "gain", 0.5));
+    CHECK(document.SetParameter(gainB, "gain", 0.0));
+    galah::ParameterDesc gainDesc;
+    gainDesc.id = "gain";
+    gainDesc.name = "Gain";
+    gainDesc.minValue = -60.0;
+    gainDesc.maxValue = 12.0;
+    gainDesc.defaultValue = 0.0;
+    gainDesc.unit = "dB";
+    const int revision = document.Revision();
+    const std::uint64_t exposedA =
+      document.AddExposedNodeForParameter(gainA, gainDesc, {10.f, 20.f});
+    CHECK(exposedA != 0);
+    CHECK(document.Revision() > revision);
+    const galah::NodeDesc* exposed = document.Node(exposedA);
+    CHECK(exposed != nullptr);
+
+    if (exposed != nullptr)
+    {
+      CHECK_EQ(exposed->typeId, std::string("exposed_value"));
+      CHECK_EQ(exposed->name, std::string("Gain"));
+      CHECK_EQ(exposed->exposure.id, std::string("gain"));
+      CHECK_EQ(exposed->exposure.minValue, -60.0);
+      CHECK_EQ(exposed->exposure.maxValue, 12.0);
+      CHECK_EQ(exposed->exposure.unit, std::string("dB"));
+      CHECK_EQ(exposed->exposure.skew, 1.0);
+      CHECK_EQ(document.ExposedParameters().size(), std::size_t{1});
+    }
+
+    CHECK_NEAR(document.NodePosition(exposedA).x, 10.f, 1e-6f);
+    CHECK_NEAR(document.NodePosition(exposedA).y, 20.f, 1e-6f);
+    CHECK_EQ(document.Description().controlWires.size(), std::size_t{1});
+
+    if (document.Description().controlWires.size() == 1)
+    {
+      const galah::ControlWire& wire = document.Description().controlWires[0];
+      CHECK_EQ(wire.fromNode, document.IndexOf(exposedA));
+      CHECK_EQ(wire.fromParameter, std::string("value"));
+      CHECK_EQ(wire.toNode, document.IndexOf(gainA));
+      CHECK_EQ(wire.toParameter, std::string("gain"));
+    }
+
+    // A second exposure for another (or the same) parameter gets a unique id.
+    const std::uint64_t exposedB =
+      document.AddExposedNodeForParameter(gainB, gainDesc, {10.f, 60.f});
+    CHECK(exposedB != 0 && exposedB != exposedA);
+
+    if (const galah::NodeDesc* second = document.Node(exposedB))
+      CHECK_EQ(second->exposure.id, std::string("gain_2"));
+
+    // An unbounded parameter derives a fallback range around its stored value.
+    const std::uint64_t valueNode = document.AddNode("math", {200.f, 100.f});
+    CHECK(document.SetParameter(valueNode, "input", 2.5));
+    galah::ParameterDesc inputDesc;
+    inputDesc.id = "input";
+    inputDesc.name = "Input";
+    inputDesc.minValue = -std::numeric_limits<double>::infinity();
+    inputDesc.maxValue = std::numeric_limits<double>::infinity();
+    inputDesc.defaultValue = 0.0;
+    const std::uint64_t exposedInput =
+      document.AddExposedNodeForParameter(valueNode, inputDesc, {20.f, 20.f});
+    CHECK(exposedInput != 0);
+
+    if (const galah::NodeDesc* inputNode = document.Node(exposedInput))
+    {
+      CHECK_EQ(inputNode->exposure.minValue, 1.5);
+      CHECK_EQ(inputNode->exposure.maxValue, 3.5);
+
+      for (const galah::ParameterValue& value : inputNode->parameters)
+      {
+        if (value.id == "value")
+          CHECK_EQ(value.value, 2.5);
+      }
+    }
+
+    // Output parameters create an exposed_output wired from the parameter.
+    const std::uint64_t meter = document.AddNode("meter", {200.f, 220.f});
+    galah::ParameterDesc outputDesc;
+    outputDesc.id = "levelL";
+    outputDesc.name = "Left Level";
+    outputDesc.minValue = -60.0;
+    outputDesc.maxValue = 0.0;
+    outputDesc.defaultValue = -60.0;
+    outputDesc.unit = "dB";
+    outputDesc.flags = galah::ParameterFlags::Output;
+    const std::uint64_t exposedOutput =
+      document.AddExposedNodeForParameter(meter, outputDesc, {20.f, 120.f});
+    CHECK(exposedOutput != 0);
+
+    if (const galah::NodeDesc* outputNode = document.Node(exposedOutput))
+      CHECK_EQ(outputNode->typeId, std::string("exposed_output"));
+
+    if (document.Description().controlWires.size() == 4)
+    {
+      const galah::ControlWire& wire = document.Description().controlWires[3];
+      CHECK_EQ(wire.fromNode, document.IndexOf(meter));
+      CHECK_EQ(wire.fromParameter, std::string("levelL"));
+      CHECK_EQ(wire.toNode, document.IndexOf(exposedOutput));
+      CHECK_EQ(wire.toParameter, std::string("value"));
+    }
+
+    // Sync updates domain/unit/flags/labels but keeps id, name, group, skew
+    // and clamps an out-of-range current value.
+    galah::ExposureConfig custom = document.Node(exposedA)->exposure;
+    custom.group = "Amp";
+    custom.skew = 2.0;
+    CHECK(document.SetNodeExposure(exposedA, custom));
+    CHECK(document.SetParameter(exposedA, "value", 40.0));
+    galah::ParameterDesc updated = gainDesc;
+    updated.minValue = -30.0;
+    updated.maxValue = 30.0;
+    updated.unit = "%";
+    updated.displayScale = 100.0;
+    updated.flags = galah::ParameterFlags::Stepped;
+    updated.valueLabels = {"Low", "High"};
+    const int syncRevision = document.Revision();
+    CHECK(document.SyncExposedNodeFromParameter(exposedA, gainA, updated));
+    CHECK(document.Revision() > syncRevision);
+    const galah::NodeDesc* synced = document.Node(exposedA);
+
+    if (synced != nullptr)
+    {
+      CHECK_EQ(synced->exposure.id, std::string("gain"));
+      CHECK_EQ(synced->name, std::string("Gain"));
+      CHECK_EQ(synced->exposure.group, std::string("Amp"));
+      CHECK_EQ(synced->exposure.skew, 2.0);
+      CHECK_EQ(synced->exposure.minValue, -30.0);
+      CHECK_EQ(synced->exposure.maxValue, 30.0);
+      CHECK_EQ(synced->exposure.unit, std::string("%"));
+      CHECK_EQ(synced->exposure.displayScale, 100.0);
+      CHECK_EQ(synced->exposure.flags, galah::ParameterFlags::Stepped);
+      CHECK_EQ(synced->exposure.valueLabels.size(), std::size_t{2});
+    }
+
+    bool valueClamped = false;
+
+    for (const galah::ParameterValue& value : document.Node(exposedA)->parameters)
+    {
+      if (value.id == "value")
+        valueClamped = value.value == 30.0;
+    }
+
+    CHECK(valueClamped);
+
+    // Missing targets, empty ids, wrong target nodes and mismatched
+    // input/output types are rejected without changing the exposure.
+    CHECK_EQ(document.AddExposedNodeForParameter(
+               999999, gainDesc, {0.f, 0.f}),
+             std::uint64_t{0});
+    galah::ParameterDesc emptyDesc = gainDesc;
+    emptyDesc.id.clear();
+    CHECK_EQ(document.AddExposedNodeForParameter(gainA, emptyDesc, {0.f, 0.f}),
+             std::uint64_t{0});
+    CHECK(!document.SyncExposedNodeFromParameter(exposedA, gainB, updated));
+    CHECK(!document.SyncExposedNodeFromParameter(exposedA, gainA, outputDesc));
+    CHECK(!document.SyncExposedNodeFromParameter(exposedOutput, meter, gainDesc));
+    CHECK(!document.SyncExposedNodeFromParameter(999999, gainA, updated));
   }
 
   // Exploding a subgraph appends its inner exposed nodes after existing

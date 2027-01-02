@@ -793,6 +793,11 @@ GalahLab::GalahLab(const InstanceInfo& info)
       mDirty = true;
       RefreshStatus();
     };
+    canvasControl->OnExposeParameter =
+      [this](std::uint64_t nodeId, const std::string& parameterId)
+    { ExposeParameter(nodeId, parameterId); };
+    canvasControl->OnSyncExposedNode = [this](std::uint64_t exposedId)
+    { SyncExposedNode(exposedId); };
     canvasControl->OnExplodeSubgraph = [this](std::uint64_t nodeId)
     { ExplodeSubgraphNode(nodeId); };
     canvasControl->OnParameterChanged =
@@ -1376,6 +1381,174 @@ void GalahLab::NewDocument()
   RebuildGraph(false);
   RefreshCanvas();
   SetStatus(StatusCategory::Info, "new project");
+  RefreshStatus();
+}
+
+bool GalahLab::ResolveParameterDescriptor(const galah::NodeDesc& node,
+                                          const std::string& parameterId,
+                                          galah::ParameterDesc& descriptor)
+{
+  if (mCatalog == nullptr)
+    return false;
+
+  const std::vector<galah::ParameterDesc>& parameters = mCatalog->Parameters(node);
+
+  for (const galah::ParameterDesc& candidate : parameters)
+  {
+    if (candidate.id != parameterId)
+      continue;
+
+    galah::ParameterDesc resolved = candidate;
+
+    if (!resolved.countParameter.empty() && !resolved.valueLabels.empty())
+    {
+      int count = 1;
+
+      for (const galah::ParameterDesc& sibling : parameters)
+      {
+        if (sibling.id == resolved.countParameter)
+          count = static_cast<int>(std::lround(sibling.defaultValue));
+      }
+
+      for (const galah::ParameterValue& stored : node.parameters)
+      {
+        if (stored.id == resolved.countParameter)
+          count = static_cast<int>(std::lround(stored.value));
+      }
+
+      resolved = galah::NarrowParameterDesc(resolved, count);
+    }
+
+    descriptor = std::move(resolved);
+    return true;
+  }
+
+  return false;
+}
+
+void GalahLab::ExposeParameter(std::uint64_t nodeId, const std::string& parameterId)
+{
+  const galah::NodeDesc* target = mDocument.Node(nodeId);
+  galah::ParameterDesc descriptor;
+
+  if (target == nullptr || !ResolveParameterDescriptor(*target, parameterId, descriptor))
+  {
+    SetStatus(StatusCategory::Error, "expose: unknown parameter " + parameterId);
+    RefreshStatus();
+    return;
+  }
+
+  const bool outputParameter =
+    galah::HasFlag(descriptor.flags, galah::ParameterFlags::Output);
+  galah::iplug::GraphDocument::Position position{24.f, 24.f};
+  const galah::iplug::NodeTypeInfo* info =
+    mCatalog != nullptr
+      ? mCatalog->Find(outputParameter ? "exposed_output" : "exposed_value")
+      : nullptr;
+
+  if (mCanvas != nullptr)
+  {
+    position = info != nullptr
+                 ? mCanvas->SpawnPosition(*info)
+                 : mCanvas->CenterPosition(galah::iplug::GraphCanvasControl::kNodeWidth, 110.f);
+  }
+
+  PushUndo();
+  const std::uint64_t exposedId =
+    mDocument.AddExposedNodeForParameter(nodeId, descriptor, position);
+
+  if (exposedId == 0)
+  {
+    SetStatus(StatusCategory::Error, "expose failed: " + parameterId);
+    RefreshStatus();
+    return;
+  }
+
+  mDocument.Select(exposedId);
+  mGraphDirty = true;
+  mActiveMaskStale = true;
+  mDirty = true;
+  SetStatus(StatusCategory::Success,
+            "exposed " + (descriptor.name.empty() ? descriptor.id : descriptor.name));
+  RefreshCanvas();
+  RefreshStatus();
+}
+
+void GalahLab::SyncExposedNode(std::uint64_t exposedId)
+{
+  const galah::NodeDesc* exposed = mDocument.Node(exposedId);
+
+  if (exposed == nullptr ||
+      (exposed->typeId != "exposed_value" && exposed->typeId != "exposed_output"))
+    return;
+
+  const int exposedIndex = mDocument.IndexOf(exposedId);
+  const bool outputNode = exposed->typeId == "exposed_output";
+  std::uint64_t targetId = 0;
+  std::string targetParameter;
+
+  for (const galah::ControlWire& wire : mDocument.Description().controlWires)
+  {
+    if (outputNode)
+    {
+      if (wire.toNode == exposedIndex && wire.toParameter == "value")
+      {
+        targetId = mDocument.NodeIdAt(wire.fromNode);
+        targetParameter = wire.fromParameter;
+
+        if (targetId != 0)
+          break;
+      }
+    }
+    else if (wire.fromNode == exposedIndex && wire.fromParameter == "value")
+    {
+      targetId = mDocument.NodeIdAt(wire.toNode);
+      targetParameter = wire.toParameter;
+
+      if (targetId != 0)
+        break;
+    }
+  }
+
+  if (targetId == 0)
+  {
+    SetStatus(StatusCategory::Warning, "sync: exposed node is not wired to a parameter");
+    RefreshStatus();
+    return;
+  }
+
+  const galah::NodeDesc* target = mDocument.Node(targetId);
+  galah::ParameterDesc descriptor;
+
+  if (target == nullptr ||
+      !ResolveParameterDescriptor(*target, targetParameter, descriptor))
+  {
+    SetStatus(StatusCategory::Error, "sync: target parameter not found");
+    RefreshStatus();
+    return;
+  }
+
+  if (galah::HasFlag(descriptor.flags, galah::ParameterFlags::Output) != outputNode)
+  {
+    SetStatus(StatusCategory::Warning, "sync: target parameter type mismatch");
+    RefreshStatus();
+    return;
+  }
+
+  PushUndo();
+
+  if (!mDocument.SyncExposedNodeFromParameter(exposedId, targetId, descriptor))
+  {
+    SetStatus(StatusCategory::Error, "sync failed");
+    RefreshStatus();
+    return;
+  }
+
+  mDirty = true;
+  mGraphDirty = true;
+  SetStatus(StatusCategory::Success,
+            "synced from " + (descriptor.name.empty() ? descriptor.id : descriptor.name));
+  RefreshCanvas();
   RefreshStatus();
 }
 

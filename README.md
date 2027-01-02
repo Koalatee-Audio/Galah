@@ -19,7 +19,9 @@ Product authoring is split across three parts:
    plugin (standalone, VST3 or CLAP).
 
 Exposed parameters live in the graph as explicit `exposed_value` and
-`exposed_output` nodes configured inline in GalahLab. Exposed files use an
+`exposed_output` nodes configured inline in GalahLab, or created by
+right-clicking a node parameter to derive its exposure fields from the
+parameter. Exposed files use an
 explicit `exposed_file` node wired to a loader's file socket (`nam_loader` /
 `ir_loader`); exposed actions use an explicit `exposed_action` node wired to a
 `level_normalize` node's `calibrate` action socket, including through subgraph

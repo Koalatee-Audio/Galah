@@ -85,6 +85,14 @@ private:
   void NewDocument();
   /** Removes a node and schedules the graph rebuild. */
   void RemoveNode(std::uint64_t nodeId);
+  /** Creates a derived exposed node wired to a target node parameter. */
+  void ExposeParameter(std::uint64_t nodeId, const std::string& parameterId);
+  /** Refreshes an exposed node's derived fields from its wired target. */
+  void SyncExposedNode(std::uint64_t exposedId);
+  /** Resolves a node's parameter descriptor (including count-narrowed steps). */
+  bool ResolveParameterDescriptor(const galah::NodeDesc& node,
+                                  const std::string& parameterId,
+                                  galah::ParameterDesc& descriptor);
   void SaveDocument();
   void SaveDocumentAs();
   bool WriteDocument(const std::filesystem::path& file);

@@ -1,8 +1,10 @@
 #include "galahiplug/GraphDocument.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <iterator>
+#include <limits>
 #include <set>
 #include <string>
 #include <utility>
@@ -34,6 +36,70 @@ int NextDisplayOrder(const GraphDesc& graph)
   }
 
   return next;
+}
+
+/** Lowercase snake-case slug for a generated exposure id. */
+std::string SlugifyExposureId(const std::string& text)
+{
+  std::string slug;
+  bool pendingSeparator = false;
+
+  for (const char character : text)
+  {
+    const unsigned char byte = static_cast<unsigned char>(character);
+
+    if (std::isalnum(byte))
+    {
+      if (pendingSeparator && !slug.empty())
+        slug.push_back('_');
+
+      pendingSeparator = false;
+      slug.push_back(static_cast<char>(std::tolower(byte)));
+    }
+    else
+    {
+      pendingSeparator = true;
+    }
+  }
+
+  return slug;
+}
+
+std::string UniqueExposureId(const GraphDesc& graph, const std::string& base)
+{
+  std::set<std::string> used;
+
+  for (const NodeDesc& node : graph.nodes)
+  {
+    if (galah::IsExposedNodeType(node.typeId))
+      used.insert(node.exposure.id);
+    else if (galah::IsFileExposedNodeType(node.typeId))
+      used.insert(node.fileExposure.id);
+    else if (galah::IsActionExposedNodeType(node.typeId))
+      used.insert(node.actionExposure.id);
+  }
+
+  if (used.insert(base).second)
+    return base;
+
+  for (int suffix = 2;; ++suffix)
+  {
+    std::string candidate = base + "_" + std::to_string(suffix);
+
+    if (used.insert(candidate).second)
+      return candidate;
+  }
+}
+
+double StoredParameterValue(const NodeDesc& node, const std::string& parameterId)
+{
+  for (const ParameterValue& value : node.parameters)
+  {
+    if (value.id == parameterId)
+      return value.value;
+  }
+
+  return std::numeric_limits<double>::quiet_NaN();
 }
 
 /** Drops a node index from a wire list and shifts the ones after it. */
@@ -895,6 +961,101 @@ bool GraphDocument::MoveExposedNode(std::uint64_t id, int delta)
   for (int index = 0; index < static_cast<int>(order.size()); ++index)
     mDescription.nodes[order[static_cast<std::size_t>(index)]].displayOrder = index;
 
+  return true;
+}
+
+std::uint64_t GraphDocument::AddExposedNodeForParameter(
+  std::uint64_t targetId, const galah::ParameterDesc& parameter, Position position)
+{
+  const int targetIndex = IndexOf(targetId);
+
+  if (targetIndex < 0 || parameter.id.empty())
+    return 0;
+
+  const NodeDesc& target = mDescription.nodes[static_cast<std::size_t>(targetIndex)];
+  const double currentValue = StoredParameterValue(target, parameter.id);
+  const galah::DerivedExposure derived =
+    galah::DeriveExposureFromParameter(parameter, currentValue);
+  std::string base = SlugifyExposureId(parameter.name);
+
+  if (base.empty())
+    base = SlugifyExposureId(parameter.id);
+
+  if (base.empty())
+    base = "param";
+
+  const std::string exposureId = UniqueExposureId(mDescription, base);
+  const std::uint64_t nodeId =
+    AddNode(derived.output ? "exposed_output" : "exposed_value", position);
+  const std::string name = parameter.name.empty() ? parameter.id : parameter.name;
+  SetNodeName(nodeId, name);
+  galah::ExposureConfig config = derived.config;
+  config.id = exposureId;
+  SetNodeExposure(nodeId, config);
+  SetParameter(nodeId, "value", derived.value);
+
+  if (derived.output)
+    ConnectControl(targetId, parameter.id, nodeId, "value");
+  else
+    ConnectControl(nodeId, "value", targetId, parameter.id);
+
+  return nodeId;
+}
+
+bool GraphDocument::SyncExposedNodeFromParameter(
+  std::uint64_t exposedId, std::uint64_t targetId, const galah::ParameterDesc& parameter)
+{
+  const int exposedIndex = IndexOf(exposedId);
+  const int targetIndex = IndexOf(targetId);
+
+  if (exposedIndex < 0 || targetIndex < 0 || parameter.id.empty())
+    return false;
+
+  const NodeDesc& node = mDescription.nodes[static_cast<std::size_t>(exposedIndex)];
+
+  if (!galah::IsExposedNodeType(node.typeId))
+    return false;
+
+  const bool outputNode = node.typeId == "exposed_output";
+  const bool outputParameter =
+    galah::HasFlag(parameter.flags, galah::ParameterFlags::Output);
+
+  if (outputNode != outputParameter)
+    return false;
+
+  bool wired = false;
+
+  for (const ControlWire& wire : mDescription.controlWires)
+  {
+    if (outputNode)
+    {
+      if (wire.fromNode == targetIndex && wire.fromParameter == parameter.id &&
+          wire.toNode == exposedIndex && wire.toParameter == "value")
+      {
+        wired = true;
+        break;
+      }
+    }
+    else if (wire.fromNode == exposedIndex && wire.fromParameter == "value" &&
+             wire.toNode == targetIndex && wire.toParameter == parameter.id)
+    {
+      wired = true;
+      break;
+    }
+  }
+
+  if (!wired)
+    return false;
+
+  const double currentValue = StoredParameterValue(node, "value");
+  const galah::DerivedExposure derived =
+    galah::DeriveExposureFromParameter(parameter, currentValue);
+  galah::ExposureConfig config = derived.config;
+  config.id = node.exposure.id;
+  config.group = node.exposure.group;
+  config.skew = node.exposure.skew;
+  SetParameter(exposedId, "value", derived.value);
+  SetNodeExposure(exposedId, config);
   return true;
 }
 

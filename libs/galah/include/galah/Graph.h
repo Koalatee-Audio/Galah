@@ -112,6 +112,27 @@ struct ActionExposureConfig
   std::string id;
 };
 
+/** Exposure values derived from one processor parameter descriptor. */
+struct DerivedExposure
+{
+  /** True when the parameter is an output-only parameter and should be
+   *  exposed with an `exposed_output` node. */
+  bool output = false;
+  /** Initial/default exposed value, clamped into the derived range. */
+  double value = 0.0;
+  ExposureConfig config;
+};
+
+/**
+ * Derives an exposure configuration from a parameter descriptor and its
+ * current value: the finite domain, unit, display scale, labels and
+ * stepped/Boolean/hidden flags; skew stays 1 and group stays empty. Unbounded
+ * sides get a unit-wide fallback around the value so the result is always
+ * valid; Boolean ranges stay 0..1 with Off/On labels.
+ */
+DerivedExposure DeriveExposureFromParameter(const ParameterDesc& parameter,
+                                            double currentValue);
+
 /** One processor instance in a graph description. */
 struct NodeDesc
 {

@@ -3139,6 +3139,13 @@ void GraphCanvasControl::OnMouseDown(float x, float y, const IMouseMod& mod)
   const float worldY = y - mRECT.T + mPanY;
   const Hit hit = HitTest(worldX, worldY);
 
+  if (mod.R)
+  {
+    OpenContextMenu(x, y, hit);
+    SetDirty(false);
+    return;
+  }
+
   if (hit.controlWire >= 0)
   {
     if (OnBeforeEdit)
@@ -3890,8 +3897,198 @@ void GraphCanvasControl::OnTextEntryCompletion(const char* str, int /*valIdx*/)
   SetDirty(false);
 }
 
+void GraphCanvasControl::OpenContextMenu(float x, float y, const Hit& hit)
+{
+  const NodeDesc* node = hit.node != 0 ? FindNode(hit.node) : nullptr;
+
+  if (node == nullptr)
+    return;
+
+  if (galah::IsExposedNodeType(node->typeId))
+  {
+    OpenSyncExposedMenu(x, y, node->id);
+    return;
+  }
+
+  std::string parameterId;
+
+  if (hit.controlNode != 0 && !hit.controlParameter.empty())
+  {
+    parameterId = hit.controlParameter;
+  }
+  else if (hit.parameter >= 0)
+  {
+    const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(*node);
+
+    if (hit.parameter < static_cast<int>(parameters.size()))
+      parameterId = parameters[static_cast<std::size_t>(hit.parameter)].id;
+  }
+
+  if (!parameterId.empty())
+    OpenExposeParameterMenu(x, y, node->id, parameterId);
+}
+
+void GraphCanvasControl::OpenExposeParameterMenu(float x, float y, std::uint64_t nodeId,
+                                                 const std::string& parameterId)
+{
+  const NodeDesc* node = FindNode(nodeId);
+
+  if (node == nullptr)
+    return;
+
+  const std::vector<galah::ParameterDesc>& parameters = mCatalog.Parameters(*node);
+  const auto parameter = std::find_if(
+    parameters.begin(), parameters.end(),
+    [&parameterId](const galah::ParameterDesc& desc) { return desc.id == parameterId; });
+
+  if (parameter == parameters.end())
+    return;
+
+  const bool outputParameter =
+    galah::HasFlag(parameter->flags, galah::ParameterFlags::Output);
+  const int nodeIndex = mDocument.IndexOf(nodeId);
+  std::uint64_t existingExposed = 0;
+  bool replacedSource = false;
+  const galah::GraphDesc& graph = mDocument.Description();
+
+  for (const galah::ControlWire& wire : graph.controlWires)
+  {
+    if (outputParameter)
+    {
+      if (wire.fromNode != nodeIndex || wire.fromParameter != parameterId ||
+          wire.toParameter != "value")
+        continue;
+
+      const NodeDesc* destination = mDocument.Node(mDocument.NodeIdAt(wire.toNode));
+
+      if (destination != nullptr && destination->typeId == "exposed_output" &&
+          destination->id != nodeId)
+      {
+        existingExposed = destination->id;
+        break;
+      }
+    }
+    else if (wire.toNode == nodeIndex && wire.toParameter == parameterId)
+    {
+      const NodeDesc* source = mDocument.Node(mDocument.NodeIdAt(wire.fromNode));
+
+      if (source != nullptr && wire.fromParameter == "value" &&
+          source->typeId == "exposed_value" && source->id != nodeId)
+      {
+        existingExposed = source->id;
+      }
+      else
+      {
+        replacedSource = true;
+      }
+
+      break;
+    }
+  }
+
+  IGraphics* ui = GetUI();
+
+  if (ui == nullptr)
+    return;
+
+  std::string label;
+  ContextAction action;
+
+  if (existingExposed != 0)
+  {
+    label = outputParameter ? "Select exposed output" : "Select exposed parameter";
+    action = ContextAction::SelectNode;
+  }
+  else
+  {
+    label = outputParameter ? "Expose as output"
+                            : (replacedSource ? "Expose parameter (replace wire)"
+                                              : "Expose parameter");
+    action = ContextAction::ExposeParameter;
+  }
+
+  mContextMenu = std::make_unique<IPopupMenu>();
+  mContextMenu->AddItem(new IPopupMenu::Item(label.c_str(), IPopupMenu::Item::kNoFlags, 1));
+  mContextAction = action;
+  mContextNode = action == ContextAction::SelectNode ? existingExposed : nodeId;
+  mContextParameter = action == ContextAction::ExposeParameter ? parameterId : std::string();
+  ui->CreatePopupMenu(*this, *mContextMenu, IRECT(x, y, x + 1.f, y + 1.f), 0);
+}
+
+void GraphCanvasControl::OpenSyncExposedMenu(float x, float y, std::uint64_t exposedId)
+{
+  const NodeDesc* node = FindNode(exposedId);
+
+  if (node == nullptr || !galah::IsExposedNodeType(node->typeId))
+    return;
+
+  const int exposedIndex = mDocument.IndexOf(exposedId);
+  bool wired = false;
+
+  for (const galah::ControlWire& wire : mDocument.Description().controlWires)
+  {
+    if (node->typeId == "exposed_value")
+    {
+      if (wire.fromNode == exposedIndex && wire.fromParameter == "value" &&
+          mDocument.NodeIdAt(wire.toNode) != 0)
+      {
+        wired = true;
+        break;
+      }
+    }
+    else if (wire.toNode == exposedIndex && wire.toParameter == "value" &&
+             mDocument.NodeIdAt(wire.fromNode) != 0)
+    {
+      wired = true;
+      break;
+    }
+  }
+
+  if (!wired)
+    return;
+
+  IGraphics* ui = GetUI();
+
+  if (ui == nullptr)
+    return;
+
+  mContextMenu = std::make_unique<IPopupMenu>();
+  mContextMenu->AddItem(new IPopupMenu::Item("Sync from target parameter",
+                                             IPopupMenu::Item::kNoFlags, 1));
+  mContextAction = ContextAction::SyncExposedNode;
+  mContextNode = exposedId;
+  mContextParameter.clear();
+  ui->CreatePopupMenu(*this, *mContextMenu, IRECT(x, y, x + 1.f, y + 1.f), 0);
+}
+
 void GraphCanvasControl::OnPopupMenuSelection(IPopupMenu* pSelectedMenu, int /*valIdx*/)
 {
+  if (mContextAction != ContextAction::None)
+  {
+    const ContextAction action = mContextAction;
+    const std::uint64_t node = mContextNode;
+    const std::string parameter = mContextParameter;
+    mContextAction = ContextAction::None;
+    mContextNode = 0;
+    mContextParameter.clear();
+    mContextMenu.reset();
+    const bool chosen =
+      pSelectedMenu != nullptr && pSelectedMenu->GetChosenItem() != nullptr;
+
+    if (chosen)
+    {
+      if (action == ContextAction::SelectNode)
+        SetSelection(node);
+      else if (action == ContextAction::ExposeParameter && OnExposeParameter)
+        OnExposeParameter(node, parameter);
+      else if (action == ContextAction::SyncExposedNode && OnSyncExposedNode)
+        OnSyncExposedNode(node);
+    }
+
+    SetDirty(false);
+    return;
+  }
+
   if (mActiveDefaultNode != 0)
   {
     std::string chosen;

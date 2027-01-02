@@ -75,6 +75,11 @@ public:
   /** A node was dragged to a new position (editor metadata only; no DSP
    *  change). Called once per drag gesture. */
   std::function<void(std::uint64_t)> OnNodeMoved;
+  /** The parameter context menu asked to expose a node's parameter. */
+  std::function<void(std::uint64_t, const std::string&)> OnExposeParameter;
+  /** The exposed-node context menu asked to sync its fields from its wired
+   *  target parameter. */
+  std::function<void(std::uint64_t)> OnSyncExposedNode;
   /** The explode action on a subgraph node was clicked. */
   std::function<void(std::uint64_t)> OnExplodeSubgraph;
   /** The node trash was clicked. When set, the owner confirms or otherwise
@@ -250,6 +255,11 @@ private:
   void ScrollToThumbY(float thumbTop);
   void ScrollToThumbX(float thumbLeft);
   void RebuildFields();
+  /** Opens the right-click menu for a parameter row/socket or exposed node. */
+  void OpenContextMenu(float x, float y, const Hit& hit);
+  void OpenExposeParameterMenu(float x, float y, std::uint64_t nodeId,
+                               const std::string& parameterId);
+  void OpenSyncExposedMenu(float x, float y, std::uint64_t exposedId);
   /** After a parameter edit: clamps values whose count changed and drops wires
    *  and endpoints that reference ports the node no longer has. */
   void ApplyParameterLimits(std::uint64_t id, const std::string& changedId);
@@ -321,6 +331,17 @@ private:
   std::uint64_t mActiveExposureNode = 0;
   int mActiveExposureField = -1;
   std::unique_ptr<::iplug::igraphics::IPopupMenu> mExposureMenu;
+  enum class ContextAction
+  {
+    None,
+    ExposeParameter,
+    SyncExposedNode,
+    SelectNode
+  };
+  ContextAction mContextAction = ContextAction::None;
+  std::uint64_t mContextNode = 0;
+  std::string mContextParameter;
+  std::unique_ptr<::iplug::igraphics::IPopupMenu> mContextMenu;
   std::uint64_t mActiveDefaultNode = 0;
   std::vector<std::string> mDefaultChoices;
   std::unique_ptr<::iplug::igraphics::IPopupMenu> mDefaultMenu;
