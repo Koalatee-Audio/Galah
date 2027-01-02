@@ -1,6 +1,6 @@
 # Architecture and current state
 
-**Last reviewed:** 2027-01-01.
+**Last reviewed:** 2027-01-02.
 **Maintenance:** keep this document current whenever the library/tool layout,
 dependency direction, host flow, registries or active work pointers change. It
 describes the current shape; exact serialized versions and policies live only

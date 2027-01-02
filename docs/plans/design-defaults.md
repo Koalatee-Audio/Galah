@@ -22,8 +22,9 @@ for workspace modes, scratch files and commit/push rules.
 2. Read the working decisions below before changing formats or UI. Phase 0 is
    safe to start headless; confirm any revised format/UI decision with the
    user before the Phase 1 format bump or user-visible reset behavior lands.
-3. Work on `feature/level-calibration` (or a user-approved feature branch);
-   never commit on `Develop`/`main`. Keep one coherent change set per phase.
+3. Create a feature branch from `Develop` for each phase (the
+   `feature/level-calibration` branch was merged on 2027-01-02); never commit
+   on `Develop`/`main`. Keep one coherent change set per phase.
 4. Build the baseline:
    ```powershell
    cmake --preset windows-x64
@@ -496,3 +497,4 @@ lands.
 | Date | Task | Result | Notes |
 |---|---|---|---|
 | 2027-01-02 | Plan agreed | Planned | Direction confirmed: start separating design defaults from runtime current values. Working baseline recorded; no code started. |
+| 2027-01-02 | Plan handoff | Merged | Plan linked from architecture/README and merged into `Develop` with the level-calibration branch. Implementation starts on a new feature branch. |

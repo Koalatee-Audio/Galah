@@ -2,7 +2,7 @@
 
 **Status:** complete (Phases 0-6 implemented and verified)
 **Created:** 2026-12-30.
-**Updated:** 2027-01-01.
+**Updated:** 2027-01-02.
 **Dependencies:** none beyond the current build; Phase 0 (node names/format
 bump) is a prerequisite for the picker/calibration UI in later phases.
 **Basis:** Dropbear Loader's NAM/IR/reverb-IR level normalization, redesigned as
@@ -16,9 +16,9 @@ for workspace modes and scratch-file rules.
    `.agent/AGENT_INSTRUCTIONS.md`, `docs/design/processor-contract.md`,
    `docs/design/state-versions.md` and `docs/design/architecture.md` for the
    current state and follow-up work.
-2. This plan's work lives on `feature/level-calibration` (branched from
-   `Develop`); never commit on `Develop`/`main`. Create a separate change set
-   for any new follow-up.
+2. This plan was implemented on `feature/level-calibration` (branched from
+   `Develop`) and merged into `Develop` on 2027-01-02. Start a new branch from
+   `Develop` for any follow-up; never commit on `Develop`/`main`.
 3. Build the baseline:
    ```powershell
    cmake --preset windows-x64
@@ -362,3 +362,4 @@ read-only layout query API on `RuntimeGraph`).
 | 2027-01-01 | Lab output control | Implemented | GalahLab's sidebar output is now a bipolar `SliderControl` (-24..+24 dB, default 0) with an `IconToggleControl` volume/mute button beside it; the lab starts muted on application open, and muting zeroes the preview output while preserving the slider gain and only affects the lab preview. `SliderControl` now appends the parameter unit label to its readout (`0.0 dB`). Release build passed; off-screen capture verified the sidebar layout and unit readout. |
 | 2027-01-01 | Status readout categories | Implemented | GalahLab footer status messages now carry categories with colored Remix icons (Info accent `i`, Success green check, Warning amber `!`, Error red `X`, Busy accent loader) via a `StatusReadoutControl` and new `Theme::success`/`Theme::warning` roles; compile/subgraph/loader/calibration failures are Error, stale/rejected actions are Warning, healthy/compiling states are Success/Busy, and the full message is in the tooltip. Off-screen captures verified the green `ok` and red `compile failed` footer states. |
 | 2027-01-02 | Parameter exposure creation | Implemented | Added `DeriveExposureFromParameter` (domain with unbounded fallback, unit, scale, labels, flags, initial value), `GraphDocument::AddExposedNodeForParameter`/`SyncExposedNodeFromParameter`, and GalahLab right-click menus for a parameter row/socket (`Expose parameter`/`Expose as output`, or `Select exposed ...` when already exposed) and a wired exposed node (`Sync from target parameter`). Creation derives id/name/fields and wires the control connection in one undo step; sync preserves id/name/group/skew and clamps the value. Headless derivation/document tests and release tests passed; build of GalahLab-app passed; interactive menu verification remains for a Roam/manual pass (Den mode). |
+| 2027-01-02 | Merge to Develop | Complete | Branch `feature/level-calibration` merged into `Develop`; no code changes in the merge prep, only documentation/plan status cleanup. |

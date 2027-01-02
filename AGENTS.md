@@ -137,6 +137,13 @@ in `galahhost`/`galahiplug`.
   the real node index (`n<nodeIndex>`), newly exposed/pasted/exploded nodes
   append, and reordering is presentation metadata that never bumps
   `GraphDocument::Revision` or rebuilds DSP.
+- **Derive exposure fields from parameters.** Creating or syncing an exposed
+  node from a node parameter goes through the shared derivation
+  (`DeriveExposureFromParameter` / `GraphDocument::AddExposedNodeForParameter`
+  / `SyncExposedNodeFromParameter`) so name, id, domain (with bounded fallback),
+  unit, display scale, value labels, flags and initial value come from
+  `ParameterDesc` and the stored value. Do not duplicate exposure metadata or
+  hand-copy those fields.
 - **Keep the node info current.** Every processor type's description and every
   parameter's description feeds the editor's info panel and is aimed at
   people who may not know audio terms. When you add, rename or change a
